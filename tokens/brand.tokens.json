@@ -1,0 +1,526 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "color": {
+    "$type": "color",
+    "ramp": {
+      "n1": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.28,
+            0.013,
+            250
+          ],
+          "alpha": 1,
+          "hex": "#24292F"
+        }
+      },
+      "n2": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.35,
+            0.013,
+            250
+          ],
+          "alpha": 1,
+          "hex": "#363B41"
+        }
+      },
+      "n3": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.42,
+            0.013,
+            250
+          ],
+          "alpha": 1,
+          "hex": "#484E54"
+        }
+      },
+      "n4": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.56,
+            0.015,
+            250
+          ],
+          "alpha": 1,
+          "hex": "#6E757D"
+        }
+      },
+      "n5": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.81,
+            0.01,
+            250
+          ],
+          "alpha": 1,
+          "hex": "#BCC1C7"
+        }
+      },
+      "n6": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.93,
+            0.006,
+            250
+          ],
+          "alpha": 1,
+          "hex": "#E5E8EC"
+        }
+      },
+      "accent": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.8,
+            0.078,
+            198
+          ],
+          "alpha": 1,
+          "hex": "#7ECED0"
+        },
+        "$description": "Teinte expressive unique."
+      },
+      "accent-soft": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.8,
+            0.078,
+            198
+          ],
+          "alpha": 0.16,
+          "hex": "#7ECED0"
+        },
+        "$description": "Même teinte que l'accent, en transparence."
+      },
+      "succes": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.8,
+            0.085,
+            155
+          ],
+          "alpha": 1,
+          "hex": "#91CEA6"
+        },
+        "$description": "Teinte de succès, distincte de l'accent."
+      },
+      "avertissement": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.84,
+            0.085,
+            82
+          ],
+          "alpha": 1,
+          "hex": "#E6C68A"
+        },
+        "$description": "Teinte d'avertissement, distincte de l'accent."
+      },
+      "erreur": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.81,
+            0.1,
+            27
+          ],
+          "alpha": 1,
+          "hex": "#FBA89E"
+        },
+        "$description": "Teinte d'erreur, distincte de l'accent."
+      },
+      "shade": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.18,
+            0.018,
+            250
+          ],
+          "alpha": 0.28,
+          "hex": "#0B1219"
+        },
+        "$description": "Neutre sombre et transparent pour l'ombre."
+      }
+    },
+    "canvas": {
+      "default": {
+        "$value": "{color.ramp.n1}",
+        "$description": "Fond principal, sombre, doux, légèrement désaturé."
+      }
+    },
+    "surface": {
+      "default": {
+        "$value": "{color.ramp.n2}",
+        "$description": "Groupe de contenu, panneau ou carte, séparé par la luminosité."
+      },
+      "raised": {
+        "$value": "{color.ramp.n3}",
+        "$description": "Élévation dans la même teinte, au-dessus de la surface."
+      }
+    },
+    "text": {
+      "primary": {
+        "$value": "{color.ramp.n6}",
+        "$description": "Contenu courant, clair et légèrement désaturé, sans blanc pur."
+      },
+      "muted": {
+        "$value": "{color.ramp.n5}",
+        "$description": "Information secondaire, même famille neutre, luminosité réduite."
+      },
+      "on-accent": {
+        "$value": "{color.ramp.n1}",
+        "$description": "Texte lisible sur l'accent plein. Le lavis transparent garde le texte courant."
+      }
+    },
+    "accent": {
+      "default": {
+        "$value": "{color.ramp.accent}",
+        "$description": "Action prioritaire, sélection active, focus, ou information qui demande l'attention."
+      },
+      "quiet": {
+        "$value": "{color.ramp.accent-soft}",
+        "$description": "Même accent en transparence, pour un fond de sélection."
+      }
+    },
+    "etat": {
+      "succes": {
+        "$value": "{color.ramp.succes}",
+        "$description": "Succès. Famille distincte de l'accent, même retenue."
+      },
+      "avertissement": {
+        "$value": "{color.ramp.avertissement}",
+        "$description": "Avertissement. Famille distincte de l'accent, même retenue."
+      },
+      "erreur": {
+        "$value": "{color.ramp.erreur}",
+        "$description": "Erreur. Famille distincte de l'accent, même retenue."
+      }
+    },
+    "contour": {
+      "default": {
+        "$value": "{color.ramp.n4}",
+        "$description": "Séparation discrète, sans information essentielle. Seulement si la luminosité ou l'espace ne suffisent pas."
+      },
+      "strong": {
+        "$value": "{color.accent.default}",
+        "$description": "Contour fonctionnel du focus et de la sélection, distinct du filet discret."
+      }
+    }
+  },
+  "font": {
+    "family": {
+      "$type": "fontFamily",
+      "sans": {
+        "$value": "Instrument Sans",
+        "$description": "Famille de presque toute l'interface."
+      },
+      "mono": {
+        "$value": "IBM Plex Mono",
+        "$description": "Famille technique, seulement pour l'alignement ou l'information technique."
+      }
+    },
+    "scale": {
+      "$type": "dimension",
+      "1": {
+        "$value": {
+          "value": 0.75,
+          "unit": "rem"
+        }
+      },
+      "2": {
+        "$value": {
+          "value": 0.875,
+          "unit": "rem"
+        }
+      },
+      "3": {
+        "$value": {
+          "value": 1,
+          "unit": "rem"
+        }
+      },
+      "4": {
+        "$value": {
+          "value": 1.25,
+          "unit": "rem"
+        }
+      },
+      "5": {
+        "$value": {
+          "value": 3,
+          "unit": "rem"
+        }
+      }
+    },
+    "weight": {
+      "$type": "fontWeight",
+      "400": {
+        "$value": 400
+      },
+      "500": {
+        "$value": 500
+      },
+      "600": {
+        "$value": 600
+      },
+      "regular": {
+        "$value": "{font.weight.400}",
+        "$description": "Graisse courante."
+      },
+      "medium": {
+        "$value": "{font.weight.500}",
+        "$description": "Graisse intermédiaire."
+      },
+      "strong": {
+        "$value": "{font.weight.600}",
+        "$description": "Graisse forte, seulement pour une emphase nécessaire."
+      }
+    },
+    "tracking": {
+      "$type": "dimension",
+      "none": {
+        "$value": {
+          "value": 0,
+          "unit": "rem"
+        },
+        "$description": "Pas d'approche décorative."
+      }
+    },
+    "display": {
+      "$type": "typography",
+      "$description": "Information principale qui doit occuper l'espace. Rare.",
+      "$value": {
+        "fontFamily": "{font.family.sans}",
+        "fontSize": "{font.scale.5}",
+        "fontWeight": "{font.weight.regular}",
+        "letterSpacing": "{font.tracking.none}",
+        "lineHeight": 1.15
+      }
+    },
+    "heading": {
+      "$type": "typography",
+      "$description": "Panneau, section ou groupe fonctionnel. Sans titre concurrent.",
+      "$value": {
+        "fontFamily": "{font.family.sans}",
+        "fontSize": "{font.scale.4}",
+        "fontWeight": "{font.weight.medium}",
+        "letterSpacing": "{font.tracking.none}",
+        "lineHeight": 1.3
+      }
+    },
+    "body": {
+      "$type": "typography",
+      "$description": "Référence du contenu, des contrôles et des interactions courantes.",
+      "$value": {
+        "fontFamily": "{font.family.sans}",
+        "fontSize": "{font.scale.3}",
+        "fontWeight": "{font.weight.regular}",
+        "letterSpacing": "{font.tracking.none}",
+        "lineHeight": 1.5
+      }
+    },
+    "label": {
+      "$type": "typography",
+      "$description": "Bouton compact, champ, commande, onglet ou navigation.",
+      "$value": {
+        "fontFamily": "{font.family.sans}",
+        "fontSize": "{font.scale.2}",
+        "fontWeight": "{font.weight.medium}",
+        "letterSpacing": "{font.tracking.none}",
+        "lineHeight": 1.25
+      }
+    },
+    "caption": {
+      "$type": "typography",
+      "$description": "Métadonnée, unité, raccourci ou information auxiliaire.",
+      "$value": {
+        "fontFamily": "{font.family.sans}",
+        "fontSize": "{font.scale.1}",
+        "fontWeight": "{font.weight.regular}",
+        "letterSpacing": "{font.tracking.none}",
+        "lineHeight": 1.4
+      }
+    }
+  },
+  "space": {
+    "$type": "dimension",
+    "scale": {
+      "1": {
+        "$value": {
+          "value": 0.25,
+          "unit": "rem"
+        }
+      },
+      "2": {
+        "$value": {
+          "value": 0.5,
+          "unit": "rem"
+        }
+      },
+      "3": {
+        "$value": {
+          "value": 1,
+          "unit": "rem"
+        }
+      },
+      "4": {
+        "$value": {
+          "value": 1.5,
+          "unit": "rem"
+        }
+      },
+      "5": {
+        "$value": {
+          "value": 2.5,
+          "unit": "rem"
+        }
+      }
+    },
+    "micro": {
+      "$value": "{space.scale.1}",
+      "$description": "Lien très étroit, comme une icône et son libellé."
+    },
+    "compact": {
+      "$value": "{space.scale.2}",
+      "$description": "Éléments d'un même groupe fonctionnel."
+    },
+    "standard": {
+      "$value": "{space.scale.3}",
+      "$description": "Intérieur des composants et des groupes courants."
+    },
+    "ouvert": {
+      "$value": "{space.scale.4}",
+      "$description": "Séparation entre sections distinctes."
+    },
+    "etendu": {
+      "$value": "{space.scale.5}",
+      "$description": "Respiration des compositions principales et des interfaces expressives."
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "scale": {
+      "1": {
+        "$value": {
+          "value": 0.5,
+          "unit": "rem"
+        }
+      },
+      "2": {
+        "$value": {
+          "value": 1,
+          "unit": "rem"
+        }
+      }
+    },
+    "compact": {
+      "$value": "{radius.scale.1}",
+      "$description": "Rayon modeste des composants compacts."
+    },
+    "panel": {
+      "$value": "{radius.scale.2}",
+      "$description": "Rayon plus généreux des panneaux, égal au rayon compact plus l'espace compact."
+    }
+  },
+  "border": {
+    "width": {
+      "$type": "dimension",
+      "hairline": {
+        "$value": {
+          "value": 1,
+          "unit": "px"
+        },
+        "$description": "Filet fin de un pixel."
+      }
+    }
+  },
+  "shadow": {
+    "float": {
+      "$type": "shadow",
+      "$description": "Ombre large, diffuse et peu contrastée des menus, popovers, dialogues et panneaux superposés.",
+      "$value": {
+        "color": "{color.ramp.shade}",
+        "offsetX": {
+          "value": 0,
+          "unit": "rem"
+        },
+        "offsetY": "{space.scale.1}",
+        "blur": "{space.scale.5}",
+        "spread": {
+          "value": 0,
+          "unit": "rem"
+        }
+      }
+    }
+  },
+  "motion": {
+    "duration": {
+      "$type": "duration",
+      "scale": {
+        "1": {
+          "$value": {
+            "value": 120,
+            "unit": "ms"
+          }
+        },
+        "2": {
+          "$value": {
+            "value": 180,
+            "unit": "ms"
+          }
+        },
+        "3": {
+          "$value": {
+            "value": 240,
+            "unit": "ms"
+          }
+        }
+      },
+      "feedback": {
+        "$value": "{motion.duration.scale.1}",
+        "$description": "Retour le plus court, pour un changement minime."
+      },
+      "transition": {
+        "$value": "{motion.duration.scale.2}",
+        "$description": "Changement d'état courant."
+      },
+      "travel": {
+        "$value": "{motion.duration.scale.3}",
+        "$description": "Déplacement plus ample : panneau, menu ou dialogue."
+      }
+    },
+    "easing": {
+      "$type": "cubicBezier",
+      "standard": {
+        "$value": [
+          0.3,
+          0,
+          0.2,
+          1
+        ],
+        "$description": "Accélération et décélération sans à-coup."
+      },
+      "direct": {
+        "$value": [
+          0.22,
+          1.04,
+          0.36,
+          1
+        ],
+        "$description": "Élasticité très légère pour une sélection ou un déplacement."
+      }
+    }
+  }
+}
