@@ -1,4 +1,5 @@
 pub mod button;
+pub(crate) mod button_effects;
 pub mod panel;
 pub mod slider;
 pub mod switch;
@@ -22,6 +23,8 @@ pub struct Control<'a, M, R = iced::Renderer> {
     action: Option<M>,
     design: Design,
     editor: bool,
+    button: bool,
+    button_label: Option<String>,
     slider: Option<SliderAction<'a, M>>,
 }
 struct SliderAction<'a, M> {
@@ -46,8 +49,15 @@ impl<'a, M, R> Control<'a, M, R> {
             action,
             design,
             editor: false,
+            button: false,
+            button_label: None,
             slider: None,
         }
+    }
+    fn button_effects(mut self, label: String) -> Self {
+        self.button = true;
+        self.button_label = Some(label);
+        self
     }
     pub fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
@@ -82,7 +92,11 @@ impl<M: Clone, R: renderer::Renderer> Widget<M, Theme, R> for Control<'_, M, R> 
         tree::Tag::of::<Interaction>()
     }
     fn state(&self) -> tree::State {
-        tree::State::new(Interaction::default())
+        tree::State::new(Interaction {
+            button: self.button.then(button_effects::Effects::default),
+            control_id: Some(self.id.clone()),
+            ..Interaction::default()
+        })
     }
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(self.content.as_widget())]
@@ -90,12 +104,30 @@ impl<M: Clone, R: renderer::Renderer> Widget<M, Theme, R> for Control<'_, M, R> 
     fn diff(&self, tree: &mut Tree) {
         tree.diff_children(&[self.content.as_widget()]);
         let state = tree.state.downcast_mut::<Interaction>();
-        if !self.enabled || state.generation != self.design.generation {
+        let identity_changed = state.control_id.as_ref() != Some(&self.id);
+        if !self.enabled || identity_changed || state.generation != self.design.generation {
             state.cancel();
+            state.accessible_activations = 0;
             state.transition = crate::motion::Transition::new(0.);
+            if let Some(effects) = &mut state.button {
+                *effects = button_effects::Effects::default();
+            }
             state.generation = self.design.generation;
             state.replay = self.design.replay;
             state.replay_until = 0.;
+        }
+        if identity_changed {
+            state.focused = false;
+        }
+        state.control_id = Some(self.id.clone());
+        if !self.button {
+            state.button = None;
+        }
+        if self.button {
+            let effects = state
+                .button
+                .get_or_insert_with(button_effects::Effects::default);
+            effects.settle(self.enabled, self.design.reduced);
         }
         if !self.enabled {
             state.focused = false;
@@ -108,6 +140,24 @@ impl<M: Clone, R: renderer::Renderer> Widget<M, Theme, R> for Control<'_, M, R> 
     }
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, r: &R, op: &mut dyn Operation) {
         op.container(Some(&self.id), layout.bounds());
+        if let Some(label) = &self.button_label {
+            let state = tree.state.downcast_mut::<Interaction>();
+            let mut access = crate::accessibility::ButtonAccess {
+                node: crate::accessibility::ButtonNode {
+                    id: self.id.clone(),
+                    label: label.clone(),
+                    bounds: layout.bounds(),
+                    enabled: self.enabled,
+                    focused: state.focused,
+                    pressed: state.pressed,
+                },
+                activate: false,
+            };
+            op.custom(Some(&self.id), layout.bounds(), &mut access);
+            if access.activate {
+                state.accessible_activations = state.accessible_activations.saturating_add(1);
+            }
+        }
         if !self.enabled {
             if self.editor {
                 self.content.as_widget_mut().operate(
@@ -148,7 +198,12 @@ impl<M: Clone, R: renderer::Renderer> Widget<M, Theme, R> for Control<'_, M, R> 
         viewport: &Rectangle,
     ) {
         if !self.enabled {
-            tree.state.downcast_mut::<Interaction>().cancel();
+            let state = tree.state.downcast_mut::<Interaction>();
+            state.cancel();
+            state.accessible_activations = 0;
+            if let Some(effects) = &mut state.button {
+                effects.settle(false, self.design.reduced);
+            }
             if self.editor {
                 self.content.as_widget_mut().operate(
                     &mut tree.children[0],
@@ -172,6 +227,30 @@ impl<M: Clone, R: renderer::Renderer> Widget<M, Theme, R> for Control<'_, M, R> 
             );
         }
         let state = tree.state.downcast_mut::<Interaction>();
+        let now = match event {
+            Event::Window(window::Event::RedrawRequested(instant)) => {
+                instant.saturating_duration_since(state.epoch).as_secs_f64() * 1000.
+            }
+            _ => state.epoch.elapsed().as_secs_f64() * 1000.,
+        };
+        let now = state
+            .button
+            .as_ref()
+            .map_or(now, |effects| now.max(effects.now));
+        for _ in 0..std::mem::take(&mut state.accessible_activations) {
+            if let Some(action) = &self.action {
+                shell.publish(action.clone());
+                if let Some(effects) = &mut state.button {
+                    effects.activate(
+                        now,
+                        iced::Point::new(0.5, 0.5),
+                        layout.bounds().size(),
+                        &self.design,
+                    );
+                }
+                shell.request_redraw();
+            }
+        }
         let over = cursor.is_over(layout.bounds())
             && cursor.position().is_some_and(|p| viewport.contains(p));
         let activation_key =
@@ -228,6 +307,14 @@ impl<M: Clone, R: renderer::Renderer> Widget<M, Theme, R> for Control<'_, M, R> 
                         && let Some(action) = &self.action
                     {
                         shell.publish(action.clone());
+                        if let Some(effects) = &mut state.button {
+                            effects.activate(
+                                now,
+                                iced::Point::new(0.5, 0.5),
+                                layout.bounds().size(),
+                                &self.design,
+                            );
+                        }
                     }
                     shell.capture_event();
                     shell.request_redraw();
@@ -254,6 +341,17 @@ impl<M: Clone, R: renderer::Renderer> Widget<M, Theme, R> for Control<'_, M, R> 
                         && let Some(action) = &self.action
                     {
                         shell.publish(action.clone());
+                        if let Some(effects) = &mut state.button {
+                            let bounds = layout.bounds();
+                            let p = cursor
+                                .position()
+                                .expect("Valid mouse release has a position");
+                            let origin = iced::Point::new(
+                                (p.x - bounds.x) / bounds.width,
+                                (p.y - bounds.y) / bounds.height,
+                            );
+                            effects.activate(now, origin, bounds.size(), &self.design);
+                        }
                     }
                     state.cancel();
                     shell.capture_event();
@@ -272,10 +370,13 @@ impl<M: Clone, R: renderer::Renderer> Widget<M, Theme, R> for Control<'_, M, R> 
                 _ => {}
             }
         }
-        let now = state.epoch.elapsed().as_secs_f64() * 1000.;
         if state.generation != self.design.generation {
             state.cancel();
+            state.accessible_activations = 0;
             state.transition = crate::motion::Transition::new(0.);
+            if let Some(effects) = &mut state.button {
+                *effects = button_effects::Effects::default();
+            }
             state.generation = self.design.generation;
             state.replay = self.design.replay;
             state.replay_until = 0.;
@@ -283,6 +384,14 @@ impl<M: Clone, R: renderer::Renderer> Widget<M, Theme, R> for Control<'_, M, R> 
         if state.replay != self.design.replay {
             state.replay = self.design.replay;
             state.replay_until = now + self.design.motion_duration;
+            if let Some(effects) = &mut state.button {
+                effects.activate(
+                    now,
+                    iced::Point::new(0.5, 0.5),
+                    layout.bounds().size(),
+                    &self.design,
+                );
+            }
         }
         let target = if now < state.replay_until || state.pressed {
             1.
@@ -300,7 +409,21 @@ impl<M: Clone, R: renderer::Renderer> Widget<M, Theme, R> for Control<'_, M, R> 
                 self.design.reduced,
             );
         }
-        if state.transition.active(now) {
+        if let Some(effects) = &mut state.button {
+            let bounds = layout.bounds();
+            let pointer = cursor
+                .position()
+                .filter(|_| over && bounds.width > 0. && bounds.height > 0.)
+                .map(|p| {
+                    iced::Point::new(
+                        (p.x - bounds.x) / bounds.width,
+                        (p.y - bounds.y) / bounds.height,
+                    )
+                });
+            if effects.update(now, pointer, &self.design) {
+                shell.request_redraw();
+            }
+        } else if state.transition.active(now) {
             shell.request_redraw();
         }
     }
@@ -314,10 +437,51 @@ impl<M: Clone, R: renderer::Renderer> Widget<M, Theme, R> for Control<'_, M, R> 
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        let state = tree.state.downcast_ref::<Interaction>();
+        if self.button {
+            let Some(_) = layout.bounds().intersection(viewport) else {
+                return;
+            };
+            r.with_layer(*viewport, |r| {
+                if let Some(effects) = &state.button {
+                    effects.draw(
+                        r,
+                        layout.bounds(),
+                        viewport,
+                        &self.design,
+                        self.enabled,
+                        state.pressed,
+                    );
+                }
+                self.content.as_widget().draw(
+                    &tree.children[0],
+                    r,
+                    theme,
+                    style,
+                    layout,
+                    cursor,
+                    viewport,
+                );
+                if self.enabled && state.focused {
+                    r.fill_quad(
+                        renderer::Quad {
+                            bounds: layout.bounds(),
+                            border: Border {
+                                color: self.design.accent,
+                                width: self.design.hairline,
+                                radius: self.design.radius.into(),
+                            },
+                            ..Default::default()
+                        },
+                        iced::Color::TRANSPARENT,
+                    );
+                }
+            });
+            return;
+        }
         self.content
             .as_widget()
             .draw(&tree.children[0], r, theme, style, layout, cursor, viewport);
-        let state = tree.state.downcast_ref::<Interaction>();
         if self.enabled
             && (state.focused
                 || state.pressed

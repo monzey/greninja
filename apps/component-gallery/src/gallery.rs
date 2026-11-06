@@ -14,6 +14,8 @@ use milotic_iced::{
 use session::Session;
 
 pub struct Gallery {
+    #[cfg(target_os = "linux")]
+    accessibility: Option<crate::accessibility::Bridge>,
     session: Session,
     design: Design,
     diagnostics: String,
@@ -32,6 +34,10 @@ pub struct Gallery {
 }
 #[derive(Debug, Clone)]
 pub enum Message {
+    #[cfg(target_os = "linux")]
+    AccessibleAction(accesskit::ActionRequest),
+    #[cfg(target_os = "linux")]
+    AccessibleSnapshot(Vec<milotic_iced::accessibility::ButtonNode>),
     Select(Kind),
     Activate(usize),
     Input(usize, String),
@@ -57,6 +63,8 @@ pub enum Message {
 impl Default for Gallery {
     fn default() -> Self {
         Self {
+            #[cfg(target_os = "linux")]
+            accessibility: None,
             session: Session::default(),
             design: Design::brand().expect("Tokens Milotic invalides"),
             diagnostics: String::new(),
@@ -79,13 +87,62 @@ impl Gallery {
     pub fn with_diagnostics(diagnostics: String) -> Self {
         Self {
             diagnostics,
+            #[cfg(target_os = "linux")]
+            accessibility: Some(crate::accessibility::Bridge::new()),
             ..Self::default()
         }
     }
 
+    pub fn accessibility_subscription(&self) -> iced::Subscription<Message> {
+        #[cfg(target_os = "linux")]
+        if let Some(bridge) = &self.accessibility {
+            return bridge.subscription().map(Message::AccessibleAction);
+        }
+        iced::Subscription::none()
+    }
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        #[cfg(target_os = "linux")]
+        match message {
+            Message::AccessibleSnapshot(mut nodes) => {
+                let scale = self.scale * self.native_scale;
+                for node in &mut nodes {
+                    node.bounds.x *= scale;
+                    node.bounds.y *= scale;
+                    node.bounds.width *= scale;
+                    node.bounds.height *= scale;
+                }
+                if let Some(bridge) = &self.accessibility {
+                    bridge.update(nodes);
+                }
+                return Task::none();
+            }
+            Message::AccessibleAction(request) => {
+                return self
+                    .accessibility
+                    .as_ref()
+                    .map_or_else(Task::none, |bridge| {
+                        bridge.request(request).map(|_| Message::FocusDone)
+                    });
+            }
+            _ => {}
+        }
+        let task = self.update_inner(message);
+        #[cfg(target_os = "linux")]
+        if self.accessibility.is_some() {
+            return Task::batch([
+                task,
+                milotic_iced::accessibility::buttons().map(Message::AccessibleSnapshot),
+            ]);
+        }
+        task
+    }
+    fn update_inner(&mut self, message: Message) -> Task<Message> {
         let k = self.session.selected.index();
         match message {
+            #[cfg(target_os = "linux")]
+            Message::AccessibleSnapshot(_) | Message::AccessibleAction(_) => {
+                unreachable!("Handled before update_inner")
+            }
             Message::Graphics(info) => {
                 self.graphics = format!("{} · {}", info.graphics_backend, info.graphics_adapter);
                 eprintln!("Milotic renderer: {}", self.graphics);
@@ -163,6 +220,16 @@ impl Gallery {
             Message::Replay => self.design.replay += 1,
             Message::Event(Event::Window(iced::window::Event::Unfocused)) => {
                 self.focused_index = None;
+                #[cfg(target_os = "linux")]
+                if let Some(bridge) = &self.accessibility {
+                    bridge.focus(false);
+                }
+            }
+            Message::Event(Event::Window(iced::window::Event::Focused)) => {
+                #[cfg(target_os = "linux")]
+                if let Some(bridge) = &self.accessibility {
+                    bridge.focus(true);
+                }
             }
             Message::Event(Event::Window(iced::window::Event::Rescaled(scale))) => {
                 self.native_scale = scale;

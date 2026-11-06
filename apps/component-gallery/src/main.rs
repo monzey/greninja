@@ -41,6 +41,7 @@ fn main() -> iced::Result {
                 }
             }),
             settings::subscription(s.retry()).map(Message::System),
+            s.accessibility_subscription(),
         ])
     })
     .scale_factor(Gallery::scale_factor)

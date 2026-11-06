@@ -10,6 +10,9 @@ pub struct Interaction {
     pub replay: u64,
     pub generation: u64,
     pub replay_until: f64,
+    pub(crate) button: Option<crate::components::button_effects::Effects>,
+    pub(crate) accessible_activations: usize,
+    pub(crate) control_id: Option<iced::advanced::widget::Id>,
 }
 impl Default for Interaction {
     fn default() -> Self {
@@ -22,6 +25,9 @@ impl Default for Interaction {
             replay: 0,
             generation: 0,
             replay_until: 0.,
+            button: None,
+            accessible_activations: 0,
+            control_id: None,
         }
     }
 }

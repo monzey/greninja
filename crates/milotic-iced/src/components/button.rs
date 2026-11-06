@@ -1,7 +1,7 @@
 use super::Control;
 use crate::tokens::Design;
 use iced::{
-    Border, Element,
+    Element,
     widget::{container, text},
 };
 pub fn button<'a, M: Clone + 'a>(
@@ -11,14 +11,11 @@ pub fn button<'a, M: Clone + 'a>(
     message: M,
     d: &Design,
 ) -> Element<'a, M> {
-    let (bg, fg, radius, padding) = (
-        d.surface,
-        if enabled { d.text } else { d.muted },
-        d.radius,
-        d.compact,
-    );
+    let label = label.into();
+    let fg = if enabled { d.text } else { d.muted };
+    let padding = d.compact;
     let content = container(
-        text(label.into())
+        text(label.clone())
             .size(d.label)
             .font(d.control_font)
             .line_height(iced::widget::text::LineHeight::Relative(
@@ -26,15 +23,7 @@ pub fn button<'a, M: Clone + 'a>(
             ))
             .color(fg),
     )
-    .padding(padding)
-    .style(move |_| container::Style {
-        background: Some(bg.into()),
-        border: Border {
-            radius: radius.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    });
+    .padding(padding);
     Control::new(
         content.into(),
         iced::advanced::widget::Id::from(id.into()),
@@ -42,5 +31,6 @@ pub fn button<'a, M: Clone + 'a>(
         Some(message),
         d.clone(),
     )
+    .button_effects(label)
     .into()
 }

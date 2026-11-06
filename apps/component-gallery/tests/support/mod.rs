@@ -39,13 +39,17 @@ fn load_fonts() {
         let renderer = iced_test::futures::futures::executor::block_on(iced::Renderer::new(
             iced::Font::with_name("Instrument Sans"),
             16.into(),
-            None,
+            Some(
+                std::env::var("ICED_TEST_BACKEND")
+                    .as_deref()
+                    .unwrap_or("tiny-skia"),
+            ),
         ))
         .expect("Headless software renderer");
         assert_eq!(
             renderer.name(),
-            "tiny-skia",
-            "Visual tests must use the fixed software backend"
+            std::env::var("ICED_TEST_BACKEND").unwrap_or_else(|_| "tiny-skia".into()),
+            "Visual tests must use the requested backend"
         );
         let mut system = iced_test::renderer::graphics::text::font_system()
             .write()
@@ -245,14 +249,21 @@ impl Recipe {
 // Process isolation fixes the renderer and disconnects display/portal access without
 // mutating process-wide environment variables while Rust tests run in parallel.
 pub fn isolated(test: &str) -> bool {
+    isolated_backend(test, "tiny-skia")
+}
+
+pub fn isolated_backend(test: &str, backend: &str) -> bool {
     if std::env::var("MILOTIC_HEADLESS_WORKER").as_deref() == Ok(test) {
         return false;
     }
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", test, "--include-ignored", "--nocapture"])
         .env("MILOTIC_HEADLESS_WORKER", test)
-        .env("ICED_TEST_BACKEND", "tiny-skia")
-        .env("WGPU_BACKEND", "")
+        .env("ICED_TEST_BACKEND", backend)
+        .env(
+            "WGPU_BACKEND",
+            if backend == "wgpu" { "vulkan" } else { "" },
+        )
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
         .env_remove("DBUS_SESSION_BUS_ADDRESS")

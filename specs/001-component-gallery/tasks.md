@@ -214,3 +214,24 @@ acceptation manuelle déclarée et les preuves existantes, sans nouvelle campagn
 native de l’agent ni affirmation d’une matrice exhaustive automatisée.
 28 tests réussis, aucun ignoré ; fmt et Clippy vérifiés. Voir
 validation/acceptance.md pour l’attribution et les limites des preuves.
+
+## Essai autonome Aurora — hors périmètre de l’acceptation galerie
+
+- [x] T041 Créer un panneau shader et une action interactive dans `apps/component-gallery/examples/aurora/`, avec contrôles et focus Milotic.
+- [x] T042 Vérifier hors écran le rendu Vulkan, le clic/Entrée, pause/reprise et l’impulsion ; produire des candidats et documenter les limites dans `validation/aurora.md`.
+- [ ] T043 Apprécier manuellement le rendu, la fluidité, Tab et le plein écran Wayland avant toute intégration aux composants.
+
+- [x] T044 Aligner le feedback du bouton sur les tokens 120 ms / courbe standard et ajouter un champ Milotic ; vérifier la saisie accentuée et la fin du feedback hors écran.
+- [x] T045 Ajouter le focus animé (feedback) et un panneau ouvrable (travel) dans Aurora ; reprendre le suivi de mouvement réduit et vérifier les transitions interrompues hors écran.
+
+## Validation complémentaire — Button 002
+
+- [X] T046 Vérifier l’extension Button de `specs/002-button-animations/` avec les parcours de galerie, les références existantes inchangées et le transport accessible isolé ; enregistrer les résultats dans `specs/001-component-gallery/validation/button-animations.md` sans assimiler les captures candidates à une approbation artistique ni les tests isolés à une recette du bureau.
+
+## Suivi Button R2 — planification du 2026-11-06
+
+La révision `specs/002-button-animations/plan.md` prévoit une diffusion depuis le relâchement souris et une nouvelle matrice de validation ; les preuves et coches antérieures restent historiques R1. Les nouvelles captures devront aller dans `target/button-motion-r2-candidates/`, sans remplacer les références approuvées. Le travail R2 sera détaillé au prochain passage tasks et ses résultats consignés dans `specs/002-button-animations/validation/r2/README.md`. Aucun contrôle R2 exécuté à ce stade.
+
+Suivi R2 : les tâches actives sont désormais T034–T059 dans `specs/002-button-animations/tasks.md` ; T054 porte la mise à jour des preuves de galerie. Les anciennes coches ne valident pas R2.
+
+Suivi après implémentation R2 (2026-11-06) : tâches techniques T034–T055 réalisées ; comparateur de galerie et dix SHA256 approuvés vérifiés, références intactes. Matrices R2 tiny-skia/wgpu dans `target/button-motion-r2-candidates/`, preuves dans `specs/002-button-animations/validation/r2/`. Approbation artistique et recette native restent ouvertes (T056–T059) ; aucun résultat historique requalifié en approbation R2.

@@ -13,3 +13,9 @@ ashpd = { version = "=0.13.13", default-features = false, features = ["tokio", "
 [dev-dependencies]
 iced_test = "=0.14.0"
 png = "=0.18.1"
+zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+accesskit = "=0.25.2"
+accesskit_unix = { version = "=0.24.1", default-features = false, features = ["tokio"] }
+tokio = { version = "=1.54.1", features = ["rt", "sync", "time"] }

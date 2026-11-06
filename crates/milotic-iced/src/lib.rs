@@ -5,3 +5,5 @@ pub mod tokens;
 pub mod components;
 
 pub mod motion;
+
+pub mod accessibility;

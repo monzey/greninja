@@ -14,3 +14,9 @@ Thumbs.db
 *.swp
 /.idea/
 /.vscode/
+
+.env*
+
+/debug/
+
+/release/
