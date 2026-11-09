@@ -113,8 +113,8 @@ fn render_shader_offscreen() {
             pixels.chunks_exact(4).any(|pixel| pixel[1] > 30),
             "The scene must contain visible light"
         );
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/aurora-candidates");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../target/aurora-candidates");
         std::fs::create_dir_all(&path).unwrap();
         let mut encoder = png::Encoder::new(
             std::fs::File::create(path.join("aurora-30s.png")).unwrap(),
@@ -182,7 +182,7 @@ fn click_activates_the_panel_button_without_desktop_input() {
     simulator.tap_key(iced::keyboard::key::Named::Enter);
     let snapshot = simulator.snapshot(&Theme::Dark).unwrap();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/aurora-candidates")
+        .join("../../../target/aurora-candidates")
         .join(format!(
             "panel-{}.png",
             std::time::SystemTime::now()

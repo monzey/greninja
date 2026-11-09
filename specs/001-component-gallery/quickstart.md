@@ -40,7 +40,7 @@ annulations, courbes et préférences.
 
 Les dix PNG candidats (cinq vues, focus du contrôle de démonstration, 100 %/200 %)
 sont produits sous `target/visual-candidates/`. Le rendu est comparé deux fois pour
-vérifier sa stabilité. Voir [le workflow d’approbation](../../apps/component-gallery/tests/visual/README.md).
+vérifier sa stabilité. Voir [le workflow d’approbation](../../milotic/apps/component-gallery/tests/visual/README.md).
 Les références ne sont jamais créées par un test ordinaire. Les dix images ont été explicitement approuvées le 2026-11-05. Leur comparaison
 est désormais incluse dans les tests ordinaires ; pour l’exécuter seule :
 

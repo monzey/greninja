@@ -10,7 +10,7 @@ La recherche locale a porté sur `Cargo.lock`, `crates/`, `apps/`, `iced_core-0.
 
 Le pont propre à l’adaptation Linux collecte la sémantique via Operation::custom (API publique existante) et publie les états/actions avec [accesskit_unix::Adapter](https://docs.rs/accesskit_unix/0.24.1/accesskit_unix/struct.Adapter.html). Cette API reçoit les mises à jour d’arbre, le focus fenêtre et les requêtes d’action. Les callbacks sont inter-threads : une file vers le runtime est nécessaire. Sous Wayland, ne pas inventer de position écran absolue ; l’adaptateur documente cette limitation.
 
-Le pont existe dans `crates/milotic-iced/src/accessibility.rs` et `apps/component-gallery/src/accessibility.rs`. La galerie native le raccorde dans update/subscription ; Gallery::default utilisé par les tests ordinaires ne démarre aucune connexion native.
+Le pont existe dans `milotic/crates/milotic-iced/src/accessibility.rs` et `milotic/apps/component-gallery/src/accessibility.rs`. La galerie native le raccorde dans update/subscription ; Gallery::default utilisé par les tests ordinaires ne démarre aucune connexion native.
 
 ## Contrôles exécutés
 

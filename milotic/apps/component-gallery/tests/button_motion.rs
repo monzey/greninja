@@ -144,7 +144,7 @@ fn render_candidates(backend: &str) {
         }
     }
     let directory =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/button-motion-r2-candidates");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/button-motion-r2-candidates");
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join(format!("metadata-{backend}.txt")), &metadata).unwrap();
     for scale in [1., 2.] {

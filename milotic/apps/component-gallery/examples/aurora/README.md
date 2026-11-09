@@ -31,7 +31,7 @@ approuvée. Les différences entre pilotes ne font pas l'objet d'une comparaison
 pixel à pixel.
 
 Les tests de l’exemple se trouvent dans
-`apps/component-gallery/tests/support/aurora.rs`. Un Simulator iced_test vérifie
+`milotic/apps/component-gallery/tests/support/aurora.rs`. Un Simulator iced_test vérifie
 le clic puis Entrée sur le contrôle Milotic et produit une capture du panneau
 complet à 1000 × 740 logiques, échelle 2, avec Instrument Sans fourni par devenv.
 Les captures sont nommées `target/aurora-candidates/panel-*-wgpu.png` :

@@ -1,4 +1,20 @@
-# Milotic — Component Gallery
+# Milotic et shell Hyprland
+
+Ce dépôt regroupe deux projets dans un workspace Cargo et un environnement devenv communs :
+
+- [`milotic/`](milotic/README.md) : design system, intégrations et galerie de composants.
+- [`shell/`](shell/README.md) : interface de bureau pour Hyprland qui consommera Milotic.
+
+La dépendance va du shell vers Milotic. Milotic ne dépend ni du shell ni de Hyprland.
+La galerie appartient au design system : elle sert à développer et vérifier ses composants.
+Les tokens (`tokens/`) et la direction artistique (`.agents/skills/brand-director/references/`)
+restent les sources de Milotic à la racine pour préserver les outils de marque existants.
+Les spécifications (`specs/`) et les outils de développement sont communs au dépôt.
+
+Le shell fournit une composition de démonstration testable hors écran, sans exécutable :
+`devenv shell -- cargo test -p milotic-shell --locked`.
+
+## Galerie de composants
 
 Application native Linux pour manipuler Button, Text Input, Switch, Slider et Panel,
 comparer leurs candidats visuels et inspecter les tokens existants.
@@ -40,6 +56,6 @@ Voir le [guide de recette](specs/001-component-gallery/quickstart.md) et les
 
 Les parcours et captures automatisés s’exécutent **hors écran**, sans contrôler le
 bureau. Les PNG candidats et leur approbation sont décrits dans
-[le workflow visuel](apps/component-gallery/tests/visual/README.md).
+[le workflow visuel](milotic/apps/component-gallery/tests/visual/README.md).
 Les dix références approuvées sont comparées par `cargo test`. Une future mise à
 jour des références exige une nouvelle approbation explicite.

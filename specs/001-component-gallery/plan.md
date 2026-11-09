@@ -20,7 +20,7 @@ Le blocage précédent est levé au niveau de la conception par le report explic
 
 **Storage**: Mémoire uniquement pour les essais et valeurs ; JSON de marque embarqué en lecture seule ; preuves de recette sous le dossier de fonctionnalité. Ni réseau applicatif ni base de données.
 
-**Testing**: cargo test, fmt et clippy ; tests d’événements/opérations de widgets, logique des tokens/courbes et tests de session ; E2E `iced_test =0.14.0` hors écran et captures tiny-skia reproductibles. Les PNG approuvés vivent dans `apps/component-gallery/tests/visual/` ; candidats et rendus actuels sous `target/visual-candidates/`. Une courte recette manuelle complète Linux/Wayland et portail. Aucun pilotage automatique du bureau personnel sans demande explicite. Lecteurs d'écran et arbre accessible exclus de cette version.
+**Testing**: cargo test, fmt et clippy ; tests d’événements/opérations de widgets, logique des tokens/courbes et tests de session ; E2E `iced_test =0.14.0` hors écran et captures tiny-skia reproductibles. Les PNG approuvés vivent dans `milotic/apps/component-gallery/tests/visual/` ; candidats et rendus actuels sous `target/visual-candidates/`. Une courte recette manuelle complète Linux/Wayland et portail. Aucun pilotage automatique du bureau personnel sans demande explicite. Lecteurs d'écran et arbre accessible exclus de cette version.
 
 **Target Platform**: Linux/Wayland, Hyprland comme environnement de référence pour la recette ; aucune dépendance Hyprland ou Layer Shell. GPU hôte utilisé via l'environnement Nix approprié ; autres plateformes non validées.
 
@@ -77,7 +77,7 @@ Cargo.lock
 devenv.nix
 devenv.yaml
 devenv.lock
-crates/milotic-iced/
+milotic/crates/milotic-iced/
 ├── Cargo.toml
 ├── src/
 │   ├── lib.rs
@@ -86,7 +86,7 @@ crates/milotic-iced/
 │   ├── focus.rs
 │   └── components/          # button, text_input, switch, slider, panel
 └── tests/                   # conversions et événements/opérations de widgets
-apps/component-gallery/
+milotic/apps/component-gallery/
 ├── Cargo.toml
 ├── src/
 │   ├── main.rs              # lancement de la fenêtre et subscriptions réelles
@@ -142,7 +142,7 @@ L’exemple `aurora` ajoute un panneau animé et un bouton adapté Milotic,
 sans modifier la galerie. Sa validation GPU est distincte des références
 tiny-skia : Vulkan hors écran et Simulator iced_test/wgpu, polices devenv,
 viewport et échelle fixes, captures candidates sous `target/aurora-candidates/`.
-Les tests résident dans `apps/component-gallery/tests/support/aurora.rs`
+Les tests résident dans `milotic/apps/component-gallery/tests/support/aurora.rs`
 et sont compilés par la cible exemple. Voir `validation/aurora.md`.
 
 L’essai est étendu au focus du champ (feedback 120 ms) et à un panneau
@@ -161,3 +161,22 @@ La galerie native Linux raccorde les sémantiques Button à un pont AccessKit/AT
 La révision `specs/002-button-animations/plan.md` prévoit une diffusion depuis le relâchement souris et une nouvelle matrice de validation ; les preuves et coches antérieures restent historiques R1. Les nouvelles captures devront aller dans `target/button-motion-r2-candidates/`, sans remplacer les références approuvées. Le travail R2 sera détaillé au prochain passage tasks et ses résultats consignés dans `specs/002-button-animations/validation/r2/README.md`. Aucun contrôle R2 exécuté à ce stade.
 
 Suivi après implémentation R2 (2026-11-06) : tâches techniques T034–T055 réalisées ; comparateur de galerie et dix SHA256 approuvés vérifiés, références intactes. Matrices R2 tiny-skia/wgpu dans `target/button-motion-r2-candidates/`, preuves dans `specs/002-button-animations/validation/r2/`. Approbation artistique et recette native restent ouvertes (T056–T059) ; aucun résultat historique requalifié en approbation R2.
+
+## Réorganisation du dépôt — 2026-11-08
+
+Le design system et sa galerie vivent désormais sous `milotic/`. Le projet
+consommateur est réservé sous `shell/`, sans exécutable à ce stade. Le workspace,
+le lockfile, devenv et les sources de marque restent communs à la racine.
+La stratégie de validation hors écran reste inchangée ; les captures candidates
+restent sous `target/` à la racine. Les documents sous `history/` conservent
+les chemins historiques. Voir `validation/reorganisation.md` pour les contrôles.
+
+## Intégration consommatrice — 2026-11-09
+
+Le package `milotic-shell` sous `shell/` consomme l’API publique de `milotic-iced`.
+Une composition de démonstration vérifie le chargement des tokens, Button et Panel,
+les messages souris/clavier et la reconstruction conditionnelle de la vue.
+Le test `shell/tests/milotic_integration.rs` utilise Simulator, tiny-skia, les polices
+de devenv et un viewport 640 × 240 dans un processus isolé du bureau. Il complète
+les tests de composants et de galerie sans remplacer leur validation visuelle.
+Aucun protocole layer-shell ou Hyprland n’est exercé.

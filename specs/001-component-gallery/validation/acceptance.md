@@ -22,7 +22,7 @@ pas à pas. T033/T035 sont clôturées sur cette acceptation et les preuves exis
 - **28 tests réussis, aucun ignoré**, dont quatre E2E et la comparaison exacte des
   dix références approuvées. Voir [headless.md](headless.md).
 - Formatage et Clippy vérifiés ; dépendances verrouillées.
-- Références approuvées et empreintes sous `apps/component-gallery/tests/visual/`.
+- Références approuvées et empreintes sous `milotic/apps/component-gallery/tests/visual/`.
 - Le portail exposant désormais NoPreference a été observé dans la galerie ;
   voir [desktop-motion.md](desktop-motion.md).
 - Contexte réel de rendu : [environment.md](environment.md).

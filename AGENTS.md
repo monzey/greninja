@@ -13,10 +13,11 @@
 - Automatiser l’interface hors écran avec `iced_test`, sans fenêtre de bureau.
 - Ne pas piloter le clavier, la souris, le focus ou les fenêtres du bureau personnel
   et ne pas modifier ses préférences système sans demande explicite de l’utilisateur.
-- Tester les composants dans `crates/milotic-iced/tests/` et les parcours de galerie
-  dans `apps/component-gallery/tests/`.
+- Tester les composants dans `milotic/crates/milotic-iced/tests/` et les parcours de galerie
+  dans `milotic/apps/component-gallery/tests/`.
+- Tester les compositions du shell dans `shell/tests/`, sans connexion au bureau.
 - Conserver les références visuelles approuvées dans
-  `apps/component-gallery/tests/visual/`. Un test ordinaire ne crée ni ne remplace
+  `milotic/apps/component-gallery/tests/visual/`. Un test ordinaire ne crée ni ne remplace
   une référence ; produire les captures candidates sous `target/` pour revue.
 - Fixer le moteur de rendu, les polices, le viewport et l’échelle des tests visuels.
 - Distinguer les résultats hors écran de la courte recette manuelle Linux/Wayland

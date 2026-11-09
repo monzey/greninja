@@ -12,7 +12,7 @@ La passe complète contient 57 noms de tests distincts réussis ; les workers is
 
 Logs exacts : `target/button-motion-r2-candidates/checks-final.log` et `clippy-final.log`. Le premier échec R2 attendu sur comportement R1 est relaté dans [activation.md](activation.md). Les erreurs intermédiaires de fixture/import et l’avertissement Clippy ont été corrigés avant cette passe. La correction d’orientation du gradient a motivé une nouvelle passe complète et la régénération des candidats.
 
-`sha256sum -c SHA256SUMS` exécuté dans `apps/component-gallery/tests/visual/` : dix références OK. Aucun changement dans ce dossier. Le comparateur des références et le générateur déterministe de galerie passent.
+`sha256sum -c SHA256SUMS` exécuté dans `milotic/apps/component-gallery/tests/visual/` : dix références OK. Aucun changement dans ce dossier. Le comparateur des références et le générateur déterministe de galerie passent.
 
 Matrices R2 : 112 PNG/APNG au total, deux moteurs et deux échelles. Temps complet encodage compris : tiny-skia environ 113,50 s ; wgpu environ 10,26 s. Ce ne sont pas des temps par image interactive ni une validation de fluidité native.
 

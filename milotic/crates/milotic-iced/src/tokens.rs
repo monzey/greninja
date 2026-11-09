@@ -11,7 +11,7 @@ impl Tokens {
             .map_err(|e| e.to_string())
     }
     pub fn brand() -> Result<Self, String> {
-        Self::parse(include_str!("../../../tokens/brand.tokens.json"))
+        Self::parse(include_str!("../../../../tokens/brand.tokens.json"))
     }
     pub fn resolve(&self, path: &str) -> Result<Value, String> {
         self.resolve_path(path, &mut Vec::new())

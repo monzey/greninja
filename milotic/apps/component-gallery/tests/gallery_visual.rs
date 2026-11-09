@@ -9,7 +9,7 @@ use std::{
 use support::Recipe;
 
 fn output() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/visual-candidates")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/visual-candidates")
 }
 fn reference() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/visual")

@@ -31,9 +31,9 @@ approbation des rendus ne transforme pas les candidats en règles de design syst
 - Le support charge les mêmes fichiers de polices et rejoue chaque caractère
   séparément afin de reconstruire le champ natif entre deux messages.
 - Candidats : `target/visual-candidates/*-focus-*-tiny-skia.png` (ignorés par Git).
-- Références approuvées : `apps/component-gallery/tests/visual/`, dix PNG approuvés et leurs empreintes SHA256SUMS.
+- Références approuvées : `milotic/apps/component-gallery/tests/visual/`, dix PNG approuvés et leurs empreintes SHA256SUMS.
 - Journal local du dernier passage : `target/headless-tests.log`.
-- Commandes et procédure d’approbation : `apps/component-gallery/tests/visual/README.md`.
+- Commandes et procédure d’approbation : `milotic/apps/component-gallery/tests/visual/README.md`.
 
 ## Limites maintenues
 

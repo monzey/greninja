@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/milotic-iced", "apps/component-gallery"]
+members = ["milotic/crates/milotic-iced", "milotic/apps/component-gallery", "shell"]
 resolver = "3"
 
 [workspace.package]

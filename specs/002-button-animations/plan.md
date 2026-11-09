@@ -42,7 +42,7 @@ Aucune violation ni clarification technique bloquante. Ces portes de conception 
 
 Documents actifs : [research.md](research.md), [data-model.md](data-model.md), [contrat](contracts/button-motion.md), [quickstart.md](quickstart.md), [statut R2](validation/r2/README.md). Ancienne conception : [archive R1](history/r1-design.md).
 
-Sources à adapter : `crates/milotic-iced/src/components/button_effects.rs` et `components/mod.rs`. Vérifications : `crates/milotic-iced/tests/button_motion.rs`, tests privés des effets et `apps/component-gallery/tests/button_motion.rs`. Le pont dans les deux fichiers `src/accessibility.rs` est existant ; ne le modifier que si une régression démontrée le nécessite. Les références de `apps/component-gallery/tests/visual/` restent soumises à approbation explicite.
+Sources à adapter : `milotic/crates/milotic-iced/src/components/button_effects.rs` et `components/mod.rs`. Vérifications : `milotic/crates/milotic-iced/tests/button_motion.rs`, tests privés des effets et `milotic/apps/component-gallery/tests/button_motion.rs`. Le pont dans les deux fichiers `src/accessibility.rs` est existant ; ne le modifier que si une régression démontrée le nécessite. Les références de `milotic/apps/component-gallery/tests/visual/` restent soumises à approbation explicite.
 
 ## Phase 0 — Recherche
 
