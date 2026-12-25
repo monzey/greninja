@@ -491,22 +491,32 @@ async fn session(
                 let wire=match activation_command(&command.id,lua){Ok(wire)=>wire,Err(error)=>{output.send(IpcEvent::Rejected(error)).await.map_err(|e|e.to_string())?;continue;}};
                 let mut response=request(directory,&wire).await?;
                 if response.trim_ascii() != b"ok" {
-                    // Hyprland's `.socket.sock` expects a leading `/` (e.g. `/dispatch workspace <addr>`),
-                    // matching `hyprctl`. Try canonical `/dispatch` fallbacks before rejecting.
-                    let mut fallbacks = Vec::new();
+                    // Hyprland 0.55+ Lua configs expose `j/monitors` without `address`, so `lua`
+                    // may still be false on the first switch; try both Lua (`hl.dsp.focus`) and
+                    // legacy (`dispatch workspace`) forms with and without leading `/`.
+                    let mut fallbacks: Vec<(String, bool)> = Vec::new();
+                    if let WorkspaceId::Number(n) = &command.id {
+                        let lua_num = format!("dispatch hl.dsp.focus({{ workspace = {n} }})");
+                        fallbacks.push((lua_num.clone(), true));
+                        fallbacks.push((format!("/{lua_num}"), true));
+                    }
+                    if let Ok(lua_wire) = activation_command(&command.id, true) {
+                        if !lua {
+                            fallbacks.push((lua_wire.clone(), true));
+                        }
+                        fallbacks.push((format!("/{lua_wire}"), true));
+                    }
                     if let Ok(legacy) = activation_command(&command.id, false) {
-                        fallbacks.push(format!("/{legacy}"));
+                        fallbacks.push((format!("/{legacy}"), false));
                         if lua {
-                            fallbacks.push(legacy);
+                            fallbacks.push((legacy, false));
                         }
                     }
-                    if lua {
-                        fallbacks.push(format!("/{wire}"));
-                    }
-                    for fallback in fallbacks {
+                    for (fallback, is_lua) in fallbacks {
                         if let Ok(retry) = request(directory, &fallback).await
                             && retry.trim_ascii() == b"ok"
                         {
+                            lua = is_lua;
                             response = retry;
                             break;
                         }

@@ -1925,6 +1925,14 @@ fn active_hyprland_window() -> Option<String> {
 }
 
 fn focus_hyprland_window(address: &str) {
+    let lua_expr = format!("hl.dsp.focus({{ window = \"address:{address}\" }})");
+    if let Ok(out) = std::process::Command::new("hyprctl")
+        .args(["dispatch", &lua_expr])
+        .output()
+        && out.stdout.trim_ascii() == b"ok"
+    {
+        return;
+    }
     let _ = std::process::Command::new("hyprctl")
         .args(["dispatch", "focuswindow", &format!("address:{address}")])
         .output();
