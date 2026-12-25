@@ -1,9 +1,12 @@
 # Shell Milotic pour Hyprland
 
-Le package `milotic-shell` fournit, par écran, deux surfaces de bord Wayland
-hors zone réservée : le haut ouvre le panneau système, la gauche le sélecteur
-d’espaces. Le coin haut-gauche appartient au haut. Un survol de 120 ms ou un
-clic ouvre ; sortir avant le délai annule. Les deux panneaux s’excluent.
+Le package `milotic-shell` fournit, par écran, quatre surfaces de bord Wayland
+hors zone réservée (`exclusive_zone: 0`, bande transparente de 4 px physiques) :
+le haut ouvre le panneau système, la gauche le sélecteur d’espaces, le bas le
+lanceur d’applications et d’espaces/fenêtres, et la droite le panneau générique
+externe (configuré par `~/.config/milotic-shell/panels.json` ou piloté via la
+CLI `picker`). Le coin haut-gauche appartient au haut. Un survol de 120 ms ou un
+clic ouvre ; sortir avant le délai annule. Tous les panneaux s’excluent mutuellement.
 Le clavier est pris à l’ouverture et rendu sur Échap, Retour ou activation
 confirmée. L’horloge et la date sont locales. Les espaces viennent d’Hyprland ;
 la sélection locale n’active rien tant que l’espace n’est pas confirmé.
@@ -38,9 +41,13 @@ jouent un repli rapide de 120 ms jusqu’à transparence complète ; les surface
 Wayland restent plein écran en couche Overlay et seule leur `wl_region`
 d’entrée (`SetInputRegion`) bascule entre la bande de 4 px et tout l’écran,
 évitant tout redimensionnement ou animation de couche Hyprland. En mouvement
-réduit, la fermeture reste immédiate. En rendu GPU (`wgpu`), les parallélogrammes
-à −7° et les traits obliques à 31° sont dessinés par un shader SDF analytique
-(`plate_shader.rs`) pour un anticrénelage sous-pixel lisse sans escalier MSAA×4.
+réduit, la fermeture reste immédiate. En rendu GPU (`wgpu`), toutes les surfaces et bordures inclinées à −7° et les
+traits obliques à 31° (cartes d'Espaces avec portraits `cast.png` échantillonnés
+directement sur GPU, blocs du panneau Système, cartes/tuiles/pastilles/filets et
+état vide du Lanceur et du Picker) sont dessinés par un shader SDF analytique
+(`plate_shader.rs` + `plate.wgsl`, `fwidth` + `smoothstep`, 256 niveaux d'alpha)
+pour un anticrénelage sous-pixel lisse sans escalier MSAA×4, tout en conservant
+le repli logiciel `tiny-skia` pour les tests hors écran sans GPU.
 Dans Espaces, seule la carte reçoit le reflet diagonal et le trait lumineux
 au changement de sélection. La pluie continue sans éclair. Le rail gère
 seul le pointeur. Le contour anticrénelé passe de 2 à 4 pixels logiques
@@ -72,12 +79,25 @@ Depuis un autre terminal de la même session :
 ```sh
 devenv shell -- cargo run -p milotic-shell --locked -- spaces
 devenv shell -- cargo run -p milotic-shell --locked -- system
+devenv shell -- cargo run -p milotic-shell --locked -- launcher
+devenv shell -- cargo run -p milotic-shell --locked -- panel [ID]
+devenv shell -- cargo run -p milotic-shell --locked -- picker < spec.json
 devenv shell -- cargo run -p milotic-shell --locked -- focus --output DP-1
 devenv shell -- cargo run -p milotic-shell --locked -- quit
 ```
 
-`spaces` et `system` basculent l’ouverture/fermeture du panneau correspondant
+`spaces`, `system` et `launcher` basculent l’ouverture/fermeture du panneau correspondant
 (avec `--output NOM` optionnel) et peuvent être reliés à un raccourci Hyprland.
+`launcher` indexe les fichiers `.desktop` (`$XDG_DATA_HOME/applications` ou
+`~/.local/share/applications` puis `XDG_DATA_DIRS`) et les combine aux espaces et
+fenêtres réels d’Hyprland : `Entrée` sur un espace/fenêtre l’active via Hyprland,
+`Entrée` sur une application la lance en détaché (`setsid`).
+`picker` lit une spécification JSON sur `stdin` (ou `--spec JSON`), ouvre le
+panneau générique vertical incliné à −7° (`card_panel`) et renvoie
+`{"selected":"<id>"}` ou `{"cancelled":true}` sur `stdout`.
+`panel [ID]` (ou le bord droit) charge `~/.config/milotic-shell/panels.json`
+(`[{ "id", "label", "icon", "command" }]`) sans aucun outil externe codé en dur,
+avec état vide explicite si le fichier est absent.
 Remplacer `DP-1` par le connecteur voulu. `focus` ouvre le sélecteur de cet
 écran. Tab, Maj+Tab et les flèches changent la cible locale. Une touche égale
 à l’identifiant ou au nom strict d’un espace le cible, sans préfixe. Entrée
@@ -110,9 +130,12 @@ sont produites sous `target/visual-candidates/shell-bar/` et
 `target/visual-candidates/`, jamais comme références approuvées.
 Le test `panel_visual` rend les cinq espaces et le système à 1920 × 1080,
 échelle 1, dans `target/visual-candidates/ligne-{overview,system}-1920.png`.
-Le badge Actif indique l’espace courant. Le contour cyan suit la sélection locale.
-Le lot visuel est décrit dans
-[le handoff Ligne de nuit](../docs/design/ligne-de-nuit/handoff.md).
+Le test `launcher_visual` rend le lanceur initial, le scroll vertical anticipé,
+la recherche active, l’état vide et un exemple de panneau générique à 1920 × 1080
+dans `target/visual-candidates/launcher-*-1920.png`.
+Les lots visuels sont décrits dans
+[le handoff Ligne de nuit](../docs/design/ligne-de-nuit/handoff.md) et
+[le handoff Lot 3 Lanceur & Panel générique](../docs/design/launcher/handoff.md).
 Le lockfile retient winit-core/common 0.31.0-beta.2 : beta.4 ne compile
 pas avec iced_exdevtools 0.19.1.
 
@@ -127,4 +150,4 @@ Le changement de fuseau et la veille ont été simulés, sans modifier les préf
 de l’hôte. Aucune déclaration d’accessibilité complète n’est faite.
 
 Le crate unique `milotic-shell` contient les modules `tokens`, `motion`, `motif`,
-`focus`, `system` et `accessibility`. Le pont Linux AT-SPI est intégré au shell.
+`focus`, `system`, `card_panel`, `launcher` et `accessibility`. Le pont Linux AT-SPI est intégré au shell.

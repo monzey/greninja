@@ -7,6 +7,15 @@ pub enum Command {
     Focus(String),
     Spaces(Option<String>),
     System(Option<String>),
+    Launcher(Option<String>),
+    ExternalPanel {
+        id: Option<String>,
+        output: Option<String>,
+    },
+    Picker {
+        output: Option<String>,
+        spec: Option<String>,
+    },
     Quit,
 }
 pub fn parse(args: &[String]) -> Result<Command, String> {
@@ -28,6 +37,58 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         ["system"] => Ok(Command::System(None)),
         ["system", "--output", name] if !name.is_empty() => {
             Ok(Command::System(Some((*name).into())))
+        }
+        ["launcher"] => Ok(Command::Launcher(None)),
+        ["launcher", "--output", name] if !name.is_empty() => {
+            Ok(Command::Launcher(Some((*name).into())))
+        }
+        ["panel"] => Ok(Command::ExternalPanel {
+            id: None,
+            output: None,
+        }),
+        ["panel", "--output", name] if !name.is_empty() => Ok(Command::ExternalPanel {
+            id: None,
+            output: Some((*name).into()),
+        }),
+        ["panel", id] if !id.is_empty() && !id.starts_with('-') => Ok(Command::ExternalPanel {
+            id: Some((*id).into()),
+            output: None,
+        }),
+        ["panel", id, "--output", name]
+            if !id.is_empty() && !id.starts_with('-') && !name.is_empty() =>
+        {
+            Ok(Command::ExternalPanel {
+                id: Some((*id).into()),
+                output: Some((*name).into()),
+            })
+        }
+        ["picker"] => Ok(Command::Picker {
+            output: None,
+            spec: None,
+        }),
+        ["picker", "--output", name] if !name.is_empty() => Ok(Command::Picker {
+            output: Some((*name).into()),
+            spec: None,
+        }),
+        ["picker", "--spec", spec] if !spec.is_empty() => Ok(Command::Picker {
+            output: None,
+            spec: Some((*spec).into()),
+        }),
+        ["picker", spec] if !spec.is_empty() && !spec.starts_with('-') => Ok(Command::Picker {
+            output: None,
+            spec: Some((*spec).into()),
+        }),
+        ["picker", "--output", name, "--spec", spec] if !name.is_empty() && !spec.is_empty() => {
+            Ok(Command::Picker {
+                output: Some((*name).into()),
+                spec: Some((*spec).into()),
+            })
+        }
+        ["picker", "--spec", spec, "--output", name] if !name.is_empty() && !spec.is_empty() => {
+            Ok(Command::Picker {
+                output: Some((*name).into()),
+                spec: Some((*spec).into()),
+            })
         }
         ["focus", "--output", name] if !name.is_empty() => Ok(Command::Focus((*name).into())),
         _ => Err("Arguments invalides ; utiliser --help".into()),
@@ -51,6 +112,7 @@ use tokio::{
 };
 
 pub const LIMIT: u64 = 4096;
+pub const PICKER_LIMIT: u64 = 256 * 1024;
 pub const TRANSPORT: Duration = Duration::from_secs(2);
 pub const FOCUS: Duration = Duration::from_secs(1);
 pub fn socket_path() -> Result<PathBuf, String> {
@@ -62,11 +124,24 @@ pub fn decode(bytes: &[u8]) -> Result<Command, &'static str> {
     if bytes.len() as u64 > LIMIT {
         return Err("invalid-request");
     }
+    decode_with_limit(bytes, LIMIT)
+}
+pub fn decode_wire(bytes: &[u8]) -> Result<Command, &'static str> {
+    decode_with_limit(bytes, PICKER_LIMIT)
+}
+fn decode_with_limit(bytes: &[u8], max_len: u64) -> Result<Command, &'static str> {
+    if bytes.len() as u64 > max_len {
+        return Err("invalid-request");
+    }
     let value: Value = serde_json::from_slice(bytes).map_err(|_| "invalid-request")?;
     if value.get("version").and_then(Value::as_u64) != Some(1) {
         return Err("unsupported-version");
     }
-    match value.get("command").and_then(Value::as_str) {
+    let cmd = value.get("command").and_then(Value::as_str);
+    if cmd != Some("picker") && bytes.len() as u64 > LIMIT {
+        return Err("invalid-request");
+    }
+    match cmd {
         Some("quit") => Ok(Command::Quit),
         Some("spaces") => Ok(Command::Spaces(
             value
@@ -82,6 +157,43 @@ pub fn decode(bytes: &[u8]) -> Result<Command, &'static str> {
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned),
         )),
+        Some("launcher") => Ok(Command::Launcher(
+            value
+                .get("output")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+        )),
+        Some("panel") => Ok(Command::ExternalPanel {
+            id: value
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+            output: value
+                .get("output")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+        }),
+        Some("picker") => {
+            let spec_val = value.get("spec").ok_or("invalid-request")?;
+            let spec_str = match spec_val {
+                Value::String(s) if !s.is_empty() => s.clone(),
+                Value::Object(_) => {
+                    serde_json::to_string(spec_val).map_err(|_| "invalid-request")?
+                }
+                _ => return Err("invalid-request"),
+            };
+            Ok(Command::Picker {
+                output: value
+                    .get("output")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
+                spec: Some(spec_str),
+            })
+        }
         Some("focus") => value
             .get("output")
             .and_then(Value::as_str)
@@ -97,7 +209,7 @@ pub fn response(error: Option<&str>) -> Value {
         None => json!({"ok":true}),
     }
 }
-async fn line(stream: &mut UnixStream) -> Result<Vec<u8>, String> {
+async fn line(stream: &mut UnixStream, max_len: u64) -> Result<Vec<u8>, String> {
     // Read bytewise to enforce the frame limit before allocating an unbounded line.
     let mut bytes = Vec::new();
     loop {
@@ -106,7 +218,7 @@ async fn line(stream: &mut UnixStream) -> Result<Vec<u8>, String> {
             return Ok(bytes);
         }
         bytes.push(byte);
-        if bytes.len() as u64 > LIMIT {
+        if bytes.len() as u64 > max_len {
             return Err("invalid-request".into());
         }
     }
@@ -124,8 +236,11 @@ pub struct Request {
 }
 impl Request {
     pub fn respond(&self, error: Option<&str>) {
+        self.respond_value(response(error));
+    }
+    pub fn respond_value(&self, value: Value) {
         if let Some(reply) = self.reply.lock().unwrap().take() {
-            let _ = reply.send(response(error));
+            let _ = reply.send(value);
         }
     }
 }
@@ -237,12 +352,16 @@ impl Service {
                     tokio::spawn(async move {
                         let _permit = permit;
                         let operation = async {
-                            let bytes = line(&mut stream).await?;
-                            let command = match decode(&bytes) {
+                            let bytes =
+                                tokio::time::timeout(TRANSPORT, line(&mut stream, PICKER_LIMIT))
+                                    .await
+                                    .map_err(|_| "timeout".to_string())??;
+                            let command = match decode_wire(&bytes) {
                                 Ok(c) => c,
                                 Err(e) => return write(&mut stream, &response(Some(e))).await,
                             };
                             let focus = matches!(command, Command::Focus(_));
+                            let picker = matches!(command, Command::Picker { .. });
                             let quit = matches!(command, Command::Quit);
                             let (tx, rx) = oneshot::channel();
                             let request = Arc::new(Request {
@@ -262,16 +381,23 @@ impl Service {
                                         response(Some("focus-failed"))
                                     }
                                 }
-                            } else {
+                            } else if picker {
                                 rx.await.map_err(|e| e.to_string())?
+                            } else {
+                                tokio::time::timeout(TRANSPORT, rx)
+                                    .await
+                                    .map_err(|_| "timeout".to_string())?
+                                    .map_err(|e| e.to_string())?
                             };
-                            write(&mut stream, &value).await?;
+                            tokio::time::timeout(TRANSPORT, write(&mut stream, &value))
+                                .await
+                                .map_err(|_| "timeout".to_string())??;
                             if quit {
                                 let _ = output.send(ControlEvent::Stopped).await;
                             }
                             Ok::<(), String>(())
                         };
-                        let _ = tokio::time::timeout(TRANSPORT, operation).await;
+                        let _ = operation.await;
                     });
                 }
             })
@@ -279,17 +405,30 @@ impl Service {
     }
 }
 pub async fn client(path: &Path, command: &Command) -> Result<Value, String> {
-    tokio::time::timeout(TRANSPORT, async {
+    let is_picker = matches!(command, Command::Picker { .. });
+    let io_fut = async {
         let mut stream = UnixStream::connect(path).await.map_err(|e| e.to_string())?;
         let request = match command {
             Command::Quit => json!({"version":1,"command":"quit"}),
             Command::Spaces(output) => json!({"version":1,"command":"spaces","output":output}),
             Command::System(output) => json!({"version":1,"command":"system","output":output}),
+            Command::Launcher(output) => json!({"version":1,"command":"launcher","output":output}),
+            Command::ExternalPanel { id, output } => {
+                json!({"version":1,"command":"panel","id":id,"output":output})
+            }
+            Command::Picker { output, spec } => {
+                let spec_str = spec
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "Spécification JSON picker absente".to_string())?;
+                json!({"version":1,"command":"picker","output":output,"spec":spec_str})
+            }
             Command::Focus(output) => json!({"version":1,"command":"focus","output":output}),
             _ => return Err("Commande de contrôle invalide".into()),
         };
         write(&mut stream, &request).await?;
-        let value = serde_json::from_slice(&line(&mut stream).await?).map_err(|e| e.to_string())?;
+        let value = serde_json::from_slice(&line(&mut stream, PICKER_LIMIT).await?)
+            .map_err(|e| e.to_string())?;
         if matches!(command, Command::Quit) {
             let mut end = Vec::new();
             stream
@@ -298,9 +437,14 @@ pub async fn client(path: &Path, command: &Command) -> Result<Value, String> {
                 .map_err(|e| e.to_string())?;
         }
         Ok(value)
-    })
-    .await
-    .map_err(|_| "Délai de contrôle dépassé".to_string())?
+    };
+    if is_picker {
+        io_fut.await
+    } else {
+        tokio::time::timeout(TRANSPORT, io_fut)
+            .await
+            .map_err(|_| "Délai de contrôle dépassé".to_string())?
+    }
 }
 
 /// Register both shutdown signals before returning the future to the runtime.

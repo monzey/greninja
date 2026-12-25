@@ -101,8 +101,8 @@ fn ligne_panels_1920() {
         if name == "overview" {
             // Scan clear stretches of the two top edges. Allow fractional
             // coverage at both ends of each antialiased stroke.
-            for (x, rgb, width) in [(1296, [0x45, 0xfa, 0xff], 4), (1616, [0x71, 0x92, 0xab], 2)] {
-                let solid = (245..288)
+            for (x, rgb, width) in [(1200, [0x45, 0xfa, 0xff], 4), (1520, [0x71, 0x92, 0xab], 2)] {
+                let solid = (280..440)
                     .filter(|y| {
                         let at = (y * 1920 + x) * 4;
                         shot.rgba[at..at + 3] == rgb

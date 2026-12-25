@@ -79,11 +79,15 @@ pub struct Snapshot {
     pub windows: Vec<Window>,
 }
 /// Top owns the system panel. Left owns the workspace selector.
+/// Bottom owns the application/workspace launcher.
+/// Right owns the generic external panel (`panels.json` / `picker`).
 /// The top-left corner belongs to the top edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edge {
     Top,
     Left,
+    Bottom,
+    Right,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Arm {
@@ -156,6 +160,8 @@ pub struct ShellState {
     pub hold: Option<(u32, Edge)>,
     pub pending_session: Option<(u32, system::SessionAction)>,
     pub session_error: Option<String>,
+    pub spaces_query: String,
+    pub spaces_scroll: f32,
 }
 impl ShellState {
     pub fn apply(&mut self, event: Event, height: u32) -> Vec<Effect> {
@@ -249,6 +255,8 @@ impl ShellState {
                 self.hold = None;
                 self.pending_session = None;
                 self.session_error = None;
+                self.spaces_query.clear();
+                self.spaces_scroll = 0.0;
             }
             Event::Syncing => {
                 if self.connection != ConnectionState::Ready {
@@ -291,8 +299,11 @@ impl ShellState {
                             .get(previous_index.min(ids.len().saturating_sub(1)))
                             .map(|id| (output, id.clone()));
                         if ids.is_empty() && self.engaged == Some(output) {
-                            let system = self.panel == Some((output, Edge::Top));
-                            if !system {
+                            let keeps_open = matches!(
+                                self.panel,
+                                Some((key, Edge::Top | Edge::Bottom | Edge::Right)) if key == output
+                            );
+                            if !keeps_open {
                                 if let Some((key, edge)) =
                                     self.panel.take().filter(|(key, _)| *key == output)
                                 {
@@ -480,6 +491,8 @@ impl ShellState {
         self.panel = Some((output, edge));
         self.pending_session = None;
         self.session_error = None;
+        self.spaces_query.clear();
+        self.spaces_scroll = 0.0;
         self.hold = None;
         effects.push(Effect::Panel {
             output,
@@ -505,6 +518,8 @@ impl ShellState {
         self.arm = None;
         self.pending_session = None;
         self.session_error = None;
+        self.spaces_query.clear();
+        self.spaces_scroll = 0.0;
         let mut effects = Vec::new();
         if let Some((output, edge)) = self.panel.take() {
             self.hold = Some((output, edge));
@@ -534,11 +549,77 @@ impl ShellState {
                         .any(|w| w.output == s.output.name)
             })
     }
+
+    pub fn filtered_workspaces(&self, output: u32) -> Vec<&Workspace> {
+        let Some(surface) = self.surfaces.get(&output) else {
+            return Vec::new();
+        };
+        let needle = self.spaces_query.trim().to_lowercase();
+        self.snapshot
+            .workspaces
+            .iter()
+            .filter(|w| {
+                if w.output != surface.output.name {
+                    return false;
+                }
+                if needle.is_empty() {
+                    return true;
+                }
+                if w.name.to_lowercase().contains(&needle)
+                    || w.id.to_string().to_lowercase().contains(&needle)
+                {
+                    return true;
+                }
+                self.snapshot.windows.iter().any(|win| {
+                    win.workspace == w.id
+                        && (win.title.to_lowercase().contains(&needle)
+                            || win.class.to_lowercase().contains(&needle))
+                })
+            })
+            .collect()
+    }
+
+    /// Scroll horizontal anticipé pour le switcher de workspaces (même logique que CardPanel).
+    pub fn ensure_spaces_look_ahead(
+        &mut self,
+        output: u32,
+        viewport_width: f32,
+        step: f32,
+        card_w: f32,
+        total_content_w: f32,
+    ) {
+        let items = self.filtered_workspaces(output);
+        if items.is_empty() {
+            self.spaces_scroll = 0.0;
+            return;
+        }
+        let selected_idx = self
+            .focused_workspace
+            .as_ref()
+            .filter(|(k, _)| *k == output)
+            .and_then(|(_, id)| items.iter().position(|w| &w.id == id))
+            .unwrap_or(0);
+        let el_left = selected_idx as f32 * step;
+        let el_right = el_left + card_w;
+        let buffer_right = (step * 1.65).round();
+        let buffer_left = (step * 1.15).round();
+
+        let mut target = self.spaces_scroll;
+        if el_right + buffer_right > target + viewport_width {
+            target = (el_right + buffer_right) - viewport_width;
+        } else if el_left - buffer_left < target {
+            target = el_left - buffer_left;
+        }
+        let max_scroll = (total_content_w - viewport_width).max(0.0);
+        self.spaces_scroll = target.clamp(0.0, max_scroll);
+    }
 }
 pub mod bar;
+pub mod card_panel;
 pub mod clock;
 pub mod control;
 pub mod hyprland;
+pub mod launcher;
 pub mod ligne;
 pub mod panel;
 pub mod plate_shader;

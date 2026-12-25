@@ -22,6 +22,7 @@ use std::{collections::BTreeMap, sync::OnceLock, time::Instant};
 pub enum Message {
     Select { output: u32, workspace: WorkspaceId },
     Activate { output: u32, workspace: WorkspaceId },
+    ClearSpacesQuery,
     Back,
     Session(SessionAction),
     SessionCancel,
@@ -74,7 +75,7 @@ struct Closing {
     elapsed: f64,
 }
 
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub struct Motion {
     open: Option<(u32, Edge)>,
     closing: Option<Closing>,
@@ -84,9 +85,37 @@ pub struct Motion {
     focus: Option<WorkspaceId>,
     changed: Option<f64>,
     lifts: BTreeMap<WorkspaceId, [Transition; 4]>,
+    spaces_scroll: Transition,
+    spaces_query: String,
+    spaces_typing_at: Option<f64>,
+    card_slot: BTreeMap<WorkspaceId, Transition>,
+    card_vis: BTreeMap<WorkspaceId, Transition>,
     epoch: Option<Instant>,
     rain_time: f32,
     buttons: BTreeMap<Action, Transition>,
+}
+
+impl Default for Motion {
+    fn default() -> Self {
+        Self {
+            open: None,
+            closing: None,
+            start: None,
+            elapsed: 0.,
+            entering_until: 0.,
+            focus: None,
+            changed: None,
+            lifts: BTreeMap::new(),
+            spaces_scroll: Transition::new(0.),
+            spaces_query: String::new(),
+            spaces_typing_at: None,
+            card_slot: BTreeMap::new(),
+            card_vis: BTreeMap::new(),
+            epoch: None,
+            rain_time: 0.,
+            buttons: BTreeMap::new(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -119,8 +148,11 @@ impl Motion {
                     open: state.panel,
                     epoch: Some(epoch),
                     rain_time: self.rain_time,
+                    spaces_scroll: Transition::new(state.spaces_scroll),
                     ..Self::default()
                 };
+            } else {
+                self.spaces_scroll = Transition::new(state.spaces_scroll);
             }
             return;
         }
@@ -187,6 +219,7 @@ impl Motion {
                         })
                 }
                 Edge::Top => BACKDROP_LEAD + TILE_ENTER + 6. * TILE_DELAY,
+                Edge::Bottom | Edge::Right => BACKDROP_LEAD + TILE_ENTER,
             };
             *self = Self {
                 open: state.panel,
@@ -204,6 +237,59 @@ impl Motion {
             .retain(|_, tracks| tracks.iter().any(|t| t.active(self.elapsed)));
         self.buttons
             .retain(|_, track| track.active(self.elapsed) || track.target() != 0.);
+        if (self.spaces_scroll.target() - state.spaces_scroll).abs() > 0.5 {
+            self.spaces_scroll
+                .retarget(state.spaces_scroll, self.elapsed, 0.200, CURVE, false);
+        }
+        if edge == Edge::Left {
+            if self
+                .spaces_typing_at
+                .is_some_and(|at| self.elapsed - at >= 0.220)
+            {
+                self.spaces_typing_at = None;
+            }
+            if self.spaces_query != state.spaces_query {
+                self.spaces_query = state.spaces_query.clone();
+                self.spaces_typing_at = Some(self.elapsed);
+                if let Some(surface) = state.surfaces.get(&output) {
+                    let matched: Vec<WorkspaceId> = state
+                        .filtered_workspaces(output)
+                        .into_iter()
+                        .map(|w| w.id.clone())
+                        .collect();
+                    for (orig_idx, w) in state
+                        .snapshot
+                        .workspaces
+                        .iter()
+                        .filter(|w| w.output == surface.output.name)
+                        .enumerate()
+                    {
+                        if let Some(new_idx) = matched.iter().position(|id| id == &w.id) {
+                            let slot = self
+                                .card_slot
+                                .entry(w.id.clone())
+                                .or_insert_with(|| Transition::new(orig_idx as f32));
+                            slot.retarget(new_idx as f32, self.elapsed, 0.210, CURVE, false);
+
+                            let vis = self
+                                .card_vis
+                                .entry(w.id.clone())
+                                .or_insert_with(|| Transition::new(1.0));
+                            vis.retarget(1.0, self.elapsed, 0.180, CURVE, false);
+                        } else {
+                            self.card_slot
+                                .entry(w.id.clone())
+                                .or_insert_with(|| Transition::new(orig_idx as f32));
+                            let vis = self
+                                .card_vis
+                                .entry(w.id.clone())
+                                .or_insert_with(|| Transition::new(1.0));
+                            vis.retarget(0.0, self.elapsed, 0.160, CURVE, false);
+                        }
+                    }
+                }
+            }
+        }
         if self.focus.as_ref() != target {
             for (id, from) in [(self.focus.as_ref(), 1.), (target, 0.)] {
                 let Some(id) = id else { continue };
@@ -289,10 +375,52 @@ impl Motion {
         self.closing.is_some()
             || self.elapsed < self.entering_until
             || !self.lifts.is_empty()
+            || self.spaces_scroll.active(self.elapsed)
+            || self.spaces_typing_at.is_some()
+            || self.card_slot.values().any(|t| t.active(self.elapsed))
+            || self.card_vis.values().any(|t| t.active(self.elapsed))
             || self.buttons.values().any(|t| t.active(self.elapsed))
             || self
                 .changed
                 .is_some_and(|at| self.elapsed < at + EDGE.max(SLICE))
+    }
+
+    fn spaces_scroll_value(&self, reduced: bool) -> f32 {
+        if reduced {
+            self.spaces_scroll.target()
+        } else {
+            self.spaces_scroll.value(self.elapsed)
+        }
+    }
+
+    fn spaces_typing_progress(&self, reduced: bool) -> Option<f32> {
+        if reduced {
+            return None;
+        }
+        let at = self.spaces_typing_at?;
+        let dt = self.elapsed - at;
+        if !(0.0..0.220).contains(&dt) {
+            return None;
+        }
+        Some(cubic(CURVE, (dt / 0.220) as f32))
+    }
+
+    fn card_slot_value(&self, id: &WorkspaceId, fallback: usize, reduced: bool) -> f32 {
+        if reduced {
+            return fallback as f32;
+        }
+        self.card_slot
+            .get(id)
+            .map_or(fallback as f32, |t| t.value(self.elapsed))
+    }
+
+    fn card_vis_value(&self, id: &WorkspaceId, matched: bool, reduced: bool) -> f32 {
+        if reduced {
+            return if matched { 1.0 } else { 0.0 };
+        }
+        self.card_vis
+            .get(id)
+            .map_or(if matched { 1.0 } else { 0.0 }, |t| t.value(self.elapsed))
     }
 
     fn entrance(&self, index: usize) -> f32 {
@@ -439,7 +567,7 @@ fn page<'a>(
     body: View<'a>,
     size: Size,
     d: &Design,
-    s: f32,
+    _s: f32,
     edge: Edge,
     motion: &Motion,
 ) -> View<'a> {
@@ -447,44 +575,6 @@ fn page<'a>(
     if vis <= 0. {
         return idle_layer();
     }
-    let back_color = mix(
-        Color::WHITE,
-        iced::color!(0x45faff),
-        motion.highlight(Action::Back),
-    )
-    .scale_alpha(vis);
-    let back = row![
-        key_color("Échap", d.mono_font, s, back_color),
-        label("Retour", d.control_font, 21. * s, back_color),
-        label(
-            "×",
-            d.control_font,
-            26. * s,
-            iced::color!(0x45faff).scale_alpha(vis)
-        )
-    ]
-    .spacing(14. * s)
-    .align_y(Center);
-    let exit = target(
-        top_rule(
-            container(back).padding([13. * s, 22. * s]),
-            iced::color!(0x07121f).scale_alpha(vis),
-            iced::color!(0x45faff).scale_alpha(vis),
-        ),
-        "system-back".into(),
-        "Retour".into(),
-        !motion.is_closing(),
-        Message::Back,
-    );
-    let exit_boxed = container(exit).style(move |_| container::Style {
-        shadow: iced::Shadow {
-            color: iced::color!(0x020914).scale_alpha(vis),
-            offset: Vector::new(-4. * s, 4. * s),
-            blur_radius: 0.,
-        },
-        border: iced::border::width(1).color(iced::color!(0x47738a).scale_alpha(vis)),
-        ..Default::default()
-    });
     let wall = iced::widget::image(ligne::city())
         .content_fit(iced::ContentFit::Cover)
         .opacity(vis)
@@ -499,20 +589,23 @@ fn page<'a>(
                 .height(Fill),
         );
     }
-    let veil = Canvas::new(Veil(edge, vis)).width(Fill).height(Fill);
+    let veil = mouse_area(Canvas::new(Veil(edge, vis)).width(Fill).height(Fill))
+        .interaction(iced::mouse::Interaction::None);
     let panel = stack![
         veil,
         container(body)
             .center_x(size.width)
             .height(size.height)
             .center_y(Fill),
-        pin(hover(exit_boxed, Action::Back))
-            .position(Point::new(size.width * 0.95 - 246. * s, size.height * 0.05))
     ];
     scene.push(panel).into()
 }
 
 struct Veil(Edge, f32);
+
+pub(crate) fn halftone_dots(size: Size) -> iced::advanced::image::Handle {
+    dots_texture(Edge::Left, size)
+}
 
 /// The prototype masks a six-pixel dot pattern with a CSS linear gradient.
 /// Keep the resulting textures globally per `(edge, width, height)` so
@@ -530,7 +623,7 @@ fn dots_texture(edge: Edge, size: Size) -> iced::advanced::image::Handle {
         return handle.clone();
     }
     let (angle, color, opacity) = match edge {
-        Edge::Left => (25_f32, [0x7a, 0xce, 0xe8], 43.),
+        Edge::Left | Edge::Bottom | Edge::Right => (25_f32, [0x7a, 0xce, 0xe8], 43.),
         Edge::Top => (65_f32, [0x91, 0xda, 0xff], 47.),
     };
     let (dx, dy) = angle.to_radians().sin_cos();
@@ -543,8 +636,8 @@ fn dots_texture(edge: Edge, size: Size) -> iced::advanced::image::Handle {
             let t = (x as f32 * dx + (size.height - y as f32) * dy) / length;
             let mask = match edge {
                 Edge::Top => (1. - t / 0.56).max(0.),
-                Edge::Left if t < 0.55 => 1. - t / 0.55,
-                Edge::Left => (t - 0.55) / 0.45,
+                Edge::Left | Edge::Bottom | Edge::Right if t < 0.55 => 1. - t / 0.55,
+                Edge::Left | Edge::Bottom | Edge::Right => (t - 0.55) / 0.45,
             };
             let a = (mask * opacity * 0.785) as u8;
             for i in [y - 1, y] {
@@ -596,7 +689,7 @@ impl canvas::Program<Message> for Veil {
             let h = bounds.height;
             let linear = canvas::gradient::Linear::new;
             match self.0 {
-                Edge::Left => {
+                Edge::Left | Edge::Bottom | Edge::Right => {
                     // CSS gradients span the projection of all four corners.
                     let angle = 20_f32.to_radians();
                     let axis = Vector::new(angle.cos(), angle.sin());
@@ -674,41 +767,54 @@ pub fn animated_spaces<'a>(
             );
         }
         let name = &state.surfaces[&output].output.name;
-        let items: Vec<_> = state
+        let all_workspaces: Vec<_> = state
             .snapshot
             .workspaces
             .iter()
             .filter(|w| w.output == *name)
             .collect();
+        let items = state.filtered_workspaces(output);
         let width = size.width * 0.9;
-        let h = (size.height * 0.6).min(size.width * 0.36);
+        let h = (size.height * 0.50).min(size.width * 0.30);
         let lean = h * LEAN;
         let gap = size.width * 0.0068;
         let pad = card_inset(s);
-        // Compensate for the canvas shadow inset so the visible slanted borders
-        // stay separated by the exact 0.68vw gap of the prototype.
-        let fitted = (width - lean + gap) / items.len() as f32;
-        let step = fitted.max(270. * s);
+        // Fixed portrait-matched card width so 1..N workspaces never stretch the artwork.
+        let step = (h * 0.58).max(270. * s);
         let card_w = step - gap + lean + 2. * pad;
         let card_h = h + 2. * pad;
+        let total_w = if items.is_empty() {
+            width
+        } else {
+            step * items.len() as f32 + lean - gap + 2. * pad
+        };
+        let scroll_x = motion
+            .spaces_scroll_value(d.reduced)
+            .clamp(0.0, (total_w - width).max(0.0));
         let mut hits = Vec::with_capacity(items.len());
-        let mut cards = stack![
-            Space::new()
-                .width(step * items.len() as f32 + lean - gap + 2. * pad)
-                .height(card_h + 28. * s)
-        ];
-        for (index, w) in items.iter().enumerate() {
+        let mut cards = stack![Space::new().width(width).height(card_h + 28. * s)];
+        let mut any_visible_card = false;
+        for (index, w) in all_workspaces.iter().enumerate() {
+            let matched_pos = items.iter().position(|m| m.id == w.id);
+            let is_matched = matched_pos.is_some();
+            let filter_vis = motion.card_vis_value(&w.id, is_matched, d.reduced);
+            if filter_vis <= 0.01 {
+                continue;
+            }
+            any_visible_card = true;
             let active = state.snapshot.active.get(name) == Some(&w.id);
             let selected = if motion.is_closing() {
                 motion.focus.as_ref() == Some(&w.id)
             } else {
-                state
-                    .focused_workspace
-                    .as_ref()
-                    .is_some_and(|(key, id)| *key == output && id == &w.id)
+                is_matched
+                    && state
+                        .focused_workspace
+                        .as_ref()
+                        .is_some_and(|(key, id)| *key == output && id == &w.id)
             };
             let pose = motion.pose(&w.id, selected);
-            let alpha = motion.entrance(index) * vis;
+            let enter = motion.entrance(index);
+            let alpha = enter * vis * filter_vis;
             let color = mix(d.text, iced::color!(0x45faff), pose.border).scale_alpha(alpha);
             let number = match &w.id {
                 WorkspaceId::Number(n) => format!("{n:02}"),
@@ -768,14 +874,14 @@ pub fn animated_spaces<'a>(
                     label(
                         &upper_name,
                         d.display_font,
-                        54. * s,
+                        50. * s,
                         Color::BLACK.scale_alpha(0.85 * alpha),
                     )
                     .wrapping(text::Wrapping::None),
                     0.,
                     3. * s,
                 ),
-                label(&upper_name, d.display_font, 54. * s, color).wrapping(text::Wrapping::None)
+                label(&upper_name, d.display_font, 50. * s, color).wrapping(text::Wrapping::None)
             ];
             let info_color = mix(d.muted, iced::color!(0x45faff), pose.border).scale_alpha(alpha);
             let info_row = row![
@@ -845,9 +951,15 @@ pub fn animated_spaces<'a>(
                 },
             };
             let card = stack![face, Element::new(keys)];
-            let x = index as f32 * step - size.width * 0.04 * (1. - alpha);
-            let y = 19. * s + size.height * (0.01 * (1. - alpha) - 0.013 * pose.lift);
-            if alpha > 0. && !motion.is_closing() {
+            let slot = motion.card_slot_value(&w.id, matched_pos.unwrap_or(index), d.reduced);
+            let x = slot * step - scroll_x - size.width * 0.04 * (1. - enter);
+            let y = 19. * s
+                + size.height * (0.01 * (1. - enter) - 0.013 * pose.lift)
+                + 22. * s * (1. - filter_vis);
+            if x + card_w < -40. * s || x > width + 40. * s {
+                continue;
+            }
+            if is_matched && alpha > 0. && !motion.is_closing() {
                 hits.push((
                     w.id.clone(),
                     Outline::new(
@@ -865,78 +977,90 @@ pub fn animated_spaces<'a>(
         }
         // Last child is topmost. Only Rail handles the overlapping cards' pointer events.
         let cards = cards.push(Canvas::new(Rail { output, hits }).width(Fill).height(Fill));
-        let rail: View = if fitted >= 270. * s {
-            container(cards).width(width).into()
+        let rail: View = if items.is_empty() && !any_visible_card {
+            let q = state.spaces_query.trim();
+            container(crate::card_panel::open_empty_state(
+                &d,
+                s,
+                !q.is_empty(),
+                if !q.is_empty() {
+                    "00 // AUCUNE CORRESPONDANCE"
+                } else {
+                    "00 // AUCUN ESPACE"
+                },
+                "Aucun",
+                "espace trouvé",
+                if !q.is_empty() { Some(q) } else { None },
+                "Aucun espace de travail disponible sur cet écran.",
+                Message::ClearSpacesQuery,
+            ))
+            .width(width)
+            .height(card_h + 28. * s)
+            .into()
         } else {
-            scrollable(cards)
-                .direction(scrollable::Direction::Horizontal(
-                    scrollable::Scrollbar::new(),
-                ))
-                .id(bar::scroll_id(output))
-                .width(width)
-                .into()
+            container(cards).width(width).clip(true).into()
         };
         let title = row![
-            label(
-                "ESPACES ",
-                d.display_font,
-                112. * s,
-                d.text.scale_alpha(vis)
-            ),
+            label("ESPACES ", d.display_font, 96. * s, d.text.scale_alpha(vis)),
             label(
                 "DE TRAVAIL",
                 d.display_font,
-                112. * s,
+                96. * s,
                 d.accent.scale_alpha(vis)
             )
         ];
-        let range =
-            if items.iter().enumerate().all(|(i, w)| w.id == i as i64 + 1) && items.len() > 1 {
-                format!("1 – {}", items.len())
-            } else {
-                items
-                    .iter()
-                    .take(5)
-                    .map(|w| w.id.to_string())
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-            };
+        let count_label = if items.len() <= 1 {
+            format!("{} espace", items.len())
+        } else {
+            format!("{} espaces", items.len())
+        };
+        let search_bar = container(crate::card_panel::open_search_bar(
+            &state.spaces_query,
+            "Rechercher un espace ou une fenêtre…",
+            count_label,
+            motion.spaces_typing_progress(d.reduced),
+            &d,
+            s,
+            Message::ClearSpacesQuery,
+        ))
+        .width((1060. * s).min(width));
         let mut d_vis = d.clone();
         d_vis.text = d.text.scale_alpha(vis);
         let footer = row![
-            key("←", &d_vis, s),
-            key("→", &d_vis, s),
-            key("Tab", &d_vis, s),
-            key("Maj + Tab", &d_vis, s),
+            key("Ctrl+J", &d_vis, s),
+            key("Ctrl+K", &d_vis, s),
             label(
                 "Parcourir",
                 d.control_font,
-                20. * s,
+                18. * s,
                 d.muted.scale_alpha(vis)
             ),
-            Space::new().width(28. * s),
-            key(&range, &d_vis, s),
+            Space::new().width(24. * s),
+            key("Échap", &d_vis, s),
             label(
-                "Accès direct",
+                if state.spaces_query.trim().is_empty() {
+                    "Fermer"
+                } else {
+                    "Effacer · Fermer"
+                },
                 d.control_font,
-                20. * s,
+                18. * s,
                 d.muted.scale_alpha(vis)
             ),
-            Space::new().width(28. * s),
+            Space::new().width(24. * s),
             key("Entrée", &d_vis, s),
-            key("Espace", &d_vis, s),
             label(
                 "Activer",
                 d.control_font,
-                20. * s,
+                18. * s,
                 d.accent.scale_alpha(vis)
             )
         ]
         .spacing(9. * s)
         .align_y(Center);
         page(
-            column![title, rail, container(footer).center_x(width)]
-                .spacing(34. * s)
+            column![title, search_bar, rail, container(footer).center_x(width)]
+                .spacing(22. * s)
                 .into(),
             size,
             &d,
@@ -1980,52 +2104,6 @@ enum PlateKind {
     Power { lit: f32 },
 }
 
-#[derive(Clone, Copy)]
-struct PortraitOnly {
-    index: usize,
-    inset: f32,
-    filter: f32,
-    alpha: f32,
-}
-
-impl canvas::Program<Message> for PortraitOnly {
-    type State = ();
-    fn draw(
-        &self,
-        _: &(),
-        renderer: &iced::Renderer,
-        _: &iced::Theme,
-        bounds: iced::Rectangle,
-        _: iced::mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        if self.alpha <= 0. {
-            return Vec::new();
-        }
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let art_bounds = iced::Rectangle {
-            x: self.inset,
-            y: self.inset,
-            width: bounds.width - 2. * self.inset,
-            height: bounds.height * ART,
-        };
-        if self.filter < 0.999 {
-            frame.draw_image(
-                art_bounds,
-                iced::advanced::image::Image::new(portrait_rest(self.index, false))
-                    .opacity(self.alpha * (1. - self.filter)),
-            );
-        }
-        if self.filter > 0.001 {
-            frame.draw_image(
-                art_bounds,
-                iced::advanced::image::Image::new(portrait_rest(self.index, true))
-                    .opacity(self.alpha * self.filter),
-            );
-        }
-        vec![frame.into_geometry()]
-    }
-}
-
 fn plate(color: Color, s: f32, kind: PlateKind, alpha: f32, gpu_aa: bool) -> View<'static> {
     let plate = Plate {
         color,
@@ -2054,23 +2132,16 @@ fn plate(color: Color, s: f32, kind: PlateKind, alpha: f32, gpu_aa: bool) -> Vie
             mode,
         };
         return match kind {
-            PlateKind::Card(index, pose, _) => stack![
-                iced::widget::shader::Shader::new(program(Mode::CardBack))
-                    .width(Fill)
-                    .height(Fill),
-                Canvas::new(PortraitOnly {
+            PlateKind::Card(index, pose, _) => {
+                iced::widget::shader::Shader::new(program(Mode::WorkspaceCard {
                     index,
-                    inset,
+                    zoom: pose.zoom,
                     filter: pose.filter,
-                    alpha,
-                })
+                }))
                 .width(Fill)
-                .height(Fill),
-                iced::widget::shader::Shader::new(program(Mode::CardRim))
-                    .width(Fill)
-                    .height(Fill),
-            ]
-            .into(),
+                .height(Fill)
+                .into()
+            }
             PlateKind::Metric => iced::widget::shader::Shader::new(program(Mode::Metric))
                 .width(Fill)
                 .height(Fill)

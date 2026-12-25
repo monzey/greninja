@@ -66,6 +66,34 @@ pub fn left_strip(output: String, px: u32) -> NewLayerShellSettings {
     }
 }
 
+pub fn bottom_strip(output: String, px: u32) -> NewLayerShellSettings {
+    NewLayerShellSettings {
+        size: Some((0, px)),
+        layer: Layer::Top,
+        anchor: Anchor::Bottom | Anchor::Left | Anchor::Right,
+        exclusive_zone: Some(0),
+        margin: Some((0, 0, 0, 0)),
+        keyboard_interactivity: KeyboardInteractivity::None,
+        output_option: OutputOption::OutputName(output),
+        events_transparent: false,
+        namespace: Some("milotic-shell".into()),
+    }
+}
+
+pub fn right_strip(output: String, px: u32) -> NewLayerShellSettings {
+    NewLayerShellSettings {
+        size: Some((px, 0)),
+        layer: Layer::Top,
+        anchor: Anchor::Right | Anchor::Top | Anchor::Bottom,
+        exclusive_zone: Some(0),
+        margin: Some((px as i32, 0, px as i32, 0)),
+        keyboard_interactivity: KeyboardInteractivity::None,
+        output_option: OutputOption::OutputName(output),
+        events_transparent: false,
+        namespace: Some("milotic-shell".into()),
+    }
+}
+
 pub fn surface_settings(output: String, height: u32) -> NewLayerShellSettings {
     NewLayerShellSettings {
         size: Some((0, height)),

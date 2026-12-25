@@ -1,0 +1,2038 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Milotic — Bureau, Lanceur d'apps &amp; Panel générique (Lot 3)</title>
+<style>
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: italic;
+  font-weight: 900;
+  font-display: swap;
+  src: url('../ligne-de-nuit/fonts/barlowcondensed.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../ligne-de-nuit/fonts/chakrapetch.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../ligne-de-nuit/fonts/ibmplexmono.ttf') format('truetype');
+}
+
+:root {
+  /* Palette Ondée — tokens/brand.tokens.json */
+  --n1: #07121f;
+  --n2: #081623;
+  --n3: #0c1c2c;
+  --n4: #7192ab;
+  --n5: #a5bfd4;
+  --n6: #eefaff;
+  --ink: #030b17;
+  --accent: #45faff;
+  --accent-soft: rgba(69, 250, 255, 0.16);
+  --succes: #73f9bc;
+  --warn: #ffbf65;
+  --err: #ff887f;
+
+  /* Typographie */
+  --display: 'Barlow Condensed', sans-serif;
+  --ui: 'Chakra Petch', sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+
+  /* Mouvement */
+  --ease: cubic-bezier(.15, .82, .22, 1);
+  --t-feedback: 120ms;
+  --t-transition: 180ms;
+  --t-travel: 240ms;
+  --t-glint: 340ms;
+}
+
+* {
+  box-sizing: border-box;
+  border-radius: 0;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--n1);
+  color: var(--n6);
+  font-family: var(--ui);
+  font-weight: 700;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+  stroke-width: 2.15;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+  flex-shrink: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ============================================================================
+   FOND + SHADER PLUIE Ligne.wgsl + BORDS D'ACCÈS
+   ============================================================================ */
+#wall, #rain, #desk {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#wall {
+  background: var(--n1) url('../ligne-de-nuit/assets/city.png') center / cover no-repeat;
+}
+
+#rain {
+  pointer-events: none;
+  z-index: 1;
+}
+
+#desk {
+  z-index: 2;
+}
+
+/* Zones de bord (4 px, délai 120 ms au survol ou clic immédiat) */
+.edge {
+  position: fixed;
+  z-index: 10;
+}
+
+#edgeBottom {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+}
+
+#edgeRight {
+  top: 0;
+  bottom: 4px;
+  right: 0;
+  width: 4px;
+}
+
+/* ============================================================================
+   BUREAU EXISTANT (repris de docs/design/ligne-de-nuit/prototype-source.html)
+   ============================================================================ */
+.stack {
+  position: absolute;
+  inset: 4vh auto 4vh 2.4vw;
+  width: 51vw;
+  display: flex;
+  flex-direction: column;
+  gap: 1vw;
+}
+
+.window {
+  --line: #7192ab;
+  --edge: 2px;
+  --fill: #071523;
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  background: var(--line);
+  box-shadow: 0 0 0 2px var(--ink), -0.25vw 0.25vw 0 var(--ink), 0 0.65vw 1.65vw #01071370;
+  transition: background 150ms var(--ease);
+}
+
+.window.focus {
+  --line: var(--accent);
+  --edge: 3px;
+  box-shadow: 0 0 0 2px var(--ink), -0.22vw 0.22vw 0 0.025vw var(--accent), -0.32vw 0.32vw 0 0.025vw var(--ink), 0 0.6vw 2vw #01071399;
+}
+
+.window.focus::before {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  right: 1.55vw;
+  top: -0.16vw;
+  width: 5.5vw;
+  height: 0.64vw;
+  transform: skewX(-31deg);
+  background: linear-gradient(90deg, transparent 0 7%, var(--line) 7% 11%, var(--ink) 11% 15%, var(--line) 15% 23%, var(--ink) 23% 27%, var(--line) 27%);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.surface {
+  position: absolute;
+  inset: var(--edge);
+  background: var(--fill);
+  overflow: hidden;
+  padding: 1.16vw 1.48vw;
+  color: #d9e7f2;
+}
+
+.editor {
+  flex: 1.04;
+}
+
+pre {
+  font: 500 1vw/1.46 var(--mono);
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.code {
+  counter-reset: ln;
+  white-space: pre;
+}
+
+.code > span.row {
+  display: block;
+  counter-increment: ln;
+  padding-right: 1vw;
+}
+
+.code > span.row::before {
+  content: counter(ln);
+  color: #688297;
+  display: inline-block;
+  width: 2.55vw;
+  text-align: right;
+  padding-right: 1.5vw;
+}
+
+.code > span.row:nth-child(6) {
+  background: #123548;
+}
+
+.code > span.row:nth-child(6)::before {
+  color: var(--accent);
+}
+
+.code b {
+  color: #d7acff;
+}
+
+.surface strong {
+  color: #7edcff;
+}
+
+.surface em {
+  color: var(--succes);
+  font-style: normal;
+}
+
+.surface mark {
+  color: #ffb77f;
+  background: none;
+}
+
+.comment {
+  color: #97b1c8;
+  font-style: italic;
+}
+
+.code .cursor {
+  background: var(--accent);
+  color: #061322;
+}
+
+.mode, .bottom {
+  font: 500 0.92vw var(--mono);
+  position: absolute;
+  bottom: 0.6vw;
+  left: 1.48vw;
+  right: 2vw;
+  display: flex;
+  align-items: center;
+  color: var(--n5);
+  gap: 1vw;
+}
+
+.mode b, .listing b {
+  background: var(--accent);
+  color: var(--n1);
+  padding: 0.11vw 0.65vw;
+}
+
+.mode em {
+  margin-left: auto;
+}
+
+.listing {
+  display: grid;
+  grid-template-columns: 45% auto;
+  gap: 1vw;
+}
+
+.preview {
+  border-left: 1px solid #40607b;
+  padding-left: 1.4vw;
+}
+
+.current {
+  display: block;
+  background: #174859;
+  color: var(--accent);
+}
+
+.bottom {
+  border-top: 1px solid #254052;
+  padding-top: 0.45vw;
+  white-space: pre;
+}
+
+/* Bouton Openvide sur le bureau (diagonale -7°, même grammaire que Retour) */
+#open-openvide {
+  position: fixed;
+  top: 4.2vh;
+  right: 4.8vw;
+  z-index: 4;
+  padding: 12px 20px;
+  background: #07121ff2;
+  border-top: 2px solid var(--accent);
+  color: var(--n6);
+  transform: skewX(-7deg);
+  box-shadow: -4px 4px 0 #020914, 0 0 0 1px #47738a;
+  transition: color var(--t-feedback) var(--ease), background var(--t-feedback) var(--ease), transform var(--t-feedback) var(--ease);
+}
+
+#open-openvide > span {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font: 700 17px/1 var(--ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  transform: skewX(7deg);
+}
+
+#open-openvide svg {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+}
+
+#open-openvide:hover {
+  color: var(--accent);
+  background: var(--n3);
+  transform: skewX(-7deg) translateY(-2px);
+}
+
+/* ============================================================================
+   PANEL OVERLAY GÉNÉRIQUE (1 panel dédié par usage : Lanceur Apps OU Openvide)
+   - Aucun bloc englobant sur la liste
+   - Cartes verticales inclinées -7° sortant librement par le bas de l'écran
+   - Zéro scrollbar, scroll anticipé offset 2–3 items
+   - Aide clavier flottante SANS conteneur
+   ============================================================================ */
+.card-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  padding: 4.2vh 5vw 0 5.4vw;
+  background:
+    linear-gradient(90deg, #030d1bfa 0%, #041121f2 46%, #071729b5 68%, #010a1626 89%),
+    linear-gradient(0deg, #020b19d6 0%, transparent 40%);
+  animation: panelRise var(--t-travel) var(--ease) both;
+}
+
+/* Grain halftone exact du switcher de workspaces (#overview:before de Ligne-de-nuit) */
+.card-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(#7acee82b 1px, transparent 1px) 0 0 / 6px 6px;
+  mask-image: linear-gradient(25deg, black, transparent 55%, black);
+}
+
+@keyframes panelRise {
+  from { opacity: 0; transform: translateY(4vh); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Bouton Fermer haut droite — suit la diagonale -7° */
+#leave {
+  position: fixed;
+  top: 4.2vh;
+  right: 4.8vw;
+  z-index: 8;
+  padding: 12px 20px;
+  background: var(--n1);
+  border-top: 2px solid var(--accent);
+  color: var(--n6);
+  transform: skewX(-7deg);
+  box-shadow: -4px 4px 0 #020914, 0 0 0 1px #47738a;
+  transition: color var(--t-feedback) var(--ease), background var(--t-feedback) var(--ease);
+}
+
+#leave > span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 700 17px/1 var(--ui);
+  transform: skewX(7deg);
+}
+
+#leave:hover {
+  color: var(--accent);
+  background: var(--n3);
+}
+
+#leave svg {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+}
+
+/* Colonne ouverte jusqu'au bord bas de l'écran (aucun bloc englobant) */
+.shell {
+  position: relative;
+  z-index: 3;
+  width: min(1060px, 58vw);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  flex-shrink: 0;
+}
+
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 700 14px/1.1 var(--ui);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+
+.eyebrow svg {
+  width: 16px;
+  height: 16px;
+}
+
+.eyebrow span {
+  color: var(--n4);
+}
+
+h1 {
+  margin: 0;
+  font: italic 900 56px/0.92 var(--display);
+  text-transform: uppercase;
+  letter-spacing: -0.025em;
+  color: var(--n6);
+  text-shadow: 4px 4px 0 var(--n1);
+}
+
+h1 i {
+  color: var(--accent);
+}
+
+/* Ligne de recherche OUVERTE (sans conteneur), police titre Barlow Condensed 900 italic,
+   animation par lettre tapée + reflet sur le filet inférieur */
+.search-wrap {
+  position: relative;
+  flex-shrink: 0;
+  height: 58px;
+  padding: 0 2px 6px 0;
+  border-bottom: 3px solid var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  transition: border-color var(--t-transition) var(--ease);
+}
+
+/* Signature 3 traits obliques à 31° posés à droite du filet */
+.search-wrap::before {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  right: 0;
+  bottom: -6px;
+  width: 72px;
+  height: 8px;
+  transform: skewX(-31deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0 7%,
+    var(--accent) 7% 11%,
+    var(--ink) 11% 15%,
+    var(--accent) 15% 23%,
+    var(--ink) 23% 27%,
+    var(--accent) 27%
+  );
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+/* Reflet nerveux le long du filet inférieur à chaque frappe */
+.search-wrap.typing::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  bottom: -3px;
+  left: 0;
+  width: 36%;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #ffffff, transparent);
+  animation: searchTypeGlint 220ms var(--ease) both;
+}
+
+.search-wrap.typing .search-icon {
+  animation: iconTick 160ms var(--ease) both;
+}
+
+.search-wrap.typing .count-pill {
+  border-color: var(--accent);
+  color: var(--accent);
+  animation: countTick 180ms var(--ease) both;
+}
+
+@keyframes searchTypeGlint {
+  from { transform: translateX(0); opacity: 0.95; }
+  to { transform: translateX(190%); opacity: 0; }
+}
+
+@keyframes iconTick {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.2) rotate(-6deg); }
+  100% { transform: scale(1); }
+}
+
+@keyframes countTick {
+  0% { transform: skewX(-7deg) translateY(-3px); }
+  100% { transform: skewX(-7deg) translateY(0); }
+}
+
+.search-wrap:not(:focus-within) {
+  border-bottom-color: var(--n4);
+}
+
+.search-icon {
+  color: var(--accent);
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.search-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* Superposition input réel + miroir cinétique lettre-par-lettre en Barlow Condensed 900 italic */
+.query-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+#query, #query-mirror {
+  font: italic 900 34px/1.1 var(--display);
+  letter-spacing: -0.015em;
+  text-transform: uppercase;
+  white-space: pre;
+}
+
+#query {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  color: transparent;
+  caret-color: var(--accent);
+  outline: none;
+  background: transparent;
+}
+
+#query::placeholder {
+  color: var(--n4);
+  opacity: 0.72;
+}
+
+#query::selection {
+  background: rgba(69, 250, 255, 0.28);
+  color: transparent;
+}
+
+#query-mirror {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  color: var(--n6);
+  text-shadow: 3px 3px 0 var(--ink);
+  overflow: hidden;
+}
+
+#query-mirror .ch {
+  display: inline-block;
+}
+
+#query-mirror .ch.ch-new {
+  animation: charSlashIn 180ms var(--ease) both;
+}
+
+@keyframes charSlashIn {
+  0% {
+    opacity: 0;
+    color: #ffffff;
+    transform: translateY(-7px) translateX(8px) scale(1.22);
+  }
+  45% {
+    opacity: 1;
+    color: var(--accent);
+  }
+  100% {
+    opacity: 1;
+    color: var(--n6);
+    transform: translateY(0) translateX(0) scale(1);
+  }
+}
+
+/* Bouton effacer & compteur suivent la diagonale -7° */
+#clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  background: var(--n3);
+  border: 1px solid var(--n4);
+  color: var(--n5);
+  transform: skewX(-7deg);
+  transition: background var(--t-feedback) var(--ease), color var(--t-feedback) var(--ease), border-color var(--t-feedback) var(--ease);
+}
+
+#clear-btn svg {
+  width: 16px;
+  height: 16px;
+  transform: skewX(7deg);
+}
+
+#clear-btn:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--n1);
+}
+
+.count-pill {
+  padding: 6px 12px;
+  background: var(--n3);
+  border: 1px solid #3c5970;
+  font: 500 13px/1 var(--mono);
+  color: var(--n5);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transform: skewX(-7deg);
+  transition: border-color var(--t-feedback) var(--ease), color var(--t-feedback) var(--ease);
+}
+
+.count-pill > span {
+  display: inline-block;
+  transform: skewX(7deg);
+}
+
+/* ============================================================================
+   LISTE VERTICALE OUVERTE (ZÉRO bloc englobant, sort par le bas, zéro scrollbar,
+   scroll anticipé offset 2–3 items)
+   ============================================================================ */
+.list-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: visible;
+  margin: 0 -24px;
+  padding: 8px 24px 120px 28px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.list-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Carte verticale autonome (inclinée -7°, double encrage, boutons alignés -7°) */
+.card {
+  position: relative;
+  width: 100%;
+  background: #081623f2;
+  border: 2px solid var(--n4);
+  transform: skewX(-7deg);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -5px 5px 0 0 var(--ink),
+    0 10px 24px rgba(1, 7, 19, 0.52);
+  text-align: left;
+  transition: background var(--t-feedback) var(--ease), border-color var(--t-feedback) var(--ease), transform var(--t-transition) var(--ease), box-shadow var(--t-transition) var(--ease);
+}
+
+/* Animation d'entrée en cascade quand on tape dans la recherche */
+.card.filter-in {
+  animation: cardFilterIn 180ms var(--ease) var(--stagger, 0ms) both;
+}
+
+@keyframes cardFilterIn {
+  from { opacity: 0; transform: skewX(-7deg) translateX(-14px); }
+  to { opacity: 1; transform: skewX(-7deg) translateX(0); }
+}
+
+.card:hover:not(.selected) {
+  background: var(--n3);
+  border-color: var(--n6);
+  transform: skewX(-7deg) translateX(5px);
+}
+
+.card.selected {
+  z-index: 2;
+  background: #0d2538fa;
+  border: 3px solid var(--accent);
+  transform: skewX(-7deg) translateX(12px);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -4px 4px 0 0 var(--accent),
+    -7px 7px 0 0 var(--ink),
+    0 14px 30px rgba(1, 7, 19, 0.65);
+}
+
+.card.selected.filter-in {
+  animation: cardFilterInSel 190ms var(--ease) var(--stagger, 0ms) both;
+}
+
+@keyframes cardFilterInSel {
+  from { opacity: 0; transform: skewX(-7deg) translateX(-4px); }
+  to { opacity: 1; transform: skewX(-7deg) translateX(12px); }
+}
+
+/* 3 traits signature à 31° sur la carte sélectionnée */
+.card.selected::before {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  right: 20px;
+  top: -5px;
+  width: 66px;
+  height: 8px;
+  transform: skewX(-24deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0 7%,
+    var(--accent) 7% 11%,
+    var(--ink) 11% 15%,
+    var(--accent) 15% 23%,
+    var(--ink) 23% 27%,
+    var(--accent) 27%
+  );
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.card-surface {
+  position: relative;
+  overflow: hidden;
+  padding: 12px 16px;
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+}
+
+.card.selected .card-surface {
+  padding: 11px 15px;
+}
+
+/* Animations de sélection (clavier / survol sur n'importe quelle carte) */
+.card.selected.glint {
+  animation: cardSnap 190ms var(--ease) both;
+}
+
+.card.selected.glint .card-surface::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 34%, rgba(69, 250, 255, 0.24) 49%, rgba(238, 250, 255, 0.32) 52%, transparent 66%);
+  animation: cardSlice 280ms var(--ease) both;
+}
+
+.card.selected.glint .card-surface::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  pointer-events: none;
+  width: 40%;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #ffffff, transparent);
+  animation: drawEdge var(--t-glint) var(--ease) both;
+}
+
+.card.selected.glint .card-main {
+  animation: textSlide 180ms var(--ease) both;
+}
+
+.card.selected.glint .card-tile {
+  animation: tilePunch 180ms var(--ease) both;
+}
+
+.card.selected.glint .card-cta {
+  animation: ctaSlide 190ms var(--ease) both;
+}
+
+/* Animation de validation / activation (Entrée ou clic) */
+.card.activating {
+  border-color: var(--succes);
+  background: #0c2b35fa;
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -4px 4px 0 0 var(--succes),
+    -7px 7px 0 0 var(--ink),
+    0 14px 30px rgba(1, 7, 19, 0.65);
+  animation: cardConfirm 240ms var(--ease) both;
+}
+
+.card.activating::before {
+  background: linear-gradient(
+    90deg,
+    transparent 0 7%,
+    var(--succes) 7% 11%,
+    var(--ink) 11% 15%,
+    var(--succes) 15% 23%,
+    var(--ink) 23% 27%,
+    var(--succes) 27%
+  );
+}
+
+.card.activating .card-surface::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(108deg, transparent 20%, rgba(115, 249, 188, 0.44) 48%, rgba(238, 250, 255, 0.56) 54%, transparent 72%);
+  animation: activateSlash 260ms var(--ease) both;
+}
+
+.card.activating .card-cta {
+  background: var(--succes);
+  border-color: var(--succes);
+  color: var(--n1);
+}
+
+.card.activating .card-tile {
+  border-color: var(--succes);
+  color: var(--succes);
+}
+
+@keyframes cardSnap {
+  from { transform: skewX(-7deg) translateX(3px); }
+  to { transform: skewX(-7deg) translateX(12px); }
+}
+
+@keyframes cardSlice {
+  from { transform: translateX(-115%); opacity: 1; }
+  to { transform: translateX(115%); opacity: 0.2; }
+}
+
+@keyframes drawEdge {
+  from { transform: translateX(0); opacity: 0; }
+  55% { opacity: 1; }
+  to { transform: translateX(185%); opacity: 0; }
+}
+
+@keyframes textSlide {
+  from { transform: skewX(7deg) translateX(6px); opacity: 0.72; }
+  to { transform: skewX(7deg) translateX(0); opacity: 1; }
+}
+
+@keyframes tilePunch {
+  from { transform: scale(0.94); }
+  to { transform: scale(1); }
+}
+
+@keyframes ctaSlide {
+  from { transform: translateX(10px); opacity: 0.3; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes cardConfirm {
+  0% { transform: skewX(-7deg) translateX(12px); }
+  40% { transform: skewX(-7deg) translateX(20px); }
+  100% { transform: skewX(-7deg) translateX(12px); }
+}
+
+@keyframes activateSlash {
+  from { transform: translateX(-120%); opacity: 1; }
+  to { transform: translateX(120%); opacity: 0; }
+}
+
+/* Tuile icône / badge suit la diagonale -7° de la carte (seule l'icône est redressée +7°) */
+.card-tile {
+  width: 50px;
+  height: 50px;
+  display: grid;
+  place-items: center;
+  background: var(--n3);
+  border: 2px solid #486880;
+  color: var(--n6);
+  transition: border-color var(--t-feedback) var(--ease), color var(--t-feedback) var(--ease), background var(--t-feedback) var(--ease);
+}
+
+.card-tile svg {
+  width: 23px;
+  height: 23px;
+  transform: skewX(7deg);
+}
+
+.card.selected .card-tile {
+  border-color: var(--accent);
+  background: #082334;
+  color: var(--accent);
+}
+
+/* Corps texte redressé +7° */
+.card-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transform: skewX(7deg);
+}
+
+.card-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.card-title {
+  font: italic 900 26px/1 var(--display);
+  letter-spacing: -0.015em;
+  text-transform: uppercase;
+  color: var(--n6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card.selected .card-title {
+  color: var(--accent);
+}
+
+.card-cmd {
+  font: 500 12.5px/1.2 var(--mono);
+  color: var(--n4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-desc {
+  font: 500 13.5px/1.35 var(--mono);
+  color: var(--n5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-desc .live {
+  color: var(--succes);
+}
+
+/* Surlignage continu + micro-animation d'apparition à la frappe */
+mark.hl {
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 0;
+  margin: 0;
+  border-bottom: 1px solid var(--accent);
+  animation: hlPop 160ms var(--ease) both;
+}
+
+@keyframes hlPop {
+  from { background: rgba(69, 250, 255, 0.45); color: #ffffff; }
+  to { background: var(--accent-soft); color: var(--accent); }
+}
+
+/* Zone droite de la carte : pastille + bouton CTA suivant STRICTEMENT la diagonale -7° */
+.card-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.card-tag {
+  padding: 6px 10px;
+  background: var(--n3);
+  border: 1px solid #3a5970;
+  color: var(--n5);
+}
+
+.card-tag > span {
+  display: inline-block;
+  font: 500 11.5px/1 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  transform: skewX(7deg);
+}
+
+.card-tag.is-actif {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--n1);
+}
+
+.card-tag.is-actif > span {
+  font-family: var(--ui);
+  font-weight: 700;
+}
+
+.card-cta {
+  padding: 9px 14px;
+  background: transparent;
+  border: 2px solid #3c5970;
+  color: var(--n5);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: background var(--t-feedback) var(--ease), border-color var(--t-feedback) var(--ease), color var(--t-feedback) var(--ease);
+}
+
+.card-cta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 700 13px/1 var(--ui);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  transform: skewX(7deg);
+}
+
+.card-cta svg {
+  width: 14px;
+  height: 14px;
+}
+
+.card.selected .card-cta {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--n1);
+  box-shadow: -3px 3px 0 var(--ink);
+}
+
+/* État vide flottant incliné -7° */
+.empty-state {
+  margin-top: 8vh;
+  padding: 40px 36px;
+  background: #081623eb;
+  border: 2px solid var(--n4);
+  transform: skewX(-7deg);
+  box-shadow: 0 0 0 2px var(--ink), -6px 6px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+}
+
+.empty-icon {
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  background: var(--n3);
+  border: 2px solid var(--err);
+  color: var(--err);
+  box-shadow: -4px 4px 0 var(--ink);
+}
+
+.empty-icon svg {
+  width: 28px;
+  height: 28px;
+  transform: skewX(7deg);
+}
+
+.empty-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transform: skewX(7deg);
+}
+
+.empty-state h3 {
+  margin: 0;
+  font: italic 900 34px/1 var(--display);
+  text-transform: uppercase;
+  color: var(--n6);
+}
+
+.empty-state p {
+  margin: 0;
+  font: 500 15px/1.55 var(--mono);
+  color: var(--n5);
+}
+
+.empty-state .q-chip {
+  color: var(--accent);
+  font-family: inherit;
+  white-space: nowrap;
+}
+
+.empty-reset {
+  padding: 11px 22px;
+  background: var(--n2);
+  border: 2px solid var(--accent);
+  color: var(--n6);
+  box-shadow: -4px 4px 0 var(--ink);
+  transition: background var(--t-feedback) var(--ease), color var(--t-feedback) var(--ease);
+}
+
+.empty-reset > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font: 700 15px/1 var(--ui);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  transform: skewX(7deg);
+}
+
+.empty-reset:hover {
+  background: var(--accent);
+  color: var(--n1);
+}
+
+/* ============================================================================
+   AIDE CLAVIER FLOTTANTE SANS AUCUN CONTENEUR (bas droite, sur le fond sombre)
+   ============================================================================ */
+.help-bare {
+  position: fixed;
+  right: 4.8vw;
+  bottom: 3.6vh;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.help-keys {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  font: 700 14px/1.2 var(--ui);
+  color: #c1d6e8;
+  text-shadow: 0 2px 8px #020914;
+}
+
+.help-keys b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+
+.help-keys .key-enter {
+  color: var(--accent);
+  transition: color var(--t-feedback) var(--ease), opacity var(--t-feedback) var(--ease);
+}
+
+.help-bare.is-empty .help-keys .key-enter {
+  color: var(--n4);
+  opacity: 0.55;
+}
+
+.help-status {
+  font: 500 13px/1.2 var(--mono);
+  color: var(--n5);
+  text-shadow: 0 2px 8px #020914;
+}
+
+.help-status strong {
+  color: var(--n6);
+  font-family: var(--ui);
+  font-weight: 700;
+}
+
+#toast {
+  font: 500 13.5px/1.2 var(--mono);
+  color: var(--succes);
+  text-shadow: 0 2px 8px #020914;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity var(--t-transition) var(--ease), transform var(--t-transition) var(--ease);
+}
+
+#toast.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 500 12px/1 var(--mono);
+  padding: 4px 8px;
+  border: 1px solid #7d98ac;
+  background: #0b1c2a;
+  color: var(--n6);
+  min-width: 24px;
+}
+
+kbd svg {
+  width: 12px;
+  height: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+</style>
+</head>
+<body>
+<div id="wall"></div>
+<canvas id="rain" data-smeargle-shader="wgsl" data-smeargle-id="rain"></canvas>
+
+<!-- Bords d'accès : Bas -> Lanceur d'apps (120 ms survol ou clic) ; Droite -> Panel générique (Openvide) -->
+<div id="edgeBottom" class="edge" aria-hidden="true" data-smeargle-id="edge-bottom"></div>
+<div id="edgeRight" class="edge" aria-hidden="true" data-smeargle-id="edge-right"></div>
+
+<!-- Bureau existant repris de docs/design/ligne-de-nuit/prototype-source.html -->
+<section id="desk" data-smeargle-id="desktop" aria-label="Bureau Milotic">
+  <button id="open-openvide" data-smeargle-id="btn-open-openvide" type="button">
+    <span><i data-icon="folder-git-2"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 19a5 5 0 0 1-5-5v8" />
+  <path d="M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5" />
+  <circle cx="13" cy="12" r="2" />
+  <circle cx="20" cy="19" r="2" /></svg></i> Openvide <kbd>O</kbd></span>
+  </button>
+  <div class="stack">
+    <div class="window focus editor">
+      <div class="surface">
+        <pre class="code"><span class="row"><span class="comment">// Barre Hyprland · hauteur en pixels logiques</span></span><span class="row"><b>use</b> iced::{<strong>Element</strong>, <strong>Length</strong>};</span><span class="row"><b>use</b> milotic_iced::tokens::<strong>Design</strong>;</span><span class="row"></span><span class="row"><b>pub fn</b> <em>height</em>(design: &amp;<strong>Design</strong>) -&gt; <strong>u32</strong> {</span><span class="row">    <span class="cursor">let</span> line = design.label * design.control_line_height;</span><span class="row">    (line + <mark>4.0</mark> * design.compact).<em>ceil</em>() <b>as</b> <strong>u32</strong></span><span class="row">}</span><span class="row"></span><span class="row"><b>fn</b> <em>clock</em>&lt;<b>'a</b>, M: <b>'a</b>&gt;(design: &amp;<strong>Design</strong>, time: &amp;<strong>str</strong>) -&gt; <strong>Element</strong>&lt;<b>'a</b>, M&gt; {</span><span class="row">    <b>let</b> surface = design.surface;</span><span class="row">    <b>let</b> value = <em>container</em>(</span></pre>
+        <div class="mode"><b>NORMAL</b><span>shell/src/bar.rs</span><em>master</em>　 Rust　 6:5</div>
+      </div>
+    </div>
+    <div class="window nnn">
+      <div class="surface">
+        <div class="listing">
+          <pre><b>1</b>  2  3  4　 <strong>~/monzey/milotic</strong>
+<span class="current"> shell/                   </span><em> milotic/
+ specs/
+ tokens/
+ target/</em>
+ AGENTS.md
+ Cargo.lock
+ Cargo.toml
+ README.md
+ devenv.nix</pre>
+          <pre class="preview"><em>src/
+tests/</em>
+Cargo.toml
+README.md</pre>
+        </div>
+        <div class="bottom">1/10　　  drwxr-xr-x　　 <em>shell/</em></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Overlay de panel unique à la fois (soit Lanceur d'apps, soit Panel générique Openvide) -->
+<section id="panel-overlay" class="card-panel" hidden data-smeargle-id="panel-overlay" aria-label="Panel de sélection">
+  <button id="leave" data-smeargle-id="btn-close" type="button">
+    <span><kbd>Échap</kbd>Retour <i data-icon="x"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" />
+  <path d="m6 6 12 12" /></svg></i></span>
+  </button>
+
+  <div class="shell">
+    <header class="head" data-smeargle-id="panel-head">
+      <div>
+        <div class="eyebrow"><i data-icon="command"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" /></svg></i> GARDEVOIR <span>//</span> <span id="panel-eyebrow">LANCEUR D'APPLICATIONS</span></div>
+        <h1 id="panel-title">Applications <i>&amp; Lanceur</i></h1>
+      </div>
+    </header>
+
+    <div id="search-wrap" class="search-wrap" data-smeargle-id="search-bar">
+      <div class="search-icon"><i data-icon="search"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" /></svg></i></div>
+      <div class="query-stage">
+        <div id="query-mirror" aria-hidden="true"></div>
+        <input
+          id="query"
+          data-smeargle-id="search-input"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Rechercher une application…"
+          aria-label="Rechercher dans ce panel"
+        >
+      </div>
+      <button id="clear-btn" data-smeargle-id="btn-clear" type="button" hidden aria-label="Effacer la recherche">
+        <i data-icon="x"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" />
+  <path d="m6 6 12 12" /></svg></i>
+      </button>
+      <div id="count-pill" class="count-pill" data-smeargle-id="result-count"><span>12 applications</span></div>
+    </div>
+
+    <!-- Liste verticale ouverte sans bloc englobant, sortant par le bas, zéro scrollbar -->
+    <div id="list-viewport" class="list-viewport" data-smeargle-id="list-viewport">
+      <div id="card-list" class="card-list" role="listbox" aria-label="Éléments du panel"></div>
+    </div>
+  </div>
+
+  <!-- Aide clavier flottante SANS conteneur -->
+  <footer id="help-bare" class="help-bare" data-smeargle-id="launcher-footer">
+    <div id="toast" role="status" aria-live="polite"></div>
+    <div id="help-status" class="help-status" data-smeargle-id="active-summary"></div>
+    <div class="help-keys">
+      <b><kbd><i data-icon="arrow-up"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7" />
+  <path d="M12 19V5" /></svg></i></kbd><kbd><i data-icon="arrow-down"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14" />
+  <path d="m19 12-7 7-7-7" /></svg></i></kbd> Naviguer</b>
+      <b><kbd>Échap</kbd> Effacer · Fermer</b>
+      <b class="key-enter"><kbd>Entrée</kbd> <span id="enter-verb">Lancer</span></b>
+    </div>
+  </footer>
+</section>
+
+<!-- Banque d'icônes Lucide résolues hors-ligne par smeargle --inline -->
+<div hidden id="icon-bank">
+  <i data-icon="globe"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" />
+  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+  <path d="M2 12h20" /></svg></i>
+  <i data-icon="code-xml"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 16 4-4-4-4" />
+  <path d="m6 8-4 4 4 4" />
+  <path d="m14.5 4-5 16" /></svg></i>
+  <i data-icon="flask-conical"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2" />
+  <path d="M6.453 15h11.094" />
+  <path d="M8.5 2h7" /></svg></i>
+  <i data-icon="messages-square"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+  <path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1" /></svg></i>
+  <i data-icon="square-terminal"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 11 2-2-2-2" />
+  <path d="M11 13h4" />
+  <rect width="18" height="18" x="3" y="3" rx="2" ry="2" /></svg></i>
+  <i data-icon="terminal"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19h8" />
+  <path d="m4 17 6-6-6-6" /></svg></i>
+  <i data-icon="folder"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg></i>
+  <i data-icon="sliders-horizontal"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3" />
+  <path d="M12 19H3" />
+  <path d="M14 3v4" />
+  <path d="M16 17v4" />
+  <path d="M21 12h-9" />
+  <path d="M21 19h-5" />
+  <path d="M21 5h-7" />
+  <path d="M8 10v4" />
+  <path d="M8 12H3" /></svg></i>
+  <i data-icon="music"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19" />
+  <circle cx="18" cy="16" r="3" />
+  <circle cx="6" cy="19" r="3" /></svg></i>
+  <i data-icon="image"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+  <circle cx="9" cy="9" r="2" />
+  <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></svg></i>
+  <i data-icon="book-open"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v16" />
+  <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z" /></svg></i>
+  <i data-icon="cpu"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20v2" />
+  <path d="M12 2v2" />
+  <path d="M17 20v2" />
+  <path d="M17 2v2" />
+  <path d="M2 12h2" />
+  <path d="M2 17h2" />
+  <path d="M2 7h2" />
+  <path d="M20 12h2" />
+  <path d="M20 17h2" />
+  <path d="M20 7h2" />
+  <path d="M7 20v2" />
+  <path d="M7 2v2" />
+  <rect x="4" y="4" width="16" height="16" rx="2" />
+  <rect x="8" y="8" width="8" height="8" rx="1" /></svg></i>
+  <i data-icon="git-branch"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3" />
+  <circle cx="18" cy="6" r="3" />
+  <circle cx="6" cy="18" r="3" /></svg></i>
+  <i data-icon="layers"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" />
+  <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" />
+  <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg></i>
+  <i data-icon="folder-git-2"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 19a5 5 0 0 1-5-5v8" />
+  <path d="M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5" />
+  <circle cx="13" cy="12" r="2" />
+  <circle cx="20" cy="19" r="2" /></svg></i>
+  <i data-icon="box"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+  <path d="m3.3 7 8.7 5 8.7-5" />
+  <path d="M12 22V12" /></svg></i>
+  <i data-icon="corner-down-left"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4v7a4 4 0 0 1-4 4H4" />
+  <path d="m9 10-5 5 5 5" /></svg></i>
+  <i data-icon="search-x"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13.5 8.5-5 5" />
+  <path d="m8.5 8.5 5 5" />
+  <circle cx="11" cy="11" r="8" />
+  <path d="m21 21-4.3-4.3" /></svg></i>
+  <i data-icon="rotate-ccw"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" /></svg></i>
+</div>
+
+<script>
+const theme = {
+  base: '#07121f',
+  hot: '#45faff',
+  cool: '#73f9bc',
+  curve: 'cubic-bezier(.15,.82,.22,1)'
+};
+
+/* Deux panels distincts et autonomes partageant exactement le même moteur générique :
+   1. apps     -> Lanceur d'applications (ouvert par le bord bas #edgeBottom ou touche L)
+   2. openvide -> Panel générique de cartes (exemple Openvide, ouvert par #edgeRight ou touche O) */
+const PANELS = {
+  apps: {
+    id: 'apps',
+    eyebrow: 'LANCEUR D’APPLICATIONS',
+    titleHtml: 'Applications <i>&amp; Lanceur</i>',
+    placeholder: 'Rechercher une application…',
+    unitSingular: 'application',
+    unitPlural: 'applications',
+    ctaLabel: 'Lancer',
+    ctaBusy: 'Lancement…',
+    items: [
+      { id: 'app-firefox', title: 'Firefox', desc: 'Navigateur web rapide et respectueux de la vie privée', cmd: 'firefox --new-window', tag: 'WEB', icon: 'globe' },
+      { id: 'app-neovide', title: 'Neovide', desc: 'Éditeur Neovim accéléré GPU · Développement Rust & Iced', cmd: 'neovide --frame none', tag: 'DÉV', icon: 'code-xml' },
+      { id: 'app-milotic', title: 'Milotic Paramètres', desc: 'Configuration du shell, sorties Wayland et raccourcis', cmd: 'milotic-shell --settings', tag: 'SYSTÈME', icon: 'sliders-horizontal' },
+      { id: 'app-kitty', title: 'Kitty', desc: 'Émulateur de terminal GPU rapide · Zsh / nnn', cmd: 'kitty --single-instance', tag: 'OUTILS', icon: 'terminal' },
+      { id: 'app-files', title: 'Fichiers (nnn)', desc: 'Explorateur de fichiers léger dans Kitty', cmd: 'kitty -e nnn -de', tag: 'OUTILS', icon: 'folder' },
+      { id: 'app-music', title: 'Musique', desc: 'Lecteur audio local et flux PipeWire', cmd: 'amberol', tag: 'MÉDIA', icon: 'music' },
+      { id: 'app-chromium', title: 'Chromium', desc: 'Tests WebGPU, shaders WGSL et DevTools', cmd: 'chromium --enable-unsafe-webgpu', tag: 'WEB', icon: 'flask-conical' },
+      { id: 'app-obsidian', title: 'Obsidian', desc: 'Notes techniques, spécifications et architecture', cmd: 'obsidian', tag: 'NOTES', icon: 'book-open' },
+      { id: 'app-loupe', title: 'Loupe', desc: 'Visionneuse d’images rapide native Wayland', cmd: 'loupe', tag: 'MÉDIA', icon: 'image' },
+      { id: 'app-btop', title: 'Moniteur (btop)', desc: 'Relevés temps réel CPU, RAM et GPU', cmd: 'kitty -e btop', tag: 'SYSTÈME', icon: 'cpu' },
+      { id: 'app-chat', title: 'Messages', desc: 'Discussions et échanges techniques', cmd: 'brave --app=chat', tag: 'COMM', icon: 'messages-square' },
+      { id: 'app-codex', title: 'Codex Terminal', desc: 'Session CLI assistée dans Kitty', cmd: 'kitty -e codex', tag: 'DÉV', icon: 'square-terminal' }
+    ]
+  },
+  openvide: {
+    id: 'openvide',
+    eyebrow: 'PANEL GÉNÉRIQUE · OPENVIDE',
+    titleHtml: 'Openvide <i>Sets</i>',
+    placeholder: 'Rechercher un set, un dépôt ou un worktree…',
+    unitSingular: 'set',
+    unitPlural: 'sets',
+    ctaLabel: 'Ouvrir',
+    ctaBusy: 'Ouverture…',
+    items: [
+      { id: 'ov-milotic-main', title: 'milotic · main', desc: 'Shell Wayland Rust / Iced · 2 fenêtres actives', cmd: '~/monzey/milotic', tag: 'ACTIF', isActif: true, live: true, icon: 'folder-git-2' },
+      { id: 'ov-milotic-lot3', title: 'milotic · feat/launcher', desc: 'Worktree isolé · Lot 3 lanceur & panel générique', cmd: '~/monzey/worktrees/milotic-launcher', tag: 'WORKTREE', icon: 'git-branch' },
+      { id: 'ov-bonsly', title: 'bonsly · gardevoir', desc: 'Configuration NixOS, Home Manager et écrans Hyprland', cmd: '~/monzey/bonsly', tag: 'SET', icon: 'layers' },
+      { id: 'ov-openvide', title: 'openvide · ipc-daemon', desc: 'Orchestration des sets bureau et handoff agents', cmd: '~/monzey/openvide', tag: 'SET', icon: 'box' },
+      { id: 'ov-smeargle', title: 'smeargle · wgsl-capture', desc: 'CLI de maquettage visuel et capture Chromium WebGPU', cmd: '~/monzey/smeargle', tag: 'WORKTREE', icon: 'flask-conical' },
+      { id: 'ov-milotic-focus', title: 'milotic · fix/hyprland-focus', desc: 'Restitution clavier et synchronisation espace actif', cmd: '~/monzey/worktrees/milotic-focus', tag: 'WORKTREE', icon: 'git-branch' },
+      { id: 'ov-bonsly-muk', title: 'bonsly · muk-dev', desc: 'Profil poste développement Intel · devenv & outils', cmd: '~/monzey/worktrees/bonsly-muk', tag: 'SET', icon: 'cpu' },
+      { id: 'ov-notes', title: 'notes · architecture', desc: 'Cahier de design système et tokens Ondée', cmd: '~/monzey/notes', tag: 'SET', icon: 'book-open' }
+    ]
+  }
+};
+
+const $ = s => document.querySelector(s);
+const deskEl = $('#desk');
+const panelOverlay = $('#panel-overlay');
+const searchWrap = $('#search-wrap');
+const queryInput = $('#query');
+const queryMirror = $('#query-mirror');
+const clearBtn = $('#clear-btn');
+const countPill = $('#count-pill > span');
+const listViewport = $('#list-viewport');
+const cardList = $('#card-list');
+const panelEyebrow = $('#panel-eyebrow');
+const panelTitle = $('#panel-title');
+const enterVerb = $('#enter-verb');
+const helpBare = $('#help-bare');
+const helpStatus = $('#help-status');
+const toastEl = $('#toast');
+
+let activePanelId = null; // null = bureau visible
+let currentQuery = '';
+let prevQuery = '';
+let selectedIndex = 0;
+let visibleItems = [];
+let toastTimer = null;
+let activateTimer = null;
+let typingTimer = null;
+let edgeTimer = null;
+
+function getIconSvg(name) {
+  const el = document.querySelector(`#icon-bank [data-icon="${name}"]`);
+  return el ? el.innerHTML : '';
+}
+
+function escapeHtml(str) {
+  return str.replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+function highlight(text, q) {
+  const safe = escapeHtml(text);
+  if (!q) return safe;
+  const escapedQ = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(${escapedQ})`, 'ig');
+  return safe.replace(re, '<mark class="hl">$1</mark>');
+}
+
+function filterItems(items, q) {
+  if (!q) return items;
+  const needle = q.toLowerCase();
+  return items.filter(it => {
+    const hay = `${it.title} ${it.desc} ${it.cmd} ${it.tag}`.toLowerCase();
+    return hay.includes(needle);
+  });
+}
+
+/* Scroll vertical anticipé : offset de 2,5 à 3 items avant le bord bas (et ~2 avant le haut) */
+function ensureLookAheadScroll(el, instant = false) {
+  if (!el) return;
+  const vpRect = listViewport.getBoundingClientRect();
+  const elRect = el.getBoundingClientRect();
+  const itemStride = (el.offsetHeight || 78) + 12;
+  const bufferBottom = Math.round(itemStride * 2.65);
+  const bufferTop = Math.round(itemStride * 2.1);
+
+  let targetScroll = listViewport.scrollTop;
+
+  if (elRect.bottom + bufferBottom > vpRect.bottom) {
+    targetScroll += (elRect.bottom + bufferBottom) - vpRect.bottom;
+  } else if (elRect.top - bufferTop < vpRect.top) {
+    targetScroll -= vpRect.top - (elRect.top - bufferTop);
+  } else {
+    return;
+  }
+
+  const maxScroll = Math.max(0, listViewport.scrollHeight - listViewport.clientHeight);
+  targetScroll = Math.max(0, Math.min(maxScroll, targetScroll));
+
+  listViewport.scrollTo({
+    top: targetScroll,
+    behavior: instant || reduced.matches ? 'auto' : 'smooth'
+  });
+}
+
+function syncQueryMirror(animateNewChars = false) {
+  const val = queryInput.value;
+  if (!val) {
+    queryMirror.innerHTML = '';
+    prevQuery = '';
+    return;
+  }
+  const chars = Array.from(val);
+  const prevLen = Array.from(prevQuery).length;
+  queryMirror.innerHTML = chars.map((ch, i) => {
+    const safe = ch === ' ' ? '&nbsp;' : escapeHtml(ch);
+    const isNew = animateNewChars && i >= prevLen;
+    return `<span class="ch${isNew ? ' ch-new' : ''}">${safe}</span>`;
+  }).join('');
+  queryMirror.scrollLeft = queryInput.scrollLeft;
+  prevQuery = val;
+}
+
+function triggerTypingFeedback() {
+  if (reduced.matches) return;
+  searchWrap.classList.remove('typing');
+  void searchWrap.offsetWidth;
+  searchWrap.classList.add('typing');
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => searchWrap.classList.remove('typing'), 240);
+}
+
+function render({ animateGlint = false, animateFilter = false, instantScroll = false } = {}) {
+  if (!activePanelId) return;
+  const panel = PANELS[activePanelId];
+  const q = currentQuery.trim();
+
+  clearBtn.hidden = q.length === 0;
+  panelEyebrow.textContent = panel.eyebrow;
+  panelTitle.innerHTML = panel.titleHtml;
+  queryInput.placeholder = panel.placeholder;
+  enterVerb.textContent = panel.ctaLabel;
+
+  visibleItems = filterItems(panel.items, q);
+  countPill.textContent = visibleItems.length <= 1
+    ? `${visibleItems.length} ${panel.unitSingular}`
+    : `${visibleItems.length} ${panel.unitPlural}`;
+
+  if (selectedIndex >= visibleItems.length) {
+    selectedIndex = Math.max(0, visibleItems.length - 1);
+  }
+  helpBare.classList.toggle('is-empty', visibleItems.length === 0);
+
+  if (visibleItems.length === 0) {
+    cardList.innerHTML = `
+      <div class="empty-state" data-smeargle-id="empty-state">
+        <div class="empty-icon">${getIconSvg('search-x')}</div>
+        <div class="empty-copy">
+          <h3>Aucun résultat</h3>
+          <p>Aucun élément ne correspond à <code class="q-chip">«&nbsp;${escapeHtml(q)}&nbsp;»</code>.</p>
+        </div>
+        <button class="empty-reset" id="reset-empty" data-smeargle-id="btn-reset-empty" type="button">
+          <span>${getIconSvg('rotate-ccw')} Effacer la recherche <kbd>Échap</kbd></span>
+        </button>
+      </div>
+    `;
+    helpStatus.textContent = '0 / 0';
+    const resetBtn = $('#reset-empty');
+    if (resetBtn) resetBtn.onclick = resetSearch;
+    return;
+  }
+
+  const returnIcon = getIconSvg('corner-down-left');
+  cardList.innerHTML = visibleItems.map((item, idx) => {
+    const isSel = idx === selectedIndex;
+    const classes = ['card'];
+    if (isSel) classes.push('selected');
+    if (isSel && animateGlint) classes.push('glint');
+    if (animateFilter) classes.push('filter-in');
+    const stagger = animateFilter ? `style="--stagger:${Math.min(idx, 5) * 22}ms"` : '';
+    return `
+      <button
+        type="button"
+        class="${classes.join(' ')}"
+        ${stagger}
+        role="option"
+        aria-selected="${isSel}"
+        data-index="${idx}"
+        data-smeargle-id="${item.id}"
+      >
+        <div class="card-surface">
+          <div class="card-tile">${getIconSvg(item.icon)}</div>
+          <div class="card-main">
+            <div class="card-title-row">
+              <span class="card-title">${highlight(item.title, q)}</span>
+              <span class="card-cmd">${highlight(item.cmd, q)}</span>
+            </div>
+            <div class="card-desc">${item.live ? '<span class="live">●</span> ' : ''}${highlight(item.desc, q)}</div>
+          </div>
+          <div class="card-right">
+            <span class="card-tag ${item.isActif ? 'is-actif' : ''}"><span>${highlight(item.tag, q)}</span></span>
+            <span class="card-cta"><span>${panel.ctaLabel} ${returnIcon}</span></span>
+          </div>
+        </div>
+      </button>
+    `;
+  }).join('');
+
+  const activeItem = visibleItems[selectedIndex];
+  if (activeItem) {
+    helpStatus.innerHTML = `<strong>${escapeHtml(activeItem.title)}</strong> · ${selectedIndex + 1} / ${visibleItems.length}`;
+  }
+
+  cardList.querySelectorAll('.card').forEach(el => {
+    const idx = Number(el.dataset.index);
+    el.onpointerenter = () => {
+      if (selectedIndex !== idx) {
+        selectedIndex = idx;
+        kick(0.32);
+        render({ animateGlint: true });
+      }
+    };
+    el.onclick = () => {
+      if (selectedIndex !== idx) {
+        selectedIndex = idx;
+        render({ animateGlint: true });
+      }
+      activateSelected();
+    };
+  });
+
+  const selEl = cardList.querySelector('.card.selected');
+  if (selEl) ensureLookAheadScroll(selEl, instantScroll);
+}
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+
+function openPanel(panelId) {
+  if (!PANELS[panelId]) return;
+  activePanelId = panelId;
+  currentQuery = '';
+  queryInput.value = '';
+  syncQueryMirror(false);
+  selectedIndex = 0;
+  deskEl.hidden = true;
+  panelOverlay.hidden = false;
+  listViewport.scrollTop = 0;
+  kick(0.85);
+  render({ animateFilter: true, instantScroll: true });
+  queryInput.focus({ preventScroll: true });
+}
+
+function closePanel() {
+  activePanelId = null;
+  panelOverlay.hidden = true;
+  deskEl.hidden = false;
+  toastEl.classList.remove('show');
+  kick(0.75);
+}
+
+function activateSelected() {
+  const item = visibleItems[selectedIndex];
+  if (!item || !activePanelId) return;
+  const panel = PANELS[activePanelId];
+  kick(1);
+  const selEl = cardList.querySelector('.card.selected');
+  if (selEl) {
+    selEl.classList.remove('glint', 'filter-in', 'activating');
+    void selEl.offsetWidth;
+    selEl.classList.add('activating');
+    const ctaSpan = selEl.querySelector('.card-cta > span');
+    if (ctaSpan) {
+      ctaSpan.innerHTML = `${panel.ctaBusy} ${getIconSvg('corner-down-left')}`;
+    }
+    clearTimeout(activateTimer);
+    activateTimer = setTimeout(() => {
+      selEl.classList.remove('activating');
+      render({ instantScroll: true });
+    }, 460);
+  }
+  showToast(`${panel.ctaLabel} : ${item.title} · ${item.cmd} (simulé)`);
+}
+
+function resetSearch() {
+  currentQuery = '';
+  queryInput.value = '';
+  syncQueryMirror(false);
+  selectedIndex = 0;
+  listViewport.scrollTop = 0;
+  triggerTypingFeedback();
+  render({ animateFilter: true, instantScroll: true });
+  queryInput.focus({ preventScroll: true });
+}
+
+/* Saisie dans la recherche : animation de chaque nouvelle lettre + filet + compteur + cascade cartes */
+queryInput.addEventListener('input', () => {
+  currentQuery = queryInput.value;
+  selectedIndex = 0;
+  listViewport.scrollTop = 0;
+  syncQueryMirror(true);
+  triggerTypingFeedback();
+  kick(0.18);
+  render({ animateFilter: true, instantScroll: true });
+});
+
+queryInput.addEventListener('scroll', () => {
+  queryMirror.scrollLeft = queryInput.scrollLeft;
+});
+
+clearBtn.addEventListener('click', resetSearch);
+$('#leave').addEventListener('click', closePanel);
+$('#open-openvide').addEventListener('click', () => openPanel('openvide'));
+
+/* Focus fenêtres du bureau au clic (identique Ligne-de-nuit) */
+deskEl.addEventListener('click', e => {
+  const w = e.target.closest('.window');
+  if (w) {
+    deskEl.querySelectorAll('.window').forEach(el => el.classList.toggle('focus', el === w));
+  }
+});
+
+/* Bords d'accès : survol 120 ms ou clic immédiat */
+function disarmEdge() {
+  clearTimeout(edgeTimer);
+  edgeTimer = null;
+}
+
+function bindEdge(el, action) {
+  el.onpointerenter = e => {
+    if (e.pointerType === 'touch' || activePanelId || e.buttons) return;
+    disarmEdge();
+    edgeTimer = setTimeout(() => {
+      if (!activePanelId) action();
+    }, 120);
+  };
+  el.onpointerleave = disarmEdge;
+  el.onclick = () => {
+    if (!activePanelId) action();
+  };
+}
+
+bindEdge($('#edgeBottom'), () => openPanel('apps'));
+bindEdge($('#edgeRight'), () => openPanel('openvide'));
+window.addEventListener('blur', disarmEdge);
+
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  if (!activePanelId) {
+    if (e.key.toLowerCase() === 'l') {
+      e.preventDefault();
+      openPanel('apps');
+      return;
+    }
+    if (e.key.toLowerCase() === 'o') {
+      e.preventDefault();
+      openPanel('openvide');
+      return;
+    }
+    return;
+  }
+
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    if (visibleItems.length > 0) {
+      selectedIndex = (selectedIndex + 1) % visibleItems.length;
+      kick(0.32);
+      render({ animateGlint: true });
+    }
+    return;
+  }
+
+  if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (visibleItems.length > 0) {
+      selectedIndex = (selectedIndex - 1 + visibleItems.length) % visibleItems.length;
+      kick(0.32);
+      render({ animateGlint: true });
+    }
+    return;
+  }
+
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (visibleItems.length === 0 && currentQuery.trim()) {
+      resetSearch();
+    } else {
+      activateSelected();
+    }
+    return;
+  }
+
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (currentQuery.trim()) {
+      resetSearch();
+    } else {
+      closePanel();
+    }
+  }
+});
+
+/* WebGPU — Shader Ligne.wgsl (identique à docs/design/ligne-de-nuit/Ligne.wgsl) */
+const canvas = $('#rain');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+let device, context, pipeline, bind, buffer, t = 0, pulse = 0, frozen = false;
+const rgb = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16) / 255).concat(1);
+
+function kick(strength = 1) {
+  if (!reduced.matches) {
+    pulse = Math.max(pulse, strength);
+    draw();
+  }
+}
+
+function draw() {
+  if (!bind) return;
+  device.queue.writeBuffer(
+    buffer,
+    0,
+    new Float32Array([
+      canvas.width, canvas.height, t, pulse,
+      ...rgb(theme.base), ...rgb(theme.hot), ...rgb(theme.cool)
+    ])
+  );
+  const enc = device.createCommandEncoder();
+  const pass = enc.beginRenderPass({
+    colorAttachments: [{
+      view: context.getCurrentTexture().createView(),
+      loadOp: 'clear',
+      clearValue: [0, 0, 0, 0],
+      storeOp: 'store'
+    }]
+  });
+  pass.setPipeline(pipeline);
+  pass.setBindGroup(0, bind);
+  pass.draw(3);
+  pass.end();
+  device.queue.submit([enc.finish()]);
+}
+
+window.__smeargleErrors = [];
+
+async function initGpu() {
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) return;
+  device = await adapter.requestDevice();
+  device.onuncapturederror = e => window.__smeargleErrors.push(e.error.message);
+  context = canvas.getContext('webgpu');
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  context.configure({ device, format, alphaMode: 'premultiplied' });
+
+  const module = device.createShaderModule({
+    code: `struct Uniforms {
+ size: vec2f, time: f32, pulse: f32,
+ base: vec4f, hot: vec4f, cool: vec4f
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var strokes: texture_2d<f32>;
+@group(0) @binding(2) var linearClamp: sampler;
+@vertex fn vertex(@builtin(vertex_index) i:u32)-> @builtin(position) vec4f {
+ let v = vec2f(f32((i<<1u)&2u),f32(i&2u));
+ return vec4f(v*2.-1.,0.,1.);
+}
+@fragment fn fragment(@builtin(position) pos:vec4f)-> @location(0) vec4f {
+ let p = pos.xy/u.size.y;
+ let original = vec2f(textureDimensions(strokes));
+ let scale = max(u.size.x / original.x, u.size.y / original.y);
+ let pixel = (pos.xy - u.size*.5) / scale + original*.5;
+ let stroke = textureSampleLevel(strokes, linearClamp, pixel / original, 0.);
+ let axis = pixel.x + .331*pixel.y;
+ let distance = pixel.y - 340.*u.time + 56.*sin(axis*.065) + 32.*sin(axis*.029);
+ let wave = fract(distance/179.);
+ let glint = pow(1.-abs(2.*wave-1.),3.);
+ let rainAlpha = stroke.a * (.015 + .72*glint);
+ let light = min(vec3f(1.),stroke.rgb*1.14+vec3f(.28,.64,.65));
+
+ let slash = abs(p.x + p.y*.48 - (1.-u.pulse)*2.65);
+ let scan = exp(-29.*slash);
+ let flash = clamp(scan*u.pulse*.82,0.,1.);
+ let opacity = flash + rainAlpha*(1.-flash);
+ return vec4f(u.hot.rgb*flash + light*rainAlpha*(1.-flash), opacity);
+}`
+  });
+
+  pipeline = await device.createRenderPipelineAsync({
+    layout: 'auto',
+    vertex: { module, entryPoint: 'vertex' },
+    fragment: { module, entryPoint: 'fragment', targets: [{ format }] }
+  });
+
+  buffer = device.createBuffer({
+    size: 64,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+  });
+
+  const marks = new Image();
+  marks.src = '../ligne-de-nuit/mask.png';
+  await marks.decode();
+  const bitmap = await createImageBitmap(marks, {
+    premultiplyAlpha: 'none',
+    colorSpaceConversion: 'none'
+  });
+  const tex = device.createTexture({
+    size: [bitmap.width, bitmap.height],
+    format: 'rgba8unorm',
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+  });
+  device.queue.copyExternalImageToTexture({ source: bitmap }, { texture: tex }, [bitmap.width, bitmap.height]);
+  bitmap.close();
+
+  const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+  bind = device.createBindGroup({
+    layout: pipeline.getBindGroupLayout(0),
+    entries: [
+      { binding: 0, resource: { buffer } },
+      { binding: 1, resource: tex.createView() },
+      { binding: 2, resource: sampler }
+    ]
+  });
+
+  const resize = () => {
+    canvas.width = Math.round(innerWidth * devicePixelRatio);
+    canvas.height = Math.round(innerHeight * devicePixelRatio);
+    draw();
+  };
+  addEventListener('resize', resize);
+  resize();
+
+  function loop(now) {
+    if (frozen || reduced.matches) return;
+    pulse *= Math.exp(-Math.max(0, now / 1000 - t) * 6);
+    t = now / 1000;
+    draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+
+window.__smeargle = {
+  ready: (navigator.gpu ? initGpu() : Promise.resolve()).catch(e => {
+    window.__smeargleErrors.push(String(e));
+  }),
+  async seek(s) {
+    frozen = true;
+    t = s;
+    for (const a of document.getAnimations()) {
+      a.pause();
+      a.currentTime = s * 1000;
+    }
+    pulse = 0;
+    draw();
+  },
+  async setUniform(k, v) {
+    if (k === 'pulse') pulse = v;
+    draw();
+  }
+};
+</script>
+</body>
+</html>
