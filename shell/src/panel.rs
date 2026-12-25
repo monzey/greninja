@@ -335,6 +335,18 @@ impl Motion {
         }
     }
 
+    pub fn backdrop_close_visibility(&self) -> f32 {
+        self.close_visibility().powf(0.75)
+    }
+
+    pub fn content_close_visibility(&self) -> f32 {
+        if self.closing.is_some() {
+            ((self.close_visibility() - 0.35) / 0.65).clamp(0., 1.)
+        } else {
+            1.
+        }
+    }
+
     pub fn hover(&mut self, action: Action, over: bool, reduced: bool) {
         let t = self
             .buttons
@@ -555,13 +567,14 @@ fn page<'a>(
     edge: Edge,
     motion: &Motion,
 ) -> View<'a> {
-    let vis = motion.close_visibility();
-    if vis <= 0. {
+    let backdrop_vis = motion.backdrop_close_visibility();
+    let content_vis = motion.content_close_visibility();
+    if backdrop_vis <= 0.01 {
         return idle_layer();
     }
     let wall = iced::widget::image(ligne::city())
         .content_fit(iced::ContentFit::Cover)
-        .opacity(vis)
+        .opacity(backdrop_vis)
         .width(Fill)
         .height(Fill);
     let mut scene = stack![wall].width(Fill).height(Fill);
@@ -573,8 +586,15 @@ fn page<'a>(
                 .height(Fill),
         );
     }
-    let veil = mouse_area(Canvas::new(Veil(edge, vis)).width(Fill).height(Fill))
-        .interaction(iced::mouse::Interaction::None);
+    let veil = mouse_area(
+        Canvas::new(Veil(edge, backdrop_vis))
+            .width(Fill)
+            .height(Fill),
+    )
+    .interaction(iced::mouse::Interaction::None);
+    if content_vis <= 0.02 {
+        return scene.push(veil).into();
+    }
     let panel = stack![
         veil,
         container(body)
@@ -729,10 +749,10 @@ pub fn animated_spaces<'a>(
         if size.width.min(size.height) <= crate::wayland::strip_px(1) as f32 {
             return idle_layer();
         }
-        let vis = motion.close_visibility();
-        if vis <= 0. {
+        if motion.backdrop_close_visibility() <= 0.01 {
             return idle_layer();
         }
+        let vis = motion.content_close_visibility();
         let s = (size.width / 1920.).min(size.height / 1080.).max(0.36);
         if !state.available(output) {
             return page(
@@ -1130,10 +1150,10 @@ pub fn animated_system<'a>(
         if size.width.min(size.height) <= crate::wayland::strip_px(1) as f32 {
             return idle_layer();
         }
-        let vis = motion.close_visibility();
-        if vis <= 0. {
+        if motion.backdrop_close_visibility() <= 0.01 {
             return idle_layer();
         }
+        let vis = motion.content_close_visibility();
         let s = (size.width / 1920.).min(size.height / 1080.).max(0.36);
         let gap = size.width * 0.0085;
         let sys_pad = (5. * s + 1.).ceil();

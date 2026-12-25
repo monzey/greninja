@@ -1168,17 +1168,27 @@ fn render_panel<'a>(
     fade: f32,
 ) -> Element<'a, Message> {
     let s = (size.width / 1920.0).min(size.height / 1080.0).max(0.5);
-    let rise = state.motion.rise_progress(d.reduced) * fade;
+    let raw_rise = state.motion.rise_progress(d.reduced);
+    let backdrop_vis = (raw_rise * fade.powf(0.75)).clamp(0.0, 1.0);
+    if backdrop_vis <= 0.01 {
+        return crate::panel::idle_layer();
+    }
+    let content_vis = if fade < 1.0 {
+        ((fade - 0.35) / 0.65).clamp(0.0, 1.0)
+    } else {
+        raw_rise
+    };
+    let rise = content_vis;
     let rise_y = (1.0 - rise) * size.height * 0.04;
 
     let wall = iced::widget::image(ligne::city())
         .content_fit(iced::ContentFit::Cover)
-        .opacity(rise)
+        .opacity(backdrop_vis)
         .width(Fill)
         .height(Fill);
 
     let mut scene = stack![wall].width(Fill).height(Fill);
-    if ligne::shown(d.reduced) {
+    if ligne::shown(d.reduced) && fade >= 1.0 {
         let rain = ligne::Rain::from_design(d, state.motion.rain_time, state.motion.pulse);
         scene = scene.push(
             iced::widget::shader::Shader::new(rain)
@@ -1187,8 +1197,15 @@ fn render_panel<'a>(
         );
     }
 
-    let veil = mouse_area(Canvas::new(LauncherVeil(rise)).width(Fill).height(Fill))
-        .interaction(iced::mouse::Interaction::None);
+    let veil = mouse_area(
+        Canvas::new(LauncherVeil(backdrop_vis))
+            .width(Fill)
+            .height(Fill),
+    )
+    .interaction(iced::mouse::Interaction::None);
+    if fade < 1.0 && content_vis <= 0.02 {
+        return scene.push(veil).into();
+    }
 
     let shell_left = size.width * 0.054;
     let shell_top = size.height * 0.042 + rise_y;
