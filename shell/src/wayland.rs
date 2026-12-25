@@ -33,7 +33,7 @@ pub fn fullscreen_panel(output: String) -> NewLayerShellSettings {
         keyboard_interactivity: KeyboardInteractivity::None,
         output_option: OutputOption::OutputName(output),
         events_transparent: true,
-        namespace: Some("milotic-shell".into()),
+        namespace: Some("greninja".into()),
     }
 }
 
@@ -48,7 +48,7 @@ pub fn osd_surface(output: String) -> NewLayerShellSettings {
         keyboard_interactivity: KeyboardInteractivity::None,
         output_option: OutputOption::OutputName(output),
         events_transparent: true,
-        namespace: Some("milotic-osd".into()),
+        namespace: Some("greninja-osd".into()),
     }
 }
 
@@ -63,7 +63,7 @@ pub fn notifications_surface(output: String) -> NewLayerShellSettings {
         keyboard_interactivity: KeyboardInteractivity::None,
         output_option: OutputOption::OutputName(output),
         events_transparent: false,
-        namespace: Some("milotic-notifications".into()),
+        namespace: Some("greninja-notifications".into()),
     }
 }
 
@@ -77,7 +77,7 @@ pub fn top_strip(output: String, px: u32) -> NewLayerShellSettings {
         keyboard_interactivity: KeyboardInteractivity::None,
         output_option: OutputOption::OutputName(output),
         events_transparent: false,
-        namespace: Some("milotic-shell".into()),
+        namespace: Some("greninja".into()),
     }
 }
 
@@ -92,7 +92,7 @@ pub fn left_strip(output: String, px: u32) -> NewLayerShellSettings {
         keyboard_interactivity: KeyboardInteractivity::None,
         output_option: OutputOption::OutputName(output),
         events_transparent: false,
-        namespace: Some("milotic-shell".into()),
+        namespace: Some("greninja".into()),
     }
 }
 
@@ -106,7 +106,7 @@ pub fn bottom_strip(output: String, px: u32) -> NewLayerShellSettings {
         keyboard_interactivity: KeyboardInteractivity::None,
         output_option: OutputOption::OutputName(output),
         events_transparent: false,
-        namespace: Some("milotic-shell".into()),
+        namespace: Some("greninja".into()),
     }
 }
 
@@ -120,7 +120,7 @@ pub fn right_strip(output: String, px: u32) -> NewLayerShellSettings {
         keyboard_interactivity: KeyboardInteractivity::None,
         output_option: OutputOption::OutputName(output),
         events_transparent: false,
-        namespace: Some("milotic-shell".into()),
+        namespace: Some("greninja".into()),
     }
 }
 
@@ -134,7 +134,7 @@ pub fn surface_settings(output: String, height: u32) -> NewLayerShellSettings {
         keyboard_interactivity: KeyboardInteractivity::None,
         output_option: OutputOption::OutputName(output),
         events_transparent: false,
-        namespace: Some("milotic-shell".into()),
+        namespace: Some("greninja".into()),
     }
 }
 

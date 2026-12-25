@@ -39,7 +39,7 @@ impl SemanticTree {
             .retain(|id, _| buttons.iter().any(|button| &button.id == id));
         let mut root = Node::new(Role::Window);
         root.set_label(if self.label.is_empty() {
-            "Milotic — Component Gallery"
+            "Greninja"
         } else {
             &self.label
         });
@@ -152,7 +152,7 @@ impl Bridge {
         let (actions, requests) = mpsc::unbounded();
         let latest = Arc::new(Mutex::new(None));
         std::thread::Builder::new()
-            .name("milotic-accessibility".into())
+            .name("greninja-accessibility".into())
             .spawn(move || {
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -291,17 +291,17 @@ mod transport_tests {
     #[test]
     fn native_transport_exposes_a_button_on_an_isolated_atspi_bus() {
         const TEST: &str = "accessibility::linux::transport_tests::native_transport_exposes_a_button_on_an_isolated_atspi_bus";
-        if std::env::var("MILOTIC_ATSPI_WORKER").as_deref() != Ok("1") {
-            let directory = std::env::var("MILOTIC_ATSPI_DIR").expect("Run in devenv shell");
+        if std::env::var("GRENINJA_ATSPI_WORKER").as_deref() != Ok("1") {
+            let directory = std::env::var("GRENINJA_ATSPI_DIR").expect("Run in devenv shell");
             use std::os::unix::fs::PermissionsExt;
             let runtime_dir =
-                std::env::temp_dir().join(format!("milotic-atspi-{}", std::process::id()));
+                std::env::temp_dir().join(format!("greninja-atspi-{}", std::process::id()));
             std::fs::create_dir(&runtime_dir).unwrap();
             std::fs::set_permissions(&runtime_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
             let status = Command::new("dbus-run-session")
                 .arg(format!(
                     "--config-file={}",
-                    std::env::var("MILOTIC_DBUS_CONFIG").expect("Run in devenv shell")
+                    std::env::var("GRENINJA_DBUS_CONFIG").expect("Run in devenv shell")
                 ))
                 .arg("--")
                 // Some session.conf files listen on several sockets. zbus
@@ -309,12 +309,12 @@ mod transport_tests {
                 .args(["sh", "-c",r#"export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS%%;*}"; exec "$@""#,"atspi-test"])
                 .arg(std::env::current_exe().unwrap())
                 .args(["--exact", TEST, "--nocapture"])
-                .env("MILOTIC_ATSPI_WORKER", "1")
+                .env("GRENINJA_ATSPI_WORKER", "1")
                 .env("XDG_RUNTIME_DIR", &runtime_dir)
                 .env("GSETTINGS_BACKEND", "memory")
                 .env(
                     "DBUS_SYSTEM_BUS_ADDRESS",
-                    "unix:path=/nonexistent-milotic-system-bus",
+                    "unix:path=/nonexistent-greninja-system-bus",
                 )
                 .env("XDG_DATA_DIRS", format!("{directory}/share"))
                 .env_remove("DBUS_SESSION_BUS_ADDRESS")
@@ -329,7 +329,7 @@ mod transport_tests {
             assert!(status.success());
             return;
         }
-        let launcher = std::path::Path::new(&std::env::var("MILOTIC_ATSPI_DIR").unwrap())
+        let launcher = std::path::Path::new(&std::env::var("GRENINJA_ATSPI_DIR").unwrap())
             .join("libexec/at-spi-bus-launcher");
         let _launcher = Process(
             Command::new(launcher)
@@ -382,7 +382,7 @@ mod transport_tests {
                     .build()
                     .await
                     .unwrap();
-                let registry = std::path::Path::new(&std::env::var("MILOTIC_ATSPI_DIR").unwrap())
+                let registry = std::path::Path::new(&std::env::var("GRENINJA_ATSPI_DIR").unwrap())
                     .join("libexec/at-spi2-registryd");
                 let mut registry_process = Process(
                     Command::new(registry)
@@ -399,7 +399,7 @@ mod transport_tests {
                 }
                 eprintln!("Isolated AT-SPI registry ready");
                 let bridge = Bridge::new();
-                bridge.describe("Barre Milotic — DP-1".into(), vec!["12:59".into(), "Espaces indisponibles".into()]);
+                bridge.describe("Barre Greninja — DP-1".into(), vec!["12:59".into(), "Espaces indisponibles".into()]);
                 bridge.update(vec![ButtonNode {
                     id: Id::from("transport".to_string()),
                     label: "Confirmer".into(),
@@ -447,9 +447,9 @@ mod transport_tests {
                 )
                 .await
                 .unwrap();
-                assert_eq!(window.get_property::<String>("Name").await.unwrap(), "Barre Milotic — DP-1");
+                assert_eq!(window.get_property::<String>("Name").await.unwrap(), "Barre Greninja — DP-1");
                 let second = Bridge::new();
-                second.describe("Barre Milotic — DP-2".into(), vec!["12:59".into()]);
+                second.describe("Barre Greninja — DP-2".into(), vec!["12:59".into()]);
                 second.update(vec![]);
                 loop {
                     let roots: Objects = app.call("GetChildren", &()).await.unwrap();

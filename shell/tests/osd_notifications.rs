@@ -1,4 +1,4 @@
-use milotic_shell::{
+use greninja::{
     control::{Command, ControlEvent, Server, Service, client, decode, parse},
     notifications::{
         CloseReason, DBUS_NAME, DBUS_PATH, DbusEvent, DbusStatus, IncomingNotification,
@@ -378,10 +378,10 @@ fn cli_and_control_wire_support_osd_notify_and_dnd() {
     // Roundtrip sur socket privé
     use iced::futures::StreamExt;
     use std::os::unix::fs::DirBuilderExt;
-    let dir = std::env::temp_dir().join(format!("milotic-lot4-ipc-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("greninja-lot4-ipc-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
-    let path = dir.join("milotic-shell/control.sock");
+    let path = dir.join("greninja/control.sock");
     let service = Service::new(Server::bind(&path).unwrap());
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -430,8 +430,8 @@ impl Drop for BusGuard {
 /// Test D-Bus strictement isolé sur un bus privé `dbus-daemon` (jamais sur le bus de session réel).
 #[test]
 fn dbus_notifications_isolated_on_private_bus_and_graceful_fallback() {
-    let config = std::env::var("MILOTIC_DBUS_CONFIG").expect("Run in devenv shell");
-    let sock_dir = std::env::temp_dir().join(format!("milotic-dbus-test-{}", std::process::id()));
+    let config = std::env::var("GRENINJA_DBUS_CONFIG").expect("Run in devenv shell");
+    let sock_dir = std::env::temp_dir().join(format!("greninja-dbus-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&sock_dir);
     std::fs::create_dir_all(&sock_dir).unwrap();
     let listen_addr = format!("unix:path={}/bus.sock", sock_dir.display());
@@ -510,7 +510,7 @@ fn dbus_notifications_isolated_on_private_bus_and_graceful_fallback() {
 
         let info: (String, String, String, String) =
             proxy.call("GetServerInformation", &()).await.unwrap();
-        assert_eq!(info.0, "milotic-shell");
+        assert_eq!(info.0, "greninja");
         assert_eq!(info.3, "1.2");
 
         // Souscription aux signaux avant d'émettre

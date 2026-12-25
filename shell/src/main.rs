@@ -1,6 +1,4 @@
-use iced::{Element, Subscription, Task, event, futures::SinkExt, window};
-use iced_layershell::{settings::Settings, to_layer_message};
-use milotic_shell::{
+use greninja::{
     Edge, Effect, Event, Gesture, Output, ShellState, bar,
     card_panel::{self, CardPanelSpec, CardPanelState, Outcome, PickerResult},
     clock::Clock,
@@ -20,13 +18,15 @@ use milotic_shell::{
     system::{self, MetricsSource, SessionAction, SystemExecutor, SystemMetrics},
     wayland,
 };
-use milotic_shell::{
+use greninja::{
     accessibility::{
         self,
         linux::{Bridge, NativeAction, NativeActionRequest},
     },
     tokens::Design,
 };
+use iced::{Element, Subscription, Task, event, futures::SinkExt, window};
+use iced_layershell::{settings::Settings, to_layer_message};
 use std::{
     collections::BTreeMap,
     sync::{
@@ -450,7 +450,7 @@ impl App {
                     .get(&output)
                     .map(|s| s.output.name.clone())
             })
-            .unwrap_or_else(|| "MILOTIC".into())
+            .unwrap_or_else(|| "GRENINJA".into())
     }
     fn prepare_card_panel(&mut self, output: u32, edge: Edge) {
         let now = std::time::Instant::now();
@@ -624,7 +624,7 @@ impl App {
             .filter(|(key, _)| *key == output)
             .and_then(|(_, id)| ids.iter().position(|w| *w == id));
         let index = match forward {
-            Some(forward) => milotic_shell::focus::next_index(current, ids.len(), forward).unwrap(),
+            Some(forward) => greninja::focus::next_index(current, ids.len(), forward).unwrap(),
             None => current
                 .or_else(|| {
                     self.state
@@ -766,7 +766,7 @@ impl App {
                 let task = self.act(Gesture::Enter { output, edge, at });
                 if self.state.arm.is_some_and(|arm| arm.at == at) {
                     task.chain(Task::perform(
-                        tokio::time::sleep(Duration::from_millis(milotic_shell::EDGE_DELAY_MS)),
+                        tokio::time::sleep(Duration::from_millis(greninja::EDGE_DELAY_MS)),
                         move |_| Message::EdgeDue(at),
                     ))
                 } else {
@@ -1095,7 +1095,7 @@ impl App {
                         };
                         let parsed = match CardPanelSpec::from_json(spec_str.as_bytes()) {
                             Ok(mut s) => {
-                                if s.host_label == "MILOTIC" {
+                                if s.host_label == "GRENINJA" {
                                     s.host_label = self.host_label_for(output_key);
                                 }
                                 s
@@ -1201,7 +1201,7 @@ impl App {
                             })
                             .collect();
                         let incoming = IncomingNotification {
-                            app_name: app.clone().unwrap_or_else(|| "milotic-shell".into()),
+                            app_name: app.clone().unwrap_or_else(|| "greninja".into()),
                             summary: title.clone(),
                             body: body.clone(),
                             actions: parsed_actions,
@@ -1345,7 +1345,7 @@ impl App {
                     let title = if self.state.panel == Some((*key, Edge::Left)) {
                         format!("Espaces — {name}")
                     } else {
-                        format!("Barre Milotic — {name}")
+                        format!("Barre Greninja — {name}")
                     };
                     surface.bridge.describe(title, texts);
                     let selected = self
@@ -1878,12 +1878,12 @@ fn run() -> Result<(), (u8, String)> {
     match command {
         Command::Help => {
             println!(
-                "milotic-shell [--reduced-motion|--no-notifications-dbus|--help|--version|spaces [--output NOM]|system [--output NOM]|launcher [--output NOM]|panel [ID] [--output NOM]|picker [--output NOM] [--spec JSON]|osd --kind volume|brightness --value <0..100> [--muted] [--subtitle TEXT] [--output NOM]|notify --title TITRE [--body CORPS] [--app NOM] [--urgency low|normal|critical] [--action CLE:LIBELLE] [--timeout MS]|dnd [on|off|toggle]|focus --output NOM|quit]\nLancement volontaire ; aucun autostart ni réglage Hyprland installé."
+                "greninja [--reduced-motion|--no-notifications-dbus|--help|--version|spaces [--output NOM]|system [--output NOM]|launcher [--output NOM]|panel [ID] [--output NOM]|picker [--output NOM] [--spec JSON]|osd --kind volume|brightness --value <0..100> [--muted] [--subtitle TEXT] [--output NOM]|notify --title TITRE [--body CORPS] [--app NOM] [--urgency low|normal|critical] [--action CLE:LIBELLE] [--timeout MS]|dnd [on|off|toggle]|focus --output NOM|quit]\nLancement volontaire ; aucun autostart ni réglage Hyprland installé."
             );
             return Ok(());
         }
         Command::Version => {
-            println!("milotic-shell {}", env!("CARGO_PKG_VERSION"));
+            println!("greninja {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         Command::Quit
@@ -2004,7 +2004,7 @@ fn run() -> Result<(), (u8, String)> {
         default_font: iced::Font::with_name("Chakra Petch"),
         ..Settings::default()
     };
-    let dir = std::env::var("MILOTIC_SANS_DIR")
+    let dir = std::env::var("GRENINJA_SANS_DIR")
         .map_err(|_| (1, "Polices absentes ; lancer depuis devenv shell".into()))?;
     fonts(std::path::Path::new(&dir), &mut settings.fonts).map_err(|e| (1, e))?;
     iced_layershell::disable_clipboard();
@@ -2021,7 +2021,7 @@ fn run() -> Result<(), (u8, String)> {
                 ),
             )
         },
-        "milotic-shell",
+        "greninja",
         App::update,
         App::view,
     )

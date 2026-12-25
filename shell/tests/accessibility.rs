@@ -1,10 +1,10 @@
+use greninja::accessibility::{ButtonNode, linux::SemanticTree};
 use iced::{Rectangle, Size, advanced::widget::Id};
-use milotic_shell::accessibility::{ButtonNode, linux::SemanticTree};
 #[test]
 fn surface_names_states_and_removed_control_ids_are_preserved() {
     let mut tree = SemanticTree::default();
     tree.describe(
-        "Barre Milotic — DP-1".into(),
+        "Barre Greninja — DP-1".into(),
         vec!["12:59".into(), "Espaces indisponibles".into()],
     );
     let mut button = ButtonNode {

@@ -1,6 +1,5 @@
 mod support;
-use iced_test::selector;
-use milotic_shell::{
+use greninja::{
     clock::Clock,
     panel,
     system::{
@@ -9,6 +8,7 @@ use milotic_shell::{
     },
     tokens::Design,
 };
+use iced_test::selector;
 use std::sync::Mutex;
 
 #[derive(Default)]

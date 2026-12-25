@@ -750,7 +750,7 @@ mod tests {
 
     #[test]
     fn probe_drm_gpu_supports_amd_and_intel_layouts() {
-        let base = std::env::temp_dir().join(format!("milotic-drm-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("greninja-drm-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
 
         // Intel layout
@@ -793,7 +793,7 @@ mod tests {
 
     #[test]
     fn probe_network_from_parses_sysfs_and_nmcli() {
-        let base = std::env::temp_dir().join(format!("milotic-net-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("greninja-net-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("enp5s0")).unwrap();
         std::fs::write(base.join("enp5s0/operstate"), "up\n").unwrap();

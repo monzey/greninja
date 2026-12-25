@@ -241,7 +241,7 @@ impl Design {
     }
     pub fn theme(&self) -> iced::Theme {
         iced::Theme::custom(
-            "Milotic",
+            "Greninja",
             iced::theme::Palette {
                 background: self.canvas,
                 text: self.text,

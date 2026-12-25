@@ -1,13 +1,13 @@
 mod support;
-use iced::{
-    Alignment, ContentFit, Element, Length, Padding,
-    widget::{container, image},
-};
-use milotic_shell::{
+use greninja::{
     ligne,
     notifications::{self, IncomingNotification, NotifAction, NotificationStore, Urgency},
     osd::{self, OSD_BLEED, OSD_BOTTOM_OFFSET, OsdEvent, OsdKind, OsdState},
     tokens::Design,
+};
+use iced::{
+    Alignment, ContentFit, Element, Length, Padding,
+    widget::{container, image},
 };
 use std::time::Instant;
 

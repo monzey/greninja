@@ -1342,6 +1342,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "greninja"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "accesskit_unix",
+ "ashpd",
+ "chrono",
+ "iced",
+ "iced_layershell",
+ "iced_test",
+ "png",
+ "serde_json",
+ "sysinfo",
+ "tokio",
+ "wayland-client",
+ "zbus",
+]
+
+[[package]]
 name = "guillotiere"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2117,25 +2136,6 @@ dependencies = [
  "log",
  "objc",
  "paste",
-]
-
-[[package]]
-name = "milotic-shell"
-version = "0.1.0"
-dependencies = [
- "accesskit",
- "accesskit_unix",
- "ashpd",
- "chrono",
- "iced",
- "iced_layershell",
- "iced_test",
- "png",
- "serde_json",
- "sysinfo",
- "tokio",
- "wayland-client",
- "zbus",
 ]
 
 [[package]]

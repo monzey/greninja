@@ -8,7 +8,7 @@ Il ne faut pas le connecter au serveur Wayland personnel.
 Depuis la racine du dépôt :
 
 ```sh
-devenv shell -- cargo build -p milotic-shell --locked
+devenv shell -- cargo build -p greninja --locked
 nix-build shell/tests/vm/default.nix -A driver --out-link target/shell-vm-driver
 mkdir -p target/shell-vm-results
 env -u DISPLAY -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u DBUS_SESSION_BUS_ADDRESS \
@@ -16,8 +16,8 @@ env -u DISPLAY -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u DBUS_SESSION
 ```
 
 Le test vérifie le démarrage de Hyprland et le GPU invité, puis lance Milotic,
-contrôle sa présence et son socket, prend une capture `milotic-shell-running`,
-ouvre le sélecteur par `focus` et prend `milotic-spaces`, exécute `quit` et
+contrôle sa présence et son socket, prend une capture `greninja-running`,
+ouvre le sélecteur par `focus` et prend `greninja-spaces`, exécute `quit` et
 vérifie le nettoyage du socket. Le journal invité est exporté.
 Il arrête la VM à la fin. Il ne clôt pas les recettes complètes T018/T030/T039.
 
@@ -48,11 +48,11 @@ représentatives d’une session native. Les disques et preuves restent sous tar
 Dans le REPL du pilote, après démarrage du compositeur :
 
 ```python
-machine.succeed("su - tester -c 'milotic-shell-test --help'")
+machine.succeed("su - tester -c 'greninja-test --help'")
 ```
 
-Le lanceur `milotic-shell-test` trouve exclusivement les sockets de l’invité et
+Le lanceur `greninja-test` trouve exclusivement les sockets de l’invité et
 configure les polices et bibliothèques du rendu. `target/` est monté en lecture
-seule sous `/mnt/milotic` ; aucun répertoire personnel de l’hôte n’est partagé.
+seule sous `/mnt/greninja` ; aucun répertoire personnel de l’hôte n’est partagé.
 
 Référence : [pilote de tests NixOS](https://nixos.org/manual/nixos/unstable/#sec-nixos-tests).

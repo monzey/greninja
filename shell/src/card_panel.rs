@@ -185,7 +185,7 @@ impl Default for CardPanelSpec {
     fn default() -> Self {
         Self {
             id: "picker".into(),
-            host_label: "MILOTIC".into(),
+            host_label: "GRENINJA".into(),
             eyebrow: "SÉLECTEUR GÉNÉRIQUE".into(),
             title_main: "Sélection".into(),
             title_accent: String::new(),
@@ -412,7 +412,7 @@ impl CardPanelSpec {
     }
 }
 
-/// Résultat contractuel renvoyé par `milotic-shell picker`.
+/// Résultat contractuel renvoyé par `greninja picker`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PickerResult {
     Selected(String),

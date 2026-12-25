@@ -1,11 +1,11 @@
+use greninja::control::{Command, ControlEvent, Server, Service, client};
 use iced::futures::StreamExt;
-use milotic_shell::control::{Command, ControlEvent, Server, Service, client};
 use std::os::unix::fs::DirBuilderExt;
 #[test]
 fn missing_native_confirmation_returns_failure_before_transport_timeout() {
-    let dir = std::env::temp_dir().join(format!("milotic-focus-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("greninja-focus-{}", std::process::id()));
     std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
-    let path = dir.join("milotic-shell/control.sock");
+    let path = dir.join("greninja/control.sock");
     let service = Service::new(Server::bind(&path).unwrap());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

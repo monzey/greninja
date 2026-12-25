@@ -269,7 +269,7 @@ pub const TRANSPORT: Duration = Duration::from_secs(2);
 pub const FOCUS: Duration = Duration::from_secs(1);
 pub fn socket_path() -> Result<PathBuf, String> {
     std::env::var_os("XDG_RUNTIME_DIR")
-        .map(|p| PathBuf::from(p).join("milotic-shell/control.sock"))
+        .map(|p| PathBuf::from(p).join("greninja/control.sock"))
         .ok_or("XDG_RUNTIME_DIR absent".into())
 }
 pub fn decode(bytes: &[u8]) -> Result<Command, &'static str> {

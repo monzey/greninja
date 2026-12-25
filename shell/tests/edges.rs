@@ -1,12 +1,12 @@
 mod support;
 use chrono::DateTime;
-use iced::keyboard::{Key, Modifiers, key::Named};
-use iced_test::selector;
-use milotic_shell::tokens::Design;
-use milotic_shell::{
+use greninja::tokens::Design;
+use greninja::{
     ConnectionState, Edge, Effect, Event, Gesture, Output, ShellState, Snapshot, Window, Workspace,
     WorkspaceId, bar, clock::Clock, hyprland, ligne, panel, wayland,
 };
+use iced::keyboard::{Key, Modifiers, key::Named};
+use iced_test::selector;
 
 fn output(key: u32) -> Output {
     Output {
@@ -391,7 +391,7 @@ fn panels_show_real_clock_active_badge_and_window_titles() {
             )
             .unwrap()
     );
-    let empty_metrics = milotic_shell::system::SystemMetrics::default();
+    let empty_metrics = greninja::system::SystemMetrics::default();
     let mut system = support::ui(
         panel::system("DP-1", &clock, &design, &empty_metrics, None, None),
         1280.,
@@ -407,7 +407,7 @@ fn panels_show_real_clock_active_badge_and_window_titles() {
     assert_eq!(
         system.into_messages().collect::<Vec<_>>(),
         vec![panel::Message::Session(
-            milotic_shell::system::SessionAction::PowerOff
+            greninja::system::SessionAction::PowerOff
         )]
     );
     let mut confirm = support::ui(
@@ -416,7 +416,7 @@ fn panels_show_real_clock_active_badge_and_window_titles() {
             &clock,
             &design,
             &empty_metrics,
-            Some(milotic_shell::system::SessionAction::PowerOff),
+            Some(greninja::system::SessionAction::PowerOff),
             None,
         ),
         1280.,

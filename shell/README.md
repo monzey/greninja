@@ -1,10 +1,10 @@
-# Shell Milotic pour Hyprland
+# Shell Greninja pour Hyprland
 
-Le package `milotic-shell` fournit, par écran, quatre surfaces de bord Wayland
+Le package `greninja` fournit, par écran, quatre surfaces de bord Wayland
 hors zone réservée (`exclusive_zone: 0`, bande transparente de 4 px physiques) :
 le haut ouvre le panneau système, la gauche le sélecteur d’espaces, le bas le
 lanceur d’applications et d’espaces/fenêtres, et la droite le panneau générique
-externe (configuré par `~/.config/milotic-shell/panels.json` ou piloté via la
+externe (configuré par `~/.config/greninja/panels.json` ou piloté via la
 CLI `picker`). Le coin haut-gauche appartient au haut. Un survol de 120 ms ou un
 clic ouvre ; sortir avant le délai annule. Tous les panneaux s’excluent mutuellement.
 Le clavier est pris à l’ouverture et rendu sur Échap, Retour ou activation
@@ -64,10 +64,10 @@ visible dans les deux modes.
 Dans une session Linux/Wayland compatible, avec Nix et devenv :
 
 ```sh
-devenv shell -- cargo run -p milotic-shell --locked -- --help
-devenv shell -- cargo run -p milotic-shell --locked
-devenv shell -- cargo run -p milotic-shell --locked -- --reduced-motion
-devenv shell -- cargo run -p milotic-shell --locked -- --no-notifications-dbus
+devenv shell -- cargo run -p greninja --locked -- --help
+devenv shell -- cargo run -p greninja --locked
+devenv shell -- cargo run -p greninja --locked -- --reduced-motion
+devenv shell -- cargo run -p greninja --locked -- --no-notifications-dbus
 ```
 
 Le shell nécessite wlr-layer-shell v3 et wl_output v4. Il n’installe ni service,
@@ -78,16 +78,16 @@ Wayland/Hyprland n’a pas encore été validé.
 Depuis un autre terminal de la même session :
 
 ```sh
-devenv shell -- cargo run -p milotic-shell --locked -- spaces
-devenv shell -- cargo run -p milotic-shell --locked -- system
-devenv shell -- cargo run -p milotic-shell --locked -- launcher
-devenv shell -- cargo run -p milotic-shell --locked -- panel [ID]
-devenv shell -- cargo run -p milotic-shell --locked -- picker < spec.json
-devenv shell -- cargo run -p milotic-shell --locked -- osd --kind volume --value 64 [--muted]
-devenv shell -- cargo run -p milotic-shell --locked -- notify --title "Titre" --body "Corps" [--urgency low|normal|critical]
-devenv shell -- cargo run -p milotic-shell --locked -- dnd [on|off|toggle]
-devenv shell -- cargo run -p milotic-shell --locked -- focus --output DP-1
-devenv shell -- cargo run -p milotic-shell --locked -- quit
+devenv shell -- cargo run -p greninja --locked -- spaces
+devenv shell -- cargo run -p greninja --locked -- system
+devenv shell -- cargo run -p greninja --locked -- launcher
+devenv shell -- cargo run -p greninja --locked -- panel [ID]
+devenv shell -- cargo run -p greninja --locked -- picker < spec.json
+devenv shell -- cargo run -p greninja --locked -- osd --kind volume --value 64 [--muted]
+devenv shell -- cargo run -p greninja --locked -- notify --title "Titre" --body "Corps" [--urgency low|normal|critical]
+devenv shell -- cargo run -p greninja --locked -- dnd [on|off|toggle]
+devenv shell -- cargo run -p greninja --locked -- focus --output DP-1
+devenv shell -- cargo run -p greninja --locked -- quit
 ```
 
 `osd` affiche l'indicateur bas-centre (`Layer::Overlay`, `events_transparent: true`,
@@ -97,7 +97,7 @@ pour le volume (avec sourdine `#FF887F` et niveau fantôme) ou la luminosité.
 `exclusive_zone: 0`, sans focus clavier), également exposée via le service D-Bus
 `org.freedesktop.Notifications` (`zbus`) : si un autre démon (ex. Caelestia) possède
 déjà le nom sur la session, le shell bascule proprement en mode passif sans planter
-tout en conservant la CLI `milotic-shell notify`. Les notifications `critical`
+tout en conservant la CLI `greninja notify`. Les notifications `critical`
 utilisent l'accent `#FF887F`, le motif 3 traits `31°` et n'expirent jamais
 automatiquement ; les autres affichent une barre de timeout mise en pause au survol
 et des boutons d'action inline émettant `ActionInvoked` / `NotificationClosed`.
@@ -111,7 +111,7 @@ fenêtres réels d’Hyprland : `Entrée` sur un espace/fenêtre l’active via 
 `picker` lit une spécification JSON sur `stdin` (ou `--spec JSON`), ouvre le
 panneau générique vertical incliné à −7° (`card_panel`) et renvoie
 `{"selected":"<id>"}` ou `{"cancelled":true}` sur `stdout`.
-`panel [ID]` (ou le bord droit) charge `~/.config/milotic-shell/panels.json`
+`panel [ID]` (ou le bord droit) charge `~/.config/greninja/panels.json`
 (`[{ "id", "label", "icon", "command" }]`) sans aucun outil externe codé en dur,
 avec état vide explicite si le fichier est absent.
 Remplacer `DP-1` par le connecteur voulu. `focus` ouvre le sélecteur de cet
@@ -121,7 +121,7 @@ ou le bouton Ouvrir demandent l’activation. Échap rend le clavier ; s’il
 confirme l’arrêt, il annule seulement cette confirmation. Le démarrage et les
 actualisations passives demandent le mode clavier None. SIGINT/SIGTERM
 demandent également l’arrêt.
-L’endpoint temporaire est `$XDG_RUNTIME_DIR/milotic-shell/control.sock` ; une seconde
+L’endpoint temporaire est `$XDG_RUNTIME_DIR/greninja/control.sock` ; une seconde
 instance est refusée. Aucune préférence persistante n’est écrite.
 
 Les sorties sont observées sur la même connexion Wayland que les surfaces ; leur
@@ -169,7 +169,7 @@ la réservation d’espace ni le hotplug réel ; ces recettes restent à exécut
 Le changement de fuseau et la veille ont été simulés, sans modifier les préférences
 de l’hôte. Aucune déclaration d’accessibilité complète n’est faite.
 
-Le crate unique `milotic-shell` contient les modules `tokens`, `motion`, `motif`,
+Le crate unique `greninja` contient les modules `tokens`, `motion`, `motif`,
 `focus`, `system`, `card_panel`, `launcher`, `osd`, `notifications` et
 `accessibility`. Le pont Linux AT-SPI et le démon D-Bus `org.freedesktop.Notifications`
 sont intégrés au shell.

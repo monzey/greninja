@@ -1,8 +1,8 @@
 mod support;
+use greninja::tokens::Design;
+use greninja::{Event, Output, ShellState, bar, hyprland};
 use iced::keyboard::key::Named;
 use iced_test::selector;
-use milotic_shell::tokens::Design;
-use milotic_shell::{Event, Output, ShellState, bar, hyprland};
 #[test]
 fn workspace_click_and_enter_request_without_optimistic_selection() {
     if support::isolated("workspace_click_and_enter_request_without_optimistic_selection") {
@@ -61,12 +61,12 @@ fn overflowing_workspace_names_keep_the_clock_visible() {
         40,
     );
     state.apply(
-        Event::Snapshot(milotic_shell::Snapshot {
+        Event::Snapshot(greninja::Snapshot {
             generation: 1,
             windows: vec![],
             active: [("DP-1".into(), 1.into())].into(),
             workspaces: (1..=20)
-                .map(|id| milotic_shell::Workspace {
+                .map(|id| greninja::Workspace {
                     id: id.into(),
                     name: format!("Espace {id} — un nom particulièrement long et complet"),
                     output: "DP-1".into(),

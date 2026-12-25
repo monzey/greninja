@@ -1,5 +1,5 @@
 use chrono::DateTime;
-use milotic_shell::clock::Clock;
+use greninja::clock::Clock;
 #[test]
 fn wall_clock_tracks_minutes_offsets_and_backwards_jumps() {
     let mut clock = Clock::default();

@@ -1,4 +1,4 @@
-use milotic_shell::control::{Command, parse};
+use greninja::control::{Command, parse};
 fn args(s: &[&str]) -> Vec<String> {
     s.iter().map(|s| s.to_string()).collect()
 }
@@ -27,7 +27,7 @@ fn cli_accepts_only_explicit_supported_commands() {
 }
 #[test]
 fn help_version_and_absent_display_do_not_connect_to_the_desktop() {
-    let binary = env!("CARGO_BIN_EXE_milotic-shell");
+    let binary = env!("CARGO_BIN_EXE_greninja");
     for arg in ["--help", "--version"] {
         let output = std::process::Command::new(binary)
             .arg(arg)
@@ -52,7 +52,7 @@ fn help_version_and_absent_display_do_not_connect_to_the_desktop() {
 }
 #[test]
 fn control_frames_and_private_socket_are_validated_and_cleaned() {
-    use milotic_shell::control::{Server, decode};
+    use greninja::control::{Server, decode};
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     assert_eq!(
         decode(br#"{"version":1,"command":"quit"}"#).unwrap(),
@@ -67,9 +67,9 @@ fn control_frames_and_private_socket_are_validated_and_cleaned() {
         Err("invalid-request")
     );
     assert!(decode(&vec![b' '; 4097]).is_err());
-    let dir = std::env::temp_dir().join(format!("milotic-control-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("greninja-control-{}", std::process::id()));
     std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
-    let path = dir.join("milotic-shell/control.sock");
+    let path = dir.join("greninja/control.sock");
     let server = Server::bind(&path).unwrap();
     assert_eq!(
         std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
@@ -78,23 +78,19 @@ fn control_frames_and_private_socket_are_validated_and_cleaned() {
     assert!(Server::bind(&path).is_err());
     drop(server);
     assert!(!path.exists());
-    std::fs::create_dir(dir.join("milotic-shell")).unwrap();
-    std::fs::set_permissions(
-        dir.join("milotic-shell"),
-        std::fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
+    std::fs::create_dir(dir.join("greninja")).unwrap();
+    std::fs::set_permissions(dir.join("greninja"), std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(Server::bind(&path).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 #[test]
 fn quit_roundtrip_closes_the_private_endpoint() {
+    use greninja::control::{ControlEvent, Server, Service, client};
     use iced::futures::StreamExt;
-    use milotic_shell::control::{ControlEvent, Server, Service, client};
     use std::os::unix::fs::DirBuilderExt;
     let dir = std::env::temp_dir().join(format!("milotic-roundtrip-{}", std::process::id()));
     std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
-    let path = dir.join("milotic-shell/control.sock");
+    let path = dir.join("greninja/control.sock");
     let service = Service::new(Server::bind(&path).unwrap());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -133,7 +129,7 @@ fn shutdown_signals_are_received_only_by_the_isolated_worker() {
             .build()
             .unwrap();
         runtime.block_on(async {
-            let wait = milotic_shell::control::shutdown_signal().unwrap();
+            let wait = greninja::control::shutdown_signal().unwrap();
             println!("MILOTIC_SIGNAL_READY");
             std::io::stdout().flush().unwrap();
             wait.await;

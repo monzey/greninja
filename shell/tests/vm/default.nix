@@ -8,23 +8,23 @@ let
   pkgs = import source { system = "x86_64-linux"; };
 in
 pkgs.testers.runNixOSTest {
-  name = "milotic-shell-wayland";
+  name = "greninja-wayland";
   # qemu_test n’a pas de fenêtre (seulement none et dbus). Le QEMU complet ouvre GTK
   # quand WAYLAND_DISPLAY est présent ; sans affichage le pilote passe -nographic.
   qemu.package = pkgs.qemu;
   nodes.machine = { pkgs, lib, ... }: let
     fonts = pkgs.google-fonts.override { fonts = [ "Instrument Sans" "IBM Plex Mono" "Barlow Condensed" "Chakra Petch" ]; };
-    shell = pkgs.writeShellScriptBin "milotic-shell-test" ''
+    shell = pkgs.writeShellScriptBin "greninja-test" ''
       export XDG_RUNTIME_DIR=/run/user/1000
       export WAYLAND_DISPLAY=$(basename "$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' | head -n1)")
       export HYPRLAND_INSTANCE_SIGNATURE=$(basename "$(find "$XDG_RUNTIME_DIR/hypr" -mindepth 1 -maxdepth 1 -type d | head -n1)")
       export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
       export LD_LIBRARY_PATH=${lib.makeLibraryPath [ pkgs.wayland pkgs.libxkbcommon pkgs.vulkan-loader ]}
-      export MILOTIC_SANS_DIR=${fonts}/share/fonts
+      export GRENINJA_SANS_DIR=${fonts}/share/fonts
       export ICED_BACKEND=tiny-skia
-      exec /mnt/milotic/debug/milotic-shell "$@"
+      exec /mnt/greninja/debug/greninja "$@"
     '';
-    monitors = pkgs.writeShellScriptBin "milotic-monitors" ''
+    monitors = pkgs.writeShellScriptBin "greninja-monitors" ''
       export XDG_RUNTIME_DIR=/run/user/1000
       export HYPRLAND_INSTANCE_SIGNATURE=$(basename "$(find "$XDG_RUNTIME_DIR/hypr" -mindepth 1 -maxdepth 1 -type d | head -n1)")
       exec hyprctl monitors -j
@@ -42,7 +42,7 @@ pkgs.testers.runNixOSTest {
     services.dbus.enable = true;
     environment.systemPackages = with pkgs; [ wayland-utils mesa-demos foot python3 shell monitors ];
     fonts.packages = [ (pkgs.google-fonts.override { fonts = [ "Instrument Sans" "IBM Plex Mono" "Barlow Condensed" "Chakra Petch" ]; }) ];
-    environment.etc."milotic-hyprland.lua".text = ''
+    environment.etc."greninja-hyprland.lua".text = ''
       hl.monitor({ output = "", mode = "1280x720@60", position = "auto", scale = 1 })
       hl.config({
         debug = { disable_logs = false },
@@ -54,12 +54,12 @@ pkgs.testers.runNixOSTest {
       if [ "$(tty)" = /dev/tty1 ]; then
         export LIBGL_ALWAYS_SOFTWARE=1
         export HYPRLAND_NO_SD_NOTIFY=1
-        exec dbus-run-session Hyprland --config /etc/milotic-hyprland.lua > /tmp/hyprland.log 2>&1
+        exec dbus-run-session Hyprland --config /etc/greninja-hyprland.lua > /tmp/hyprland.log 2>&1
       fi
     '';
     virtualisation.sharedDirectories.milotic = {
       source = "${toString ../../../.}/target";
-      target = "/mnt/milotic";
+      target = "/mnt/greninja";
       writable = false;
     };
     virtualisation.memorySize = 4096;
@@ -75,25 +75,25 @@ pkgs.testers.runNixOSTest {
     machine.succeed("test -e /dev/dri/card0")
     machine.succeed("pgrep -u tester Hyprland")
     machine.screenshot("hyprland-ready")
-    machine.succeed("su - tester -c 'milotic-shell-test --help'")
-    machine.succeed("su - tester -c 'milotic-shell-test > /tmp/milotic-shell.log 2>&1 &'")
+    machine.succeed("su - tester -c 'greninja-test --help'")
+    machine.succeed("su - tester -c 'greninja-test > /tmp/greninja.log 2>&1 &'")
     try:
-        machine.wait_until_succeeds("test -S /run/user/1000/milotic-shell/control.sock", timeout=30)
+        machine.wait_until_succeeds("test -S /run/user/1000/greninja/control.sock", timeout=30)
         machine.sleep(5)
-        machine.succeed("pgrep -u tester -f /mnt/milotic/debug/milotic-shell")
-        machine.screenshot("milotic-shell-running")
+        machine.succeed("pgrep -u tester -f /mnt/greninja/debug/greninja")
+        machine.screenshot("greninja-running")
         import json
-        name = json.loads(machine.succeed("su - tester -c milotic-monitors"))[0]["name"]
+        name = json.loads(machine.succeed("su - tester -c greninja-monitors"))[0]["name"]
         print("OUTPUT", name)
-        machine.execute(f"su - tester -c 'milotic-shell-test focus --output {name} > /tmp/focus.out 2>&1 &'")
+        machine.execute(f"su - tester -c 'greninja-test focus --output {name} > /tmp/focus.out 2>&1 &'")
         machine.sleep(timedelta(milliseconds=400))
-        machine.screenshot("milotic-spaces")
+        machine.screenshot("greninja-spaces")
         machine.sleep(2)
         print("FOCUS", machine.succeed("cat /tmp/focus.out || true"))
-        machine.succeed("su - tester -c 'milotic-shell-test quit'")
-        machine.wait_until_succeeds("test ! -e /run/user/1000/milotic-shell/control.sock", timeout=10)
+        machine.succeed("su - tester -c 'greninja-test quit'")
+        machine.wait_until_succeeds("test ! -e /run/user/1000/greninja/control.sock", timeout=10)
     finally:
-        print(machine.execute("cat /tmp/milotic-shell.log"))
-        machine.copy_from_machine("/tmp/milotic-shell.log")
+        print(machine.execute("cat /tmp/greninja.log"))
+        machine.copy_from_machine("/tmp/greninja.log")
   '';
 }

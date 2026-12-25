@@ -1,6 +1,6 @@
 mod support;
-use milotic_shell::tokens::{Design, contrast};
-use milotic_shell::{Event, Output, ShellState, Snapshot, Workspace, bar};
+use greninja::tokens::{Design, contrast};
+use greninja::{Event, Output, ShellState, Snapshot, Workspace, bar};
 #[test]
 fn bar_candidates_cover_states_scales_and_widths() {
     if support::isolated("bar_candidates_cover_states_scales_and_widths") {
@@ -49,7 +49,7 @@ fn bar_candidates_cover_states_scales_and_widths() {
                     state.snapshot.active.insert("DP-1".into(), 0.into());
                 }
                 if kind == "unavailable" {
-                    state.connection = milotic_shell::ConnectionState::Disconnected;
+                    state.connection = greninja::ConnectionState::Disconnected;
                 }
                 if kind == "overflow" {
                     state.snapshot.workspaces = (1..=20)

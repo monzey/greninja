@@ -1,5 +1,5 @@
 //! Indexation des applications `.desktop`, combinaison avec les espaces/fenêtres Hyprland,
-//! exécution détachée injectable et configuration générique `~/.config/milotic-shell/panels.json`.
+//! exécution détachée injectable et configuration générique `~/.config/greninja/panels.json`.
 use crate::{
     Snapshot, WorkspaceId,
     card_panel::{CardItem, CardPanelSpec, PanelIcon, TabSpec},
@@ -535,10 +535,10 @@ impl LauncherIndex {
 }
 
 // ============================================================================
-// PANNEAUX EXTERNES CONFIGURABLES (`~/.config/milotic-shell/panels.json`)
+// PANNEAUX EXTERNES CONFIGURABLES (`~/.config/greninja/panels.json`)
 // ============================================================================
 
-/// Entrée déclarative de `~/.config/milotic-shell/panels.json` (aucun outil codé en dur).
+/// Entrée déclarative de `~/.config/greninja/panels.json` (aucun outil codé en dur).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExternalPanelConfig {
     pub id: String,
@@ -549,11 +549,11 @@ pub struct ExternalPanelConfig {
 
 pub fn default_panels_config_path() -> Option<PathBuf> {
     if let Some(cfg) = std::env::var_os("XDG_CONFIG_HOME").filter(|s| !s.is_empty()) {
-        return Some(PathBuf::from(cfg).join("milotic-shell/panels.json"));
+        return Some(PathBuf::from(cfg).join("greninja/panels.json"));
     }
     std::env::var_os("HOME")
         .filter(|s| !s.is_empty())
-        .map(|home| PathBuf::from(home).join(".config/milotic-shell/panels.json"))
+        .map(|home| PathBuf::from(home).join(".config/greninja/panels.json"))
 }
 
 pub fn parse_panels_config(bytes: &[u8]) -> Result<Vec<ExternalPanelConfig>, String> {
@@ -630,7 +630,7 @@ pub fn empty_external_panel_spec(host_label: &str) -> CardPanelSpec {
         cta_busy: "Ouverture…".into(),
         empty_title: "Aucun panneau configuré".into(),
         empty_message: Some(
-            "Ajoutez une entrée dans ~/.config/milotic-shell/panels.json ou lancez `milotic-shell picker`."
+            "Ajoutez une entrée dans ~/.config/greninja/panels.json ou lancez `greninja picker`."
                 .into(),
         ),
         tabs: Vec::new(),
@@ -671,7 +671,7 @@ impl ExternalPanelRunner for LiveExternalPanelRunner {
             ));
         }
         let mut spec = CardPanelSpec::from_json(&output.stdout)?;
-        if spec.host_label == "MILOTIC" {
+        if spec.host_label == "GRENINJA" {
             spec.host_label = host_label.to_owned();
         }
         Ok(spec)

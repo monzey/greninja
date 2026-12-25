@@ -138,7 +138,7 @@ impl Default for IncomingNotification {
         Self {
             id_override: None,
             replaces_id: 0,
-            app_name: "milotic-shell".into(),
+            app_name: "greninja".into(),
             app_icon: String::new(),
             summary: String::new(),
             body: String::new(),
@@ -1036,8 +1036,8 @@ impl NotificationsDbus {
 
     fn get_server_information(&self) -> (String, String, String, String) {
         (
-            "milotic-shell".into(),
-            "Milotic".into(),
+            "greninja".into(),
+            "Greninja".into(),
             env!("CARGO_PKG_VERSION").into(),
             "1.2".into(),
         )
@@ -1235,7 +1235,7 @@ impl NotificationService {
                         *service.signals.lock().unwrap() = Some(emitter);
                         if status == DbusStatus::AlreadyOwned {
                             eprintln!(
-                                "milotic-shell: org.freedesktop.Notifications déjà actif sur la session — mode passif (CLI `milotic-shell notify` disponible)"
+                                "greninja: org.freedesktop.Notifications déjà actif sur la session — mode passif (CLI `greninja notify` disponible)"
                             );
                         }
                         while let Some(ev) = rx.recv().await {

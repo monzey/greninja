@@ -1,5 +1,4 @@
-use iced::keyboard::{Key, Modifiers, key::Named};
-use milotic_shell::{
+use greninja::{
     Edge, Effect, Event, Gesture, Output, ShellState, Snapshot, Window, Workspace,
     card_panel::{CardPanelSpec, CardPanelState, Outcome, PickerResult},
     control::{self, Command, ControlEvent, Server, Service, client},
@@ -8,6 +7,7 @@ use milotic_shell::{
     },
     wayland,
 };
+use iced::keyboard::{Key, Modifiers, key::Named};
 use std::{
     fs,
     os::unix::fs::DirBuilderExt,
@@ -148,7 +148,7 @@ fn launcher_combines_apps_and_hyprland_workspaces_safely() {
             },
             Workspace {
                 id: 2.into(),
-                name: "Milotic".into(),
+                name: "Greninja".into(),
                 output: "DP-1".into(),
             },
         ],
@@ -410,7 +410,7 @@ fn picker_cli_and_ipc_roundtrip_return_selected_or_cancelled() {
     let dir = std::env::temp_dir().join(format!("milotic-picker-ipc-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
-    let path = dir.join("milotic-shell/control.sock");
+    let path = dir.join("greninja/control.sock");
     let service = Service::new(Server::bind(&path).unwrap());
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()

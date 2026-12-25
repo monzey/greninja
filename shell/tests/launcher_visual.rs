@@ -1,5 +1,5 @@
 mod support;
-use milotic_shell::{
+use greninja::{
     card_panel::{self, CardItem, CardPanelSpec, CardPanelState, PanelIcon},
     tokens::Design,
 };
@@ -46,7 +46,7 @@ fn apps_fixture() -> CardPanelSpec {
                 id: "app-milotic".into(),
                 title: "Milotic Paramètres".into(),
                 subtitle: "Configuration du shell, sorties Wayland et raccourcis".into(),
-                meta: "milotic-shell --settings".into(),
+                meta: "greninja --settings".into(),
                 badge: "SYSTÈME".into(),
                 group: "apps".into(),
                 icon: PanelIcon::SlidersHorizontal,
@@ -363,7 +363,7 @@ fn save_crop_zoom(
 #[test]
 #[ignore = "requires a Vulkan adapter (software is sufficient)"]
 fn wgpu_sdf_candidates_1920() {
-    use milotic_shell::{
+    use greninja::{
         Edge, Event, Output, ShellState, Snapshot, Window, Workspace, clock::Clock, panel,
         system::SystemMetrics,
     };
@@ -394,7 +394,7 @@ fn wgpu_sdf_candidates_1920() {
     };
     for (index, (name, titles)) in [
         ("Web", vec!["Firefox", "Documentation Rust"]),
-        ("Milotic", vec!["Neovide · plate.wgsl", "Kitty / nnn"]),
+        ("Greninja", vec!["Neovide · plate.wgsl", "Kitty / nnn"]),
         ("Test", vec!["Chromium · DevTools"]),
         ("Conf", vec!["ChatGPT", "Notes"]),
         ("Agent", vec!["Codex · Kitty"]),

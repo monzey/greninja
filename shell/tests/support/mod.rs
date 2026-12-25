@@ -7,12 +7,12 @@ pub fn isolated(test: &str) -> bool {
     isolated_backend(test, "tiny-skia")
 }
 pub fn isolated_backend(test: &str, backend: &str) -> bool {
-    if std::env::var("MILOTIC_SHELL_TEST").as_deref() == Ok(test) {
+    if std::env::var("GRENINJA_TEST").as_deref() == Ok(test) {
         return false;
     }
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", test, "--include-ignored", "--nocapture"])
-        .env("MILOTIC_SHELL_TEST", test)
+        .env("GRENINJA_TEST", test)
         .env("ICED_TEST_BACKEND", backend)
         .env(
             "WGPU_BACKEND",
@@ -40,7 +40,7 @@ pub fn settings() -> Settings {
     }
     let mut loaded = vec![];
     fonts(
-        Path::new(&std::env::var("MILOTIC_SANS_DIR").expect("Run in devenv shell")),
+        Path::new(&std::env::var("GRENINJA_SANS_DIR").expect("Run in devenv shell")),
         &mut loaded,
     );
     Settings {

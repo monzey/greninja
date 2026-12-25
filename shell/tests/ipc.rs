@@ -1,5 +1,5 @@
-use milotic_shell::{Effect, Event, Output, ShellState, hyprland::parse_snapshot};
-fn snapshot() -> milotic_shell::Snapshot {
+use greninja::{Effect, Event, Output, ShellState, hyprland::parse_snapshot};
+fn snapshot() -> greninja::Snapshot {
     parse_snapshot(
         include_bytes!("fixtures/hyprland/monitors.json"),
         include_bytes!("fixtures/hyprland/workspaces.json"),
@@ -86,12 +86,12 @@ fn active_workspace_changes_only_after_confirmation_and_association_is_local() {
     assert_eq!(state.snapshot.active["DP-1"], 1);
     state.apply(Event::IpcLost("perdu".into()), 40);
     state.apply(Event::Snapshot(snapshot()), 40);
-    assert_ne!(state.connection, milotic_shell::ConnectionState::Ready);
+    assert_ne!(state.connection, greninja::ConnectionState::Ready);
 }
 #[test]
 fn real_fake_sockets_confirm_activation_and_reconnect_with_a_new_generation() {
+    use greninja::hyprland::{IpcEvent, Service};
     use iced::futures::StreamExt;
-    use milotic_shell::hyprland::{IpcEvent, Service};
     use std::{
         os::unix::fs::DirBuilderExt,
         sync::{
@@ -103,7 +103,7 @@ fn real_fake_sockets_confirm_activation_and_reconnect_with_a_new_generation() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     for lua in [false, true] {
         let directory =
-            std::env::temp_dir().join(format!("milotic-ipc-session-{}-{lua}", std::process::id()));
+            std::env::temp_dir().join(format!("greninja-ipc-session-{}-{lua}", std::process::id()));
         std::fs::DirBuilder::new()
             .mode(0o700)
             .create(&directory)
@@ -188,7 +188,7 @@ fn real_fake_sockets_confirm_activation_and_reconnect_with_a_new_generation() {
 }
 #[test]
 fn modern_addresses_and_lua_dispatch_preserve_named_workspace_identity() {
-    use milotic_shell::{WorkspaceId, hyprland::activation_command};
+    use greninja::{WorkspaceId, hyprland::activation_command};
     let monitors=br#"[{"name":"DP-1","activeWorkspace":{"address":"name:work","type":"named","name":"Travail"}}]"#;
     let spaces=br#"[{"address":"name:work","type":"named","name":"Travail","monitor":"DP-1"},{"address":"special:tools","type":"special","name":"Outils","monitor":"DP-1"}]"#;
     let snapshot = parse_snapshot(monitors, spaces, 1).unwrap();
@@ -218,7 +218,7 @@ fn modern_addresses_and_lua_dispatch_preserve_named_workspace_identity() {
 
 #[test]
 fn legacy_named_ids_are_not_sent_as_relative_numeric_selectors() {
-    use milotic_shell::{WorkspaceId, hyprland::activation_command};
+    use greninja::{WorkspaceId, hyprland::activation_command};
     let snapshot = parse_snapshot(
         br#"[{"name":"DP-1","activeWorkspace":{"id":-1337,"name":"web"}}]"#,
         br#"[{"id":-1337,"name":"web","monitor":"DP-1"}]"#,

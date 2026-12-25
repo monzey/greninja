@@ -1,4 +1,4 @@
-use milotic_shell::{Effect, Event, Output, ShellState};
+use greninja::{Effect, Event, Output, ShellState};
 fn output(key: u32) -> Output {
     Output {
         key,
@@ -30,7 +30,7 @@ fn initial_outputs_are_unique_and_quit_releases_every_surface() {
 }
 #[test]
 fn removing_an_engaged_output_cleans_it_and_reconnection_is_idempotent() {
-    use milotic_shell::{ConnectionState, Snapshot, Workspace};
+    use greninja::{ConnectionState, Snapshot, Workspace};
     let mut state = ShellState::default();
     state.apply(Event::Outputs(vec![output(1), output(2)]), 40);
     state.apply(
@@ -82,7 +82,7 @@ fn removing_an_engaged_output_cleans_it_and_reconnection_is_idempotent() {
 }
 #[test]
 fn deleting_the_focused_workspace_repairs_focus_or_releases_the_keyboard() {
-    use milotic_shell::{Snapshot, Workspace};
+    use greninja::{Snapshot, Workspace};
     let mut state = ShellState::default();
     state.apply(Event::Outputs(vec![output(1)]), 40);
     let mut snapshot = Snapshot {

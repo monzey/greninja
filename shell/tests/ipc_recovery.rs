@@ -1,4 +1,4 @@
-use milotic_shell::hyprland::{
+use greninja::hyprland::{
     EVENT_LIMIT, Invalidations, QUEUE_LIMIT, invalidates, read_event, request,
 };
 #[test]
@@ -45,7 +45,7 @@ fn fragmented_events_eof_and_oversized_frames_are_handled() {
 #[test]
 fn stalled_query_times_out_without_touching_a_real_instance() {
     use std::os::unix::fs::DirBuilderExt;
-    let dir = std::env::temp_dir().join(format!("milotic-ipc-timeout-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("greninja-ipc-timeout-{}", std::process::id()));
     std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -66,7 +66,7 @@ fn stalled_query_times_out_without_touching_a_real_instance() {
 fn oversized_responses_are_rejected_before_parsing() {
     use std::os::unix::fs::DirBuilderExt;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let dir = std::env::temp_dir().join(format!("milotic-ipc-limit-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("greninja-ipc-limit-{}", std::process::id()));
     std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -81,7 +81,7 @@ fn oversized_responses_are_rejected_before_parsing() {
             socket
                 .write_all(&vec![
                     b' ';
-                    (milotic_shell::hyprland::RESPONSE_LIMIT + 1) as usize
+                    (greninja::hyprland::RESPONSE_LIMIT + 1) as usize
                 ])
                 .await
                 .unwrap();

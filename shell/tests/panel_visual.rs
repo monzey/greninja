@@ -1,6 +1,6 @@
 mod support;
-use milotic_shell::tokens::Design;
-use milotic_shell::{
+use greninja::tokens::Design;
+use greninja::{
     Edge, Event, Output, ShellState, Snapshot, Window, Workspace, clock::Clock, panel,
     system::SystemMetrics,
 };
@@ -23,7 +23,7 @@ fn overview_state() -> ShellState {
     for (index, (name, titles)) in [
         ("Web", vec!["Firefox", "Documentation Rust"]),
         (
-            "Milotic",
+            "Greninja",
             vec!["Neovide · panel.rs", "Kitty / nnn", "cargo test"],
         ),
         ("Test", vec!["Chromium · DevTools"]),
