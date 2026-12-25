@@ -54,6 +54,8 @@ struct App {
     motion: panel::Motion,
     card_panel: Option<CardPanelState>,
     launcher_index: LauncherIndex,
+    cached_apps: Vec<launcher::DesktopApp>,
+    previous_window: Option<String>,
     app_runner: Arc<dyn AppRunner>,
     external_panels: Vec<ExternalPanelConfig>,
     active_external_panel: Option<ExternalPanelConfig>,
@@ -103,6 +105,7 @@ enum Message {
     Control(ControlEvent),
     Native(window::Id, iced::Event),
     Buttons(Vec<accessibility::ButtonNode>),
+    AppsLoaded(Vec<launcher::DesktopApp>),
     Noop,
     Quit,
 }
@@ -312,6 +315,9 @@ impl App {
                 Effect::Resize { output, .. } => tasks.extend(self.strip_tasks(output)),
                 Effect::Panel { output, edge, open } => {
                     if open {
+                        if self.previous_window.is_none() {
+                            self.previous_window = active_hyprland_window();
+                        }
                         self.prepare_card_panel(output, edge);
                     } else if matches!(edge, Edge::Bottom | Edge::Right) {
                         self.card_activate_serial += 1;
@@ -394,8 +400,30 @@ impl App {
         Task::batch(tasks)
     }
     fn act(&mut self, gesture: Gesture) -> Task<Message> {
+        let is_dismiss = matches!(gesture, Gesture::Dismiss);
         let produced = self.state.gesture(gesture);
-        self.realize(produced)
+        let has_activate = produced
+            .iter()
+            .any(|e| matches!(e, Effect::Activate { .. }));
+        let task = self.realize(produced);
+        if has_activate {
+            self.previous_window = None;
+        } else if is_dismiss
+            && self.state.panel.is_none()
+            && let Some(addr) = self.previous_window.take()
+        {
+            return Task::batch([
+                task,
+                Task::perform(
+                    async move {
+                        let _ =
+                            tokio::task::spawn_blocking(move || focus_hyprland_window(&addr)).await;
+                    },
+                    |()| Message::Noop,
+                ),
+            ]);
+        }
+        task
     }
     fn input_region_task(&self, output: u32, edge: Edge, open: bool) -> Option<Task<Message>> {
         let surface = match edge {
@@ -487,7 +515,13 @@ impl App {
             Edge::Bottom => {
                 self.cancel_pending_picker();
                 self.active_external_panel = None;
-                let apps = launcher::index_applications();
+                let apps = if self.cached_apps.is_empty() {
+                    let loaded = launcher::index_applications();
+                    self.cached_apps = loaded.clone();
+                    loaded
+                } else {
+                    self.cached_apps.clone()
+                };
                 let (index, spec) = LauncherIndex::build(&host, apps, &self.state.snapshot);
                 self.launcher_index = index;
                 let mut state = CardPanelState::new(spec);
@@ -1758,6 +1792,10 @@ impl App {
                 }
             },
 
+            Message::AppsLoaded(apps) => {
+                self.cached_apps = apps;
+                Task::none()
+            }
             Message::Noop | Message::Native(_, _) => Task::none(),
             _ => Task::none(),
         }
@@ -1867,6 +1905,27 @@ impl App {
         Subscription::batch(subscriptions)
     }
 }
+fn active_hyprland_window() -> Option<String> {
+    let out = std::process::Command::new("hyprctl")
+        .args(["-j", "activewindow"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    val.get("address")
+        .and_then(serde_json::Value::as_str)
+        .filter(|a| !a.is_empty() && *a != "0x0")
+        .map(str::to_owned)
+}
+
+fn focus_hyprland_window(address: &str) {
+    let _ = std::process::Command::new("hyprctl")
+        .args(["dispatch", "focuswindow", &format!("address:{address}")])
+        .output();
+}
+
 fn focused_hyprland_monitor() -> Option<String> {
     let out = std::process::Command::new("hyprctl")
         .args(["-j", "monitors"])
@@ -2002,6 +2061,8 @@ fn run() -> Result<(), (u8, String)> {
         motion: panel::Motion::default(),
         card_panel: None,
         launcher_index: LauncherIndex::default(),
+        cached_apps: Vec::new(),
+        previous_window: None,
         app_runner: Arc::new(LiveAppRunner),
         external_panels,
         active_external_panel: None,
@@ -2044,9 +2105,10 @@ fn run() -> Result<(), (u8, String)> {
                 Task::perform(
                     async {
                         let _ = ligne::city();
-                        panel::preload_portraits()
+                        panel::preload_portraits();
+                        launcher::index_applications()
                     },
-                    |()| Message::Noop,
+                    Message::AppsLoaded,
                 ),
             )
         },

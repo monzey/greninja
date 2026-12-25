@@ -957,10 +957,14 @@ pub fn animated_spaces<'a>(
             cards = cards.push(pin(card).x(origin + x).y(y));
         }
         // Last child is topmost. Only Rail handles the overlapping cards' pointer events.
-        let clipped_cards = container(pin(cards).x(-origin))
+        // Using a hidden horizontal scrollable passes infinite max-width limits to `cards`,
+        // preventing Iced from squishing cards that extend past the viewport edges.
+        let clipped_cards = scrollable(pin(cards).x(-origin))
+            .direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::hidden(),
+            ))
             .width(width)
-            .height(card_h + 28. * s)
-            .clip(true);
+            .height(card_h + 28. * s);
         let cards_layer = stack![
             clipped_cards,
             Canvas::new(Rail { output, hits })
