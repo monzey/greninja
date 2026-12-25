@@ -522,6 +522,7 @@ impl LauncherIndex {
             cta_busy: "Lancement…".into(),
             empty_title: "Aucun résultat".into(),
             empty_message: Some("Aucune application ou fenêtre disponible.".into()),
+            allow_custom_input: false,
             tabs,
             items,
         };
@@ -633,6 +634,7 @@ pub fn empty_external_panel_spec(host_label: &str) -> CardPanelSpec {
             "Ajoutez une entrée dans ~/.config/greninja/panels.json ou lancez `greninja picker`."
                 .into(),
         ),
+        allow_custom_input: false,
         tabs: Vec::new(),
         items: Vec::new(),
     }

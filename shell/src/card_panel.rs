@@ -177,6 +177,7 @@ pub struct CardPanelSpec {
     pub cta_busy: String,
     pub empty_title: String,
     pub empty_message: Option<String>,
+    pub allow_custom_input: bool,
     pub tabs: Vec<TabSpec>,
     pub items: Vec<CardItem>,
 }
@@ -196,6 +197,7 @@ impl Default for CardPanelSpec {
             cta_busy: "Ouverture…".into(),
             empty_title: "Aucun résultat".into(),
             empty_message: None,
+            allow_custom_input: false,
             tabs: Vec::new(),
             items: Vec::new(),
         }
@@ -299,6 +301,9 @@ impl CardPanelSpec {
             .filter(|s| !s.is_empty())
         {
             spec.empty_message = Some(empty_message.to_owned());
+        }
+        if let Some(allow) = obj.get("allow_custom_input").and_then(Value::as_bool) {
+            spec.allow_custom_input = allow;
         }
         if let Some(tabs) = obj.get("tabs").and_then(Value::as_array) {
             for tab in tabs {
@@ -1000,7 +1005,23 @@ impl CardPanelState {
             Message::ActivateSelected => {
                 let items = self.visible_items();
                 if items.is_empty() {
-                    if !self.query.trim().is_empty() {
+                    let trimmed = self.query.trim().to_owned();
+                    if self.spec.allow_custom_input && !trimmed.is_empty() {
+                        let item = CardItem {
+                            id: trimmed.clone(),
+                            title: trimmed,
+                            subtitle: String::new(),
+                            badge: String::new(),
+                            group: String::new(),
+                            icon: PanelIcon::Command,
+                            meta: String::new(),
+                            is_active: false,
+                            live: false,
+                        };
+                        self.motion.trigger_activate(item.id.clone(), reduced);
+                        return Outcome::Activated(item);
+                    }
+                    if !trimmed.is_empty() {
                         self.set_query(String::new(), reduced);
                     }
                     return Outcome::None;

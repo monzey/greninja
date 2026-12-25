@@ -18,6 +18,7 @@ fn apps_fixture() -> CardPanelSpec {
         cta_busy: "Lancement…".into(),
         empty_title: "Aucun résultat".into(),
         empty_message: None,
+        allow_custom_input: false,
         tabs: Vec::new(),
         items: vec![
             CardItem {
@@ -170,6 +171,7 @@ fn generic_panel_fixture() -> CardPanelSpec {
         cta_busy: "Ouverture…".into(),
         empty_title: "Aucun résultat".into(),
         empty_message: None,
+        allow_custom_input: false,
         tabs: Vec::new(),
         items: vec![
             CardItem {

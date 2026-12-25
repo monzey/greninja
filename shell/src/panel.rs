@@ -752,7 +752,8 @@ pub fn animated_spaces<'a>(
         }
         let all_workspaces: Vec<_> = state.snapshot.workspaces.iter().collect();
         let items = state.filtered_workspaces(output);
-        let width = size.width * 0.9;
+        let width = size.width;
+        let side_pad = size.width * 0.05;
         let h = (size.height * 0.50).min(size.width * 0.30);
         let lean = h * LEAN;
         let gap = size.width * 0.0068;
@@ -764,13 +765,15 @@ pub fn animated_spaces<'a>(
         let total_w = if items.is_empty() {
             width
         } else {
-            step * items.len() as f32 + lean - gap + 2. * pad
+            side_pad * 2. + step * items.len() as f32 + lean - gap + 2. * pad
         };
         let scroll_x = motion
             .spaces_scroll_value(d.reduced)
             .clamp(0.0, (total_w - width).max(0.0));
+        let origin = card_w.ceil();
+        let track_w = (total_w.max(width) + origin * 2.0).ceil();
         let mut hits = Vec::with_capacity(items.len());
-        let mut cards = stack![Space::new().width(width).height(card_h + 28. * s)];
+        let mut cards = stack![Space::new().width(track_w).height(card_h + 28. * s)];
         let mut any_visible_card = false;
         for (index, w) in all_workspaces.iter().enumerate() {
             let matched_pos = items.iter().position(|m| m.id == w.id);
@@ -930,7 +933,7 @@ pub fn animated_spaces<'a>(
             };
             let card = stack![face, Element::new(keys)];
             let slot = motion.card_slot_value(&w.id, matched_pos.unwrap_or(index), d.reduced);
-            let x = slot * step - scroll_x - size.width * 0.04 * (1. - enter);
+            let x = side_pad + slot * step - scroll_x - size.width * 0.04 * (1. - enter);
             let y = 19. * s
                 + size.height * (0.01 * (1. - enter) - 0.013 * pose.lift)
                 + 22. * s * (1. - filter_vis);
@@ -951,10 +954,19 @@ pub fn animated_spaces<'a>(
                     ),
                 ));
             }
-            cards = cards.push(pin(card).x(x).y(y));
+            cards = cards.push(pin(card).x(origin + x).y(y));
         }
         // Last child is topmost. Only Rail handles the overlapping cards' pointer events.
-        let cards = cards.push(Canvas::new(Rail { output, hits }).width(Fill).height(Fill));
+        let clipped_cards = container(pin(cards).x(-origin))
+            .width(width)
+            .height(card_h + 28. * s)
+            .clip(true);
+        let cards_layer = stack![
+            clipped_cards,
+            Canvas::new(Rail { output, hits })
+                .width(width)
+                .height(card_h + 28. * s)
+        ];
         let rail: View = if items.is_empty() && !any_visible_card {
             let q = state.spaces_query.trim();
             container(crate::card_panel::open_empty_state(
@@ -972,13 +984,14 @@ pub fn animated_spaces<'a>(
                 "Aucun espace de travail disponible sur cet écran.",
                 Message::ClearSpacesQuery,
             ))
+            .padding(iced::Padding::default().left(side_pad).right(side_pad))
             .width(width)
             .height(card_h + 28. * s)
             .into()
         } else {
-            container(cards).width(width).clip(true).into()
+            cards_layer.into()
         };
-        let title = row![
+        let title = container(row![
             label("ESPACES ", d.display_font, 96. * s, d.text.scale_alpha(vis)),
             label(
                 "DE TRAVAIL",
@@ -986,22 +999,26 @@ pub fn animated_spaces<'a>(
                 96. * s,
                 d.accent.scale_alpha(vis)
             )
-        ];
+        ])
+        .padding(iced::Padding::default().left(side_pad));
         let count_label = if items.len() <= 1 {
             format!("{} espace", items.len())
         } else {
             format!("{} espaces", items.len())
         };
-        let search_bar = container(crate::card_panel::open_search_bar(
-            &state.spaces_query,
-            "Rechercher un espace ou une fenêtre…",
-            count_label,
-            motion.spaces_typing_progress(d.reduced),
-            &d,
-            s,
-            Message::ClearSpacesQuery,
-        ))
-        .width((1060. * s).min(width));
+        let search_bar = container(
+            container(crate::card_panel::open_search_bar(
+                &state.spaces_query,
+                "Rechercher un espace ou une fenêtre…",
+                count_label,
+                motion.spaces_typing_progress(d.reduced),
+                &d,
+                s,
+                Message::ClearSpacesQuery,
+            ))
+            .width((1060. * s).min(width - side_pad * 2.)),
+        )
+        .padding(iced::Padding::default().left(side_pad));
         let mut d_vis = d.clone();
         d_vis.text = d.text.scale_alpha(vis);
         let footer = row![
