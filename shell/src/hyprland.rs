@@ -526,6 +526,21 @@ async fn session(
                     let msg = String::from_utf8_lossy(&response).into_owned();
                     eprintln!("greninja: activation workspace {} rejetée : {msg}", command.id);
                     output.send(IpcEvent::Rejected(msg)).await.map_err(|e|e.to_string())?;
+                } else if confirmed
+                    .as_ref()
+                    .is_some_and(|s| s.active.get(&command.output) == Some(&command.id))
+                {
+                    // If the target workspace is already active on another monitor, explicitly
+                    // focus that monitor so cross-monitor selection always lands on it.
+                    let mon_cmd = if lua {
+                        format!(
+                            "dispatch hl.dsp.focus({{ monitor = \"{}\" }})",
+                            command.output.replace('\\', "\\\\").replace('"', "\\\"")
+                        )
+                    } else {
+                        format!("/dispatch focusmonitor {}", command.output)
+                    };
+                    let _ = request(directory, &mon_cmd).await;
                 }
                 dirty=true;
             }else{return Err("Commandes fermées".into());}

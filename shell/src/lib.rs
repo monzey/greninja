@@ -270,28 +270,19 @@ impl ShellState {
                 let previous_focus = self.focused_workspace.clone();
                 let previous_index = previous_focus
                     .as_ref()
-                    .and_then(|(output, id)| {
-                        self.surfaces.get(output).and_then(|surface| {
-                            self.snapshot
-                                .workspaces
-                                .iter()
-                                .filter(|w| w.output == surface.output.name)
-                                .position(|w| &w.id == id)
-                        })
-                    })
+                    .and_then(|(_, id)| self.snapshot.workspaces.iter().position(|w| &w.id == id))
                     .unwrap_or(0);
                 self.generation = snapshot.generation;
                 self.snapshot = snapshot;
                 self.connection = ConnectionState::Ready;
                 self.diagnostic = None;
                 if let Some((output, id)) = previous_focus
-                    && let Some(surface) = self.surfaces.get(&output)
+                    && self.surfaces.contains_key(&output)
                 {
                     let ids: Vec<_> = self
                         .snapshot
                         .workspaces
                         .iter()
-                        .filter(|w| w.output == surface.output.name)
                         .map(|w| w.id.clone())
                         .collect();
                     if !ids.contains(&id) {
@@ -322,22 +313,14 @@ impl ShellState {
                         }
                     }
                 }
-                if let Some((output, id)) = self.pending.as_ref()
-                    && !self.surfaces.get(output).is_some_and(|surface| {
-                        self.snapshot
-                            .workspaces
-                            .iter()
-                            .any(|w| &w.id == id && w.output == surface.output.name)
-                    })
+                if let Some((_, id)) = self.pending.as_ref()
+                    && !self.snapshot.workspaces.iter().any(|w| &w.id == id)
                 {
                     self.pending = None;
                     self.diagnostic = Some("Espace disparu avant confirmation".into());
                 }
-                if let Some((output, id)) = self.pending.as_ref()
-                    && self
-                        .surfaces
-                        .get(output)
-                        .is_some_and(|s| self.snapshot.active.get(&s.output.name) == Some(id))
+                if let Some((_, id)) = self.pending.as_ref()
+                    && self.snapshot.active.values().any(|active| active == id)
                 {
                     self.pending = None;
                 }

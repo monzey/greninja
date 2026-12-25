@@ -36,7 +36,9 @@ use std::{
     time::Duration,
 };
 
-struct NativeSurface {
+struct ActivePanel {
+    output: u32,
+    edge: Edge,
     id: window::Id,
     bridge: Bridge,
     focused: bool,
@@ -46,16 +48,14 @@ struct App {
     state: ShellState,
     design: Design,
     clock: Clock,
-    surfaces: BTreeMap<u32, NativeSurface>,
-    tops: BTreeMap<u32, NativeSurface>,
-    bottoms: BTreeMap<u32, NativeSurface>,
-    rights: BTreeMap<u32, NativeSurface>,
+    top_strips: BTreeMap<u32, window::Id>,
+    bottom_strips: BTreeMap<u32, window::Id>,
+    active_panel: Option<ActivePanel>,
     arm_serial: u64,
     motion: panel::Motion,
     card_panel: Option<CardPanelState>,
     launcher_index: LauncherIndex,
     cached_apps: Vec<launcher::DesktopApp>,
-    previous_window: Option<String>,
     app_runner: Arc<dyn AppRunner>,
     external_panels: Vec<ExternalPanelConfig>,
     active_external_panel: Option<ExternalPanelConfig>,
@@ -174,7 +174,10 @@ impl App {
         let task = self.realize(produced);
         if previous_focus != self.state.focused_workspace
             && let Some(output) = self.state.engaged
-            && self.surfaces.get(&output).is_some_and(|s| s.focused)
+            && self
+                .active_panel
+                .as_ref()
+                .is_some_and(|p| p.output == output && p.edge == Edge::Left && p.focused)
         {
             return task.chain(self.focus_widget(output, None));
         }
@@ -186,58 +189,17 @@ impl App {
             match effect {
                 Effect::Create(output) => {
                     let key = output.key;
-                    let left_id = window::Id::unique();
+                    let px = wayland::strip_px(output.scale);
                     let top_id = window::Id::unique();
                     let bottom_id = window::Id::unique();
-                    let right_id = window::Id::unique();
-                    self.surfaces.insert(
-                        key,
-                        NativeSurface {
-                            id: left_id,
-                            bridge: Bridge::new(),
-                            focused: false,
-                            size: (0, 0),
-                        },
-                    );
-                    self.tops.insert(
-                        key,
-                        NativeSurface {
-                            id: top_id,
-                            bridge: Bridge::new(),
-                            focused: false,
-                            size: (0, 0),
-                        },
-                    );
-                    self.bottoms.insert(
-                        key,
-                        NativeSurface {
-                            id: bottom_id,
-                            bridge: Bridge::new(),
-                            focused: false,
-                            size: (0, 0),
-                        },
-                    );
-                    self.rights.insert(
-                        key,
-                        NativeSurface {
-                            id: right_id,
-                            bridge: Bridge::new(),
-                            focused: false,
-                            size: (0, 0),
-                        },
-                    );
-                    let mut left = wayland::fullscreen_panel(output.name.clone());
-                    let mut top = wayland::fullscreen_panel(output.name.clone());
-                    let mut bottom = wayland::fullscreen_panel(output.name.clone());
-                    let mut right = wayland::fullscreen_panel(output.name);
+                    self.top_strips.insert(key, top_id);
+                    self.bottom_strips.insert(key, bottom_id);
+                    let mut top = wayland::top_strip(output.name.clone(), px);
+                    let mut bottom = wayland::bottom_strip(output.name.clone(), px);
                     if let Some(handle) = self.output_handles.get(&key) {
-                        left.output_option =
-                            iced_layershell::reexport::OutputOption::Output(handle.clone());
                         top.output_option =
                             iced_layershell::reexport::OutputOption::Output(handle.clone());
                         bottom.output_option =
-                            iced_layershell::reexport::OutputOption::Output(handle.clone());
-                        right.output_option =
                             iced_layershell::reexport::OutputOption::Output(handle.clone());
                     }
                     tasks.push(Task::done(Message::NewLayerShell {
@@ -245,16 +207,8 @@ impl App {
                         settings: top,
                     }));
                     tasks.push(Task::done(Message::NewLayerShell {
-                        id: left_id,
-                        settings: left,
-                    }));
-                    tasks.push(Task::done(Message::NewLayerShell {
                         id: bottom_id,
                         settings: bottom,
-                    }));
-                    tasks.push(Task::done(Message::NewLayerShell {
-                        id: right_id,
-                        settings: right,
                     }));
                     // Surfaces persistantes OSD & Notifications (créées une seule fois pour éviter
                     // le délai de création Wayland et les animations de couche Hyprland).
@@ -289,17 +243,16 @@ impl App {
                     }
                 }
                 Effect::Remove(key) => {
-                    if let Some(surface) = self.surfaces.remove(&key) {
-                        tasks.push(Task::done(Message::RemoveWindow(surface.id)));
+                    if let Some(id) = self.top_strips.remove(&key) {
+                        tasks.push(Task::done(Message::RemoveWindow(id)));
                     }
-                    if let Some(surface) = self.tops.remove(&key) {
-                        tasks.push(Task::done(Message::RemoveWindow(surface.id)));
+                    if let Some(id) = self.bottom_strips.remove(&key) {
+                        tasks.push(Task::done(Message::RemoveWindow(id)));
                     }
-                    if let Some(surface) = self.bottoms.remove(&key) {
-                        tasks.push(Task::done(Message::RemoveWindow(surface.id)));
-                    }
-                    if let Some(surface) = self.rights.remove(&key) {
-                        tasks.push(Task::done(Message::RemoveWindow(surface.id)));
+                    if self.active_panel.as_ref().is_some_and(|p| p.output == key)
+                        && let Some(panel) = self.active_panel.take()
+                    {
+                        tasks.push(Task::done(Message::RemoveWindow(panel.id)));
                     }
                     if self.osd_surface.is_some_and(|(o, _)| o == key)
                         && let Some((_, id)) = self.osd_surface.take()
@@ -312,30 +265,65 @@ impl App {
                         tasks.push(Task::done(Message::RemoveWindow(id)));
                     }
                 }
-                Effect::Resize { output, .. } => tasks.extend(self.strip_tasks(output)),
+                Effect::Resize { .. } => {}
                 Effect::Panel { output, edge, open } => {
                     if open {
-                        if self.previous_window.is_none() {
-                            self.previous_window = active_hyprland_window();
+                        if let Some(old) = self.active_panel.take() {
+                            tasks.push(Task::done(Message::RemoveWindow(old.id)));
                         }
                         if edge == Edge::Left {
                             self.sync_spaces_look_ahead(output);
                         }
                         self.prepare_card_panel(output, edge);
-                    } else if matches!(edge, Edge::Bottom | Edge::Right) {
-                        self.card_activate_serial += 1;
-                        self.cancel_pending_picker();
-                        if self.design.reduced {
-                            self.active_external_panel = None;
-                            self.card_panel = None;
+                        if let Some(surface) = self.state.surfaces.get(&output) {
+                            let id = window::Id::unique();
+                            let mut cfg = wayland::fullscreen_panel(surface.output.name.clone());
+                            if let Some(handle) = self.output_handles.get(&output) {
+                                cfg.output_option =
+                                    iced_layershell::reexport::OutputOption::Output(handle.clone());
+                            }
+                            self.active_panel = Some(ActivePanel {
+                                output,
+                                edge,
+                                id,
+                                bridge: Bridge::new(),
+                                focused: false,
+                                size: (0, 0),
+                            });
+                            tasks.push(Task::done(Message::NewLayerShell { id, settings: cfg }));
                         }
-                    }
-                    if open {
-                        tasks.extend(self.panel_tasks(output, edge, true));
                     } else {
-                        // Restore 4 px edge strips on every surface of this output so no
-                        // fullscreen overlay can ever stay stuck intercepting pointer input.
-                        tasks.extend(self.strip_tasks(output));
+                        if matches!(edge, Edge::Bottom | Edge::Right) {
+                            self.card_activate_serial += 1;
+                            self.cancel_pending_picker();
+                            if self.design.reduced {
+                                self.active_external_panel = None;
+                                self.card_panel = None;
+                            }
+                        }
+                        if self.design.reduced {
+                            if let Some(panel) = self.active_panel.take() {
+                                tasks.push(Task::done(Message::RemoveWindow(panel.id)));
+                            }
+                        } else if let Some(panel) = self.active_panel.as_ref()
+                            && panel.output == output
+                            && panel.edge == edge
+                        {
+                            // Release pointer/keyboard immediately while fade-out finishes;
+                            // `update()` unmaps the layer-surface once the close fade ends so
+                            // Hyprland runs its native `refocus()`.
+                            let id = panel.id;
+                            let empty = iced_layershell::actions::ActionCallback::new(|_| {});
+                            tasks.push(Task::done(Message::SetInputRegion {
+                                id,
+                                callback: empty,
+                            }));
+                            tasks.push(Task::done(Message::KeyboardInteractivityChange {
+                                id,
+                                keyboard_interactivity:
+                                    iced_layershell::reexport::KeyboardInteractivity::None,
+                            }));
+                        }
                     }
                 }
                 Effect::Keyboard { output, engaged } => {
@@ -347,28 +335,16 @@ impl App {
                             .map(|()| Message::Noop),
                         );
                     }
-                    let left = self.surfaces.get(&output).map(|surface| surface.id);
-                    let top = self.tops.get(&output).map(|surface| surface.id);
-                    let bottom = self.bottoms.get(&output).map(|surface| surface.id);
-                    let right = self.rights.get(&output).map(|surface| surface.id);
-                    let exclusive = if engaged {
-                        match self.state.panel {
-                            Some((key, Edge::Top)) if key == output => top,
-                            Some((key, Edge::Bottom)) if key == output => bottom,
-                            Some((key, Edge::Right)) if key == output => right,
-                            _ => left,
-                        }
-                    } else {
-                        None
-                    };
-                    for id in [left, top, bottom, right].into_iter().flatten() {
-                        let keyboard_interactivity = if exclusive == Some(id) {
+                    if let Some(panel) = self.active_panel.as_ref()
+                        && panel.output == output
+                    {
+                        let keyboard_interactivity = if engaged {
                             iced_layershell::reexport::KeyboardInteractivity::Exclusive
                         } else {
                             iced_layershell::reexport::KeyboardInteractivity::None
                         };
                         tasks.push(Task::done(Message::KeyboardInteractivityChange {
-                            id,
+                            id: panel.id,
                             keyboard_interactivity,
                         }));
                     }
@@ -378,7 +354,6 @@ impl App {
                     workspace,
                     generation,
                 } => {
-                    self.previous_window = None;
                     let target_output = self
                         .state
                         .snapshot
@@ -404,75 +379,8 @@ impl App {
         Task::batch(tasks)
     }
     fn act(&mut self, gesture: Gesture) -> Task<Message> {
-        let is_dismiss = matches!(gesture, Gesture::Dismiss);
         let produced = self.state.gesture(gesture);
-        let has_activate = produced
-            .iter()
-            .any(|e| matches!(e, Effect::Activate { .. }));
-        let task = self.realize(produced);
-        if has_activate {
-            self.previous_window = None;
-        } else if is_dismiss
-            && self.state.panel.is_none()
-            && let Some(addr) = self.previous_window.take()
-        {
-            return Task::batch([
-                task,
-                Task::perform(
-                    async move {
-                        let _ =
-                            tokio::task::spawn_blocking(move || focus_hyprland_window(&addr)).await;
-                    },
-                    |()| Message::Noop,
-                ),
-            ]);
-        }
-        task
-    }
-    fn input_region_task(&self, output: u32, edge: Edge, open: bool) -> Option<Task<Message>> {
-        let surface = match edge {
-            Edge::Top => self.tops.get(&output)?,
-            Edge::Left => self.surfaces.get(&output)?,
-            Edge::Bottom => self.bottoms.get(&output)?,
-            Edge::Right => self.rights.get(&output)?,
-        };
-        let id = surface.id;
-        let (w, h) = if surface.size.0 > 0 && surface.size.1 > 0 {
-            surface.size
-        } else {
-            (1920, 1080)
-        };
-        let scale = self
-            .state
-            .surfaces
-            .get(&output)
-            .map(|s| s.output.scale)
-            .unwrap_or(1);
-        let px = wayland::strip_px(scale) as i32;
-        let callback = iced_layershell::actions::ActionCallback::new(move |region| {
-            if open {
-                region.add(0, 0, w, h);
-            } else {
-                match edge {
-                    Edge::Top => region.add(0, 0, w, px),
-                    // Workspace switcher triggered from the bottom edge.
-                    Edge::Left => region.add(0, (h - px).max(0), w, px),
-                    // App launcher and external picker are shortcut/CLI-only (no edge triggers).
-                    Edge::Bottom | Edge::Right => {}
-                }
-            }
-        });
-        Some(Task::done(Message::SetInputRegion { id, callback }))
-    }
-    fn strip_tasks(&self, output: u32) -> Vec<Task<Message>> {
-        let mut tasks = vec![];
-        for edge in [Edge::Top, Edge::Left, Edge::Bottom, Edge::Right] {
-            let open = self.state.panel == Some((output, edge));
-            if let Some(task) = self.input_region_task(output, edge, open) {
-                tasks.push(task);
-            }
-        }
-        tasks
+        self.realize(produced)
     }
     fn cancel_pending_picker(&mut self) {
         if let Some(request) = self.pending_picker.take() {
@@ -659,11 +567,6 @@ impl App {
             }
         }
     }
-    fn panel_tasks(&self, output: u32, edge: Edge, open: bool) -> Vec<Task<Message>> {
-        self.input_region_task(output, edge, open)
-            .into_iter()
-            .collect()
-    }
     fn accessible(&self) -> Task<Message> {
         accessibility::buttons().map(Message::Buttons)
     }
@@ -710,10 +613,10 @@ impl App {
     }
     fn sync_spaces_look_ahead(&mut self, output: u32) {
         let (w, h) = self
-            .surfaces
-            .get(&output)
-            .filter(|s| s.size.0 > 0 && s.size.1 > 0)
-            .map(|s| (s.size.0 as f32, s.size.1 as f32))
+            .active_panel
+            .as_ref()
+            .filter(|p| p.output == output && p.size.0 > 0 && p.size.1 > 0)
+            .map(|p| (p.size.0 as f32, p.size.1 as f32))
             .unwrap_or((1920.0, 1080.0));
         let s = (w / 1920.0).min(h / 1080.0).max(0.5);
         let viewport_w = w * 0.9;
@@ -739,7 +642,7 @@ impl App {
             output,
             edge: Edge::Left,
         });
-        if self.surfaces.get(&output).is_some_and(|s| s.focused) {
+        if self.window_focused(output, Edge::Left) {
             if let Some(request) = self.pending_focus.take() {
                 request.respond(None);
             }
@@ -751,47 +654,32 @@ impl App {
         ))
     }
     fn edge_of(&self, id: window::Id) -> Option<(u32, Edge)> {
-        if let Some((key, _)) = self.surfaces.iter().find(|(_, surface)| surface.id == id) {
-            return Some((*key, Edge::Left));
+        if let Some(panel) = self.active_panel.as_ref()
+            && panel.id == id
+        {
+            return Some((panel.output, panel.edge));
         }
-        if let Some((key, _)) = self.tops.iter().find(|(_, surface)| surface.id == id) {
+        if let Some((key, _)) = self.top_strips.iter().find(|(_, wid)| **wid == id) {
             return Some((*key, Edge::Top));
         }
-        if let Some((key, _)) = self.bottoms.iter().find(|(_, surface)| surface.id == id) {
-            return Some((*key, Edge::Bottom));
+        if let Some((key, _)) = self.bottom_strips.iter().find(|(_, wid)| **wid == id) {
+            return Some((*key, Edge::Left));
         }
-        self.rights
-            .iter()
-            .find(|(_, surface)| surface.id == id)
-            .map(|(key, _)| (*key, Edge::Right))
+        None
+    }
+    fn is_strip_window(&self, id: window::Id) -> bool {
+        self.top_strips.values().any(|wid| *wid == id)
+            || self.bottom_strips.values().any(|wid| *wid == id)
     }
     fn panel_focused(&self, output: u32) -> bool {
-        match self.state.panel {
-            Some((key, Edge::Top)) if key == output => self.window_focused(output, Edge::Top),
-            Some((key, Edge::Bottom)) if key == output => self.window_focused(output, Edge::Bottom),
-            Some((key, Edge::Right)) if key == output => self.window_focused(output, Edge::Right),
-            _ => self.window_focused(output, Edge::Left),
-        }
+        self.active_panel
+            .as_ref()
+            .is_some_and(|p| p.output == output && p.focused)
     }
     fn window_focused(&self, output: u32, edge: Edge) -> bool {
-        match edge {
-            Edge::Left => self
-                .surfaces
-                .get(&output)
-                .is_some_and(|surface| surface.focused),
-            Edge::Top => self
-                .tops
-                .get(&output)
-                .is_some_and(|surface| surface.focused),
-            Edge::Bottom => self
-                .bottoms
-                .get(&output)
-                .is_some_and(|surface| surface.focused),
-            Edge::Right => self
-                .rights
-                .get(&output)
-                .is_some_and(|surface| surface.focused),
-        }
+        self.active_panel
+            .as_ref()
+            .is_some_and(|p| p.output == output && p.edge == edge && p.focused)
     }
     fn chase(&mut self, output: u32, task: Task<Message>) -> Task<Message> {
         if self.panel_focused(output) {
@@ -872,10 +760,10 @@ impl App {
                     }
                 };
                 let (w, h) = self
-                    .surfaces
-                    .get(&output)
-                    .filter(|s| s.size.0 > 0 && s.size.1 > 0)
-                    .map(|s| (s.size.0 as f32, s.size.1 as f32))
+                    .active_panel
+                    .as_ref()
+                    .filter(|p| p.output == output && p.size.0 > 0 && p.size.1 > 0)
+                    .map(|p| (p.size.0 as f32, p.size.1 as f32))
                     .unwrap_or((1920.0, 1080.0));
                 let s = (w / 1920.0).min(h / 1080.0).max(0.5);
                 let viewport_w = w * 0.9;
@@ -1030,11 +918,18 @@ impl App {
         }
         let task = self.dispatch(message);
         self.motion.sync(&self.state, self.design.reduced, now);
+        let mut extra = vec![task];
         if self.state.panel.is_none()
             && !matches!(self.motion.visible(), Some((_, Edge::Bottom | Edge::Right)))
         {
             self.active_external_panel = None;
             self.card_panel = None;
+        }
+        if self.state.panel.is_none()
+            && self.motion.visible().is_none()
+            && let Some(panel) = self.active_panel.take()
+        {
+            extra.push(Task::done(Message::RemoveWindow(panel.id)));
         }
         if let Some(card) = &mut self.card_panel {
             card.motion.tick(now, self.design.reduced);
@@ -1044,7 +939,6 @@ impl App {
         for (closed_id, reason) in &closed_notifs {
             self.notif_dbus.emit_closed(*closed_id, *reason);
         }
-        let mut extra = vec![task];
         if osd_hidden {
             extra.push(self.sync_osd_surface(None));
         }
@@ -1302,52 +1196,37 @@ impl App {
                 };
                 match event {
                     window::Event::Opened { size, .. } => {
-                        let surface = match edge {
-                            Edge::Left => self.surfaces.get_mut(&key),
-                            Edge::Top => self.tops.get_mut(&key),
-                            Edge::Bottom => self.bottoms.get_mut(&key),
-                            Edge::Right => self.rights.get_mut(&key),
-                        };
-                        if let Some(surface) = surface {
-                            surface.size = (size.width.ceil() as i32, size.height.ceil() as i32);
-                        }
-                        if edge == Edge::Left {
+                        if let Some(panel) = self.active_panel.as_mut().filter(|p| p.id == id) {
+                            panel.size = (size.width.ceil() as i32, size.height.ceil() as i32);
+                        } else if edge == Edge::Left {
                             self.state
                                 .apply(Event::SurfaceReady(key), bar::height(&self.design));
                         }
-                        let open = self.state.panel == Some((key, edge));
-                        if let Some(region) = self.input_region_task(key, edge, open) {
-                            return region.chain(self.accessible());
-                        }
                     }
                     window::Event::Resized(size) => {
-                        let surface = match edge {
-                            Edge::Left => self.surfaces.get_mut(&key),
-                            Edge::Top => self.tops.get_mut(&key),
-                            Edge::Bottom => self.bottoms.get_mut(&key),
-                            Edge::Right => self.rights.get_mut(&key),
-                        };
-                        if let Some(surface) = surface {
-                            surface.size = (size.width.ceil() as i32, size.height.ceil() as i32);
+                        if let Some(panel) = self.active_panel.as_mut().filter(|p| p.id == id) {
+                            panel.size = (size.width.ceil() as i32, size.height.ceil() as i32);
                         }
-                        let open = self.state.panel == Some((key, edge));
-                        return self
-                            .input_region_task(key, edge, open)
-                            .unwrap_or_else(Task::none);
+                        return Task::none();
                     }
                     window::Event::Focused | window::Event::Unfocused => {
                         let focused = matches!(event, window::Event::Focused);
-                        let surface = match edge {
-                            Edge::Left => self.surfaces.get_mut(&key),
-                            Edge::Top => self.tops.get_mut(&key),
-                            Edge::Bottom => self.bottoms.get_mut(&key),
-                            Edge::Right => self.rights.get_mut(&key),
-                        };
-                        let was_focused = surface.as_ref().is_some_and(|s| s.focused);
-                        if let Some(surface) = surface {
-                            surface.focused = focused;
-                            surface.bridge.focus(focused);
+                        if self.is_strip_window(id) {
+                            if focused {
+                                return Task::done(Message::KeyboardInteractivityChange {
+                                    id,
+                                    keyboard_interactivity:
+                                        iced_layershell::reexport::KeyboardInteractivity::None,
+                                });
+                            }
+                            return Task::none();
                         }
+                        let Some(panel) = self.active_panel.as_mut().filter(|p| p.id == id) else {
+                            return Task::none();
+                        };
+                        let was_focused = panel.focused;
+                        panel.focused = focused;
+                        panel.bridge.focus(focused);
                         let panel_window = self.state.panel == Some((key, edge));
                         if focused && panel_window && self.state.engaged == Some(key) {
                             if let Some(request) = self.pending_focus.take() {
@@ -1375,75 +1254,76 @@ impl App {
                 self.accessible()
             }
             Message::Buttons(buttons) => {
-                for (key, surface) in &self.surfaces {
-                    let name = &self.state.surfaces[key].output.name;
-                    let allowed: Vec<_> = self
-                        .state
-                        .snapshot
-                        .workspaces
-                        .iter()
-                        .filter(|w| &w.output == name)
-                        .map(|w| iced::advanced::widget::Id::from(bar::control_id(*key, &w.id)))
-                        .collect();
-                    let mut texts = vec![self.clock.label.clone()];
-                    if !self.state.available(*key) {
-                        texts.push("Espaces indisponibles".into());
+                if let Some(panel) = self.active_panel.as_ref()
+                    && let Some(surface) = self.state.surfaces.get(&panel.output)
+                {
+                    let key = panel.output;
+                    let name = &surface.output.name;
+                    match panel.edge {
+                        Edge::Left => {
+                            let allowed: Vec<_> = self
+                                .state
+                                .snapshot
+                                .workspaces
+                                .iter()
+                                .map(|w| {
+                                    iced::advanced::widget::Id::from(bar::control_id(key, &w.id))
+                                })
+                                .collect();
+                            let mut texts = vec![self.clock.label.clone()];
+                            if !self.state.available(key) {
+                                texts.push("Espaces indisponibles".into());
+                            }
+                            if let Some(error) = &self.state.diagnostic {
+                                texts.push(error.clone());
+                            }
+                            panel.bridge.describe(format!("Espaces — {name}"), texts);
+                            let selected = self
+                                .state
+                                .snapshot
+                                .active
+                                .get(name)
+                                .map(|id| {
+                                    iced::advanced::widget::Id::from(bar::control_id(key, id))
+                                })
+                                .into_iter()
+                                .collect();
+                            panel.bridge.select(selected);
+                            panel.bridge.update(
+                                buttons
+                                    .iter()
+                                    .filter(|b| allowed.contains(&b.id))
+                                    .cloned()
+                                    .collect(),
+                            );
+                        }
+                        Edge::Top => {
+                            let open = self.state.panel == Some((key, Edge::Top));
+                            let allowed = [
+                                "audio-mute",
+                                "session-lock",
+                                "session-reboot",
+                                "session-poweroff",
+                                "session-cancel",
+                                "session-confirm",
+                            ]
+                            .into_iter()
+                            .map(iced::advanced::widget::Id::from)
+                            .collect::<Vec<_>>();
+                            panel.bridge.describe(
+                                format!("Système — {name}"),
+                                vec![self.clock.label.clone(), self.clock.date.clone()],
+                            );
+                            panel.bridge.update(
+                                buttons
+                                    .iter()
+                                    .filter(|button| open && allowed.contains(&button.id))
+                                    .cloned()
+                                    .collect(),
+                            );
+                        }
+                        Edge::Bottom | Edge::Right => {}
                     }
-                    if let Some(error) = &self.state.diagnostic {
-                        texts.push(error.clone());
-                    }
-                    let title = if self.state.panel == Some((*key, Edge::Left)) {
-                        format!("Espaces — {name}")
-                    } else {
-                        format!("Barre Greninja — {name}")
-                    };
-                    surface.bridge.describe(title, texts);
-                    let selected = self
-                        .state
-                        .snapshot
-                        .active
-                        .get(name)
-                        .map(|id| iced::advanced::widget::Id::from(bar::control_id(*key, id)))
-                        .into_iter()
-                        .collect();
-                    surface.bridge.select(selected);
-                    surface.bridge.update(
-                        buttons
-                            .iter()
-                            .filter(|b| allowed.contains(&b.id))
-                            .cloned()
-                            .collect(),
-                    );
-                }
-                for (key, surface) in &self.tops {
-                    let name = &self.state.surfaces[key].output.name;
-                    let open = self.state.panel == Some((*key, Edge::Top));
-                    let allowed = [
-                        "audio-mute",
-                        "session-lock",
-                        "session-reboot",
-                        "session-poweroff",
-                        "session-cancel",
-                        "session-confirm",
-                    ]
-                    .into_iter()
-                    .map(iced::advanced::widget::Id::from)
-                    .collect::<Vec<_>>();
-                    surface.bridge.describe(
-                        if open {
-                            format!("Système — {name}")
-                        } else {
-                            format!("Bord système — {name}")
-                        },
-                        vec![self.clock.label.clone(), self.clock.date.clone()],
-                    );
-                    surface.bridge.update(
-                        buttons
-                            .iter()
-                            .filter(|button| open && allowed.contains(&button.id))
-                            .cloned()
-                            .collect(),
-                    );
                 }
                 Task::none()
             }
@@ -1475,10 +1355,10 @@ impl App {
                 if !self.state.available(output) {
                     return Task::none();
                 }
-                let Some(surface) = self.surfaces.get(&output) else {
+                let Some(panel) = self.active_panel.as_ref().filter(|p| p.output == output) else {
                     return Task::none();
                 };
-                let Some(target) = surface.bridge.target(&request) else {
+                let Some(target) = panel.bridge.target(&request) else {
                     return Task::none();
                 };
                 let Some(workspace) = self
@@ -1818,9 +1698,10 @@ impl App {
             return notifications::overlay_view(&self.notifications, &self.design)
                 .map(Message::Notif);
         }
-        let Some((key, edge)) = self.edge_of(id) else {
+        let Some(panel) = self.active_panel.as_ref().filter(|p| p.id == id) else {
             return panel::idle_layer();
         };
+        let (key, edge) = (panel.output, panel.edge);
         let shown =
             self.state.panel == Some((key, edge)) || self.motion.visible() == Some((key, edge));
         if !shown || !self.state.surfaces.contains_key(&key) {
@@ -1863,16 +1744,13 @@ impl App {
     }
     fn subscription(&self) -> Subscription<Message> {
         let mut subscriptions: Vec<_> = self
-            .surfaces
+            .active_panel
             .iter()
-            .chain(self.tops.iter())
-            .chain(self.bottoms.iter())
-            .chain(self.rights.iter())
-            .map(|(key, surface)| {
-                surface
+            .map(|panel| {
+                panel
                     .bridge
                     .subscription()
-                    .with(*key)
+                    .with(panel.output)
                     .map(|(key, request)| Message::Accessible(key, request))
             })
             .collect();
@@ -1909,35 +1787,6 @@ impl App {
         Subscription::batch(subscriptions)
     }
 }
-fn active_hyprland_window() -> Option<String> {
-    let out = std::process::Command::new("hyprctl")
-        .args(["-j", "activewindow"])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let val: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
-    val.get("address")
-        .and_then(serde_json::Value::as_str)
-        .filter(|a| !a.is_empty() && *a != "0x0")
-        .map(str::to_owned)
-}
-
-fn focus_hyprland_window(address: &str) {
-    let lua_expr = format!("hl.dsp.focus({{ window = \"address:{address}\" }})");
-    if let Ok(out) = std::process::Command::new("hyprctl")
-        .args(["dispatch", &lua_expr])
-        .output()
-        && out.stdout.trim_ascii() == b"ok"
-    {
-        return;
-    }
-    let _ = std::process::Command::new("hyprctl")
-        .args(["dispatch", "focuswindow", &format!("address:{address}")])
-        .output();
-}
-
 fn focused_hyprland_monitor() -> Option<String> {
     let out = std::process::Command::new("hyprctl")
         .args(["-j", "monitors"])
@@ -2065,16 +1914,14 @@ fn run() -> Result<(), (u8, String)> {
         state: ShellState::default(),
         design,
         clock,
-        surfaces: BTreeMap::new(),
-        tops: BTreeMap::new(),
-        bottoms: BTreeMap::new(),
-        rights: BTreeMap::new(),
+        top_strips: BTreeMap::new(),
+        bottom_strips: BTreeMap::new(),
+        active_panel: None,
         arm_serial: 0,
         motion: panel::Motion::default(),
         card_panel: None,
         launcher_index: LauncherIndex::default(),
         cached_apps: Vec::new(),
-        previous_window: None,
         app_runner: Arc::new(LiveAppRunner),
         external_panels,
         active_external_panel: None,

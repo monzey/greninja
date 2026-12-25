@@ -30,10 +30,10 @@ pub fn fullscreen_panel(output: String) -> NewLayerShellSettings {
         anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
         exclusive_zone: Some(0),
         margin: Some((0, 0, 0, 0)),
-        keyboard_interactivity: KeyboardInteractivity::None,
+        keyboard_interactivity: KeyboardInteractivity::Exclusive,
         output_option: OutputOption::OutputName(output),
-        events_transparent: true,
-        namespace: Some("greninja".into()),
+        events_transparent: false,
+        namespace: Some("greninja-panel".into()),
     }
 }
 
