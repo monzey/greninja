@@ -423,8 +423,10 @@ impl App {
             } else {
                 match edge {
                     Edge::Top => region.add(0, 0, w, px),
-                    Edge::Left => region.add(0, px, px, (h - 2 * px).max(1)),
-                    Edge::Bottom => region.add(0, (h - px).max(0), w, px),
+                    // Workspace switcher triggered from the bottom edge.
+                    Edge::Left => region.add(0, (h - px).max(0), w, px),
+                    // App launcher is shortcut-only (no edge trigger when closed).
+                    Edge::Bottom => {}
                     Edge::Right => region.add((w - px).max(0), px, px, (h - 2 * px).max(1)),
                 }
             }
@@ -766,7 +768,9 @@ impl App {
             return Task::none();
         };
         match event {
-            iced::mouse::Event::CursorEntered => {
+            iced::mouse::Event::CursorEntered
+                if !(edge == Edge::Bottom && self.state.panel.is_none()) =>
+            {
                 self.arm_serial += 1;
                 let at = self.arm_serial;
                 let task = self.act(Gesture::Enter { output, edge, at });
@@ -781,7 +785,7 @@ impl App {
             }
             iced::mouse::Event::CursorLeft => self.act(Gesture::Leave { output, edge }),
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)
-                if self.state.panel.is_none() =>
+                if self.state.panel.is_none() && edge != Edge::Bottom =>
             {
                 let task = self.act(Gesture::Click { output, edge });
                 if self.state.panel == Some((output, edge)) {
