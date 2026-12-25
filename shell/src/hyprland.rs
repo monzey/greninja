@@ -76,13 +76,14 @@ pub fn parse_snapshot(
         {
             continue;
         }
+        let clean_name = name.strip_prefix("name:").unwrap_or(name);
         let mut id = identity(&workspace, false)?;
         if workspace.get("address").is_none()
             && let WorkspaceId::Number(number) = &id
             && *number < 0
         {
             let number = *number;
-            id = WorkspaceId::Named(format!("name:{name}"));
+            id = WorkspaceId::Named(format!("name:{clean_name}"));
             legacy_named.insert(number, id.clone());
         }
         if !active.contains_key(output) {
@@ -93,7 +94,7 @@ pub fn parse_snapshot(
                 id.clone(),
                 Workspace {
                     id,
-                    name: name.into(),
+                    name: clean_name.into(),
                     output: output.into(),
                 },
             )
@@ -143,7 +144,8 @@ pub fn parse_clients(bytes: &[u8]) -> Result<Vec<crate::Window>, String> {
             if id > 0 {
                 WorkspaceId::Number(id)
             } else if id < 0 && !name.is_empty() {
-                WorkspaceId::Named(format!("name:{name}"))
+                let clean_name = name.strip_prefix("name:").unwrap_or(name);
+                WorkspaceId::Named(format!("name:{clean_name}"))
             } else {
                 continue;
             }
@@ -488,16 +490,33 @@ async fn session(
                 }
                 let wire=match activation_command(&command.id,lua){Ok(wire)=>wire,Err(error)=>{output.send(IpcEvent::Rejected(error)).await.map_err(|e|e.to_string())?;continue;}};
                 let mut response=request(directory,&wire).await?;
-                if response!=b"ok" && lua {
-                    // Hyprland 0.55+ Lua configs still use `dispatch workspace <addr>` on the IPC socket.
-                    if let Ok(fallback) = activation_command(&command.id, false) {
-                        let retry = request(directory, &fallback).await?;
-                        if retry == b"ok" {
+                if response.trim_ascii() != b"ok" {
+                    // Hyprland's `.socket.sock` expects a leading `/` (e.g. `/dispatch workspace <addr>`),
+                    // matching `hyprctl`. Try canonical `/dispatch` fallbacks before rejecting.
+                    let mut fallbacks = Vec::new();
+                    if let Ok(legacy) = activation_command(&command.id, false) {
+                        fallbacks.push(format!("/{legacy}"));
+                        if lua {
+                            fallbacks.push(legacy);
+                        }
+                    }
+                    if lua {
+                        fallbacks.push(format!("/{wire}"));
+                    }
+                    for fallback in fallbacks {
+                        if let Ok(retry) = request(directory, &fallback).await
+                            && retry.trim_ascii() == b"ok"
+                        {
                             response = retry;
+                            break;
                         }
                     }
                 }
-                if response!=b"ok" {output.send(IpcEvent::Rejected(String::from_utf8_lossy(&response).into_owned())).await.map_err(|e|e.to_string())?;}
+                if response.trim_ascii() != b"ok" {
+                    let msg = String::from_utf8_lossy(&response).into_owned();
+                    eprintln!("greninja: activation workspace {} rejetée : {msg}", command.id);
+                    output.send(IpcEvent::Rejected(msg)).await.map_err(|e|e.to_string())?;
+                }
                 dirty=true;
             }else{return Err("Commandes fermées".into());}
         }

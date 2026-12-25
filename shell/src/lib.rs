@@ -489,6 +489,16 @@ impl ShellState {
         self.spaces_query.clear();
         self.spaces_scroll = 0.0;
         self.hold = None;
+        if edge == Edge::Left {
+            let initial = self
+                .surfaces
+                .get(&output)
+                .and_then(|s| self.snapshot.active.get(&s.output.name))
+                .filter(|id| self.snapshot.workspaces.iter().any(|w| &w.id == *id))
+                .cloned()
+                .or_else(|| self.snapshot.workspaces.first().map(|w| w.id.clone()));
+            self.focused_workspace = initial.map(|id| (output, id));
+        }
         effects.push(Effect::Panel {
             output,
             edge,

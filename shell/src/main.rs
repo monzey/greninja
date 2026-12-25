@@ -318,6 +318,9 @@ impl App {
                         if self.previous_window.is_none() {
                             self.previous_window = active_hyprland_window();
                         }
+                        if edge == Edge::Left {
+                            self.sync_spaces_look_ahead(output);
+                        }
                         self.prepare_card_panel(output, edge);
                     } else if matches!(edge, Edge::Bottom | Edge::Right) {
                         self.card_activate_serial += 1;
@@ -375,6 +378,7 @@ impl App {
                     workspace,
                     generation,
                 } => {
+                    self.previous_window = None;
                     let target_output = self
                         .state
                         .snapshot

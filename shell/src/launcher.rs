@@ -452,7 +452,11 @@ impl LauncherIndex {
                 },
                 group: "workspaces".into(),
                 icon: PanelIcon::Layers,
-                meta: format!("{} · #{}", ws.output, ws.id),
+                meta: {
+                    let raw = ws.id.to_string();
+                    let label = raw.strip_prefix("name:").unwrap_or(&raw);
+                    format!("{} · #{label}", ws.output)
+                },
                 is_active,
                 live: is_active,
             });

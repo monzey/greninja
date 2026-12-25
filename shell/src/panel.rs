@@ -819,7 +819,7 @@ pub fn animated_spaces<'a>(
             let color = mix(d.text, iced::color!(0x45faff), pose.border).scale_alpha(alpha);
             let number = match &w.id {
                 WorkspaceId::Number(n) => format!("{n:02}"),
-                WorkspaceId::Named(n) => n.clone(),
+                WorkspaceId::Named(_) => format!("{:02}", index + 1),
             };
             let top = container(stroked_number(
                 &number,
@@ -869,7 +869,11 @@ pub fn animated_spaces<'a>(
                     .clip(true),
                 );
             }
-            let upper_name = w.name.to_uppercase();
+            let upper_name = w
+                .name
+                .strip_prefix("name:")
+                .unwrap_or(&w.name)
+                .to_uppercase();
             let caption = stack![
                 shifted(
                     label(
