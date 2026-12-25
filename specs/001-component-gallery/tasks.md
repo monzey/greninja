@@ -250,3 +250,7 @@ Suivi après implémentation R2 (2026-11-06) : tâches techniques T034–T055 r�
   démonstration via l’API publique Milotic, sans connexion au bureau.
 - [X] Tester hors écran le clic, Entrée et la reconstruction de l’état avec
   `iced_test` ; consigner le résultat dans `validation/shell-integration.md`.
+
+## Extension shell-bar — 2026-11-11
+
+Le pont AccessKit Linux et ses tests de transport privé sont désormais partagés dans `milotic/crates/milotic-iced/src/accessibility/linux.rs`, sous feature `linux-accessibility`. La galerie le réexporte ; ses références visuelles restent inchangées. La suite workspace, fmt et Clippy passent après extraction. Les nouveaux scénarios de barre et leurs limites natives sont documentés dans `specs/003-shell-bar/validation/`. L’état historique « shell sans exécutable » décrit l’étape antérieure ; le shell dispose désormais d’un exécutable layer-shell. Aucune recette du bureau personnel exécutée.

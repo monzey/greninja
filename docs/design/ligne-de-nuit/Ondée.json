@@ -1,0 +1,52 @@
+{
+  "base": "#07121f",
+  "panel": "#081623",
+  "ink": "#eefaff",
+  "muted": "#a5bfd4",
+  "hot": "#45faff",
+  "cool": "#73f9bc",
+  "warn": "#ffbf65",
+  "error": "#ff887f",
+  "font": {
+    "display": [
+      "Barlow Condensed",
+      900,
+      "italic"
+    ],
+    "ui": [
+      "Chakra Petch",
+      700,
+      "normal"
+    ],
+    "mono": [
+      "IBM Plex Mono",
+      500,
+      "normal"
+    ]
+  },
+  "radius": 0,
+  "duration": 340,
+  "gap": 8,
+  "curve": "cubic-bezier(.15,.82,.22,1)",
+  "icons": {
+    "library": "Lucide",
+    "grid": 24,
+    "stroke": 2.15,
+    "workspaces": [
+      "globe",
+      "code-xml",
+      "flask-conical",
+      "messages-square",
+      "square-terminal"
+    ]
+  },
+  "frame": {
+    "corner": 0,
+    "edge": 2,
+    "focus": 3,
+    "ink": "#030b17",
+    "idle": "#7192ab",
+    "angle": 31,
+    "glintMs": 340
+  }
+}

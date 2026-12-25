@@ -1,0 +1,1 @@
+[{"id":3,"name":"Trois","monitor":"HDMI-A-1"},{"id":2,"name":"Deux, avec virgule","monitor":"DP-1"},{"id":1,"name":"Un","monitor":"DP-1"},{"id":-99,"name":"special:test","monitor":"DP-1"}]

@@ -1,62 +1,541 @@
-//! Composition de démonstration du shell, sans connexion au bureau.
-use iced::{
-    Element,
-    widget::{column, text},
-};
-use milotic_iced::{
-    components::{button::button, panel::panel},
-    tokens::Design,
-};
+//! État et compositions testables du shell ; connexions natives dans les adaptateurs.
+pub mod wayland;
 
-pub struct ShellPreview {
-    design: Design,
-    pub settings_open: bool,
-}
+pub mod accessibility;
+pub mod focus;
+pub mod motif;
+pub mod motion;
+pub mod tokens;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Message {
-    ToggleSettings,
+pub struct Output {
+    pub key: u32,
+    pub name: String,
+    pub scale: i32,
 }
-
-impl ShellPreview {
-    pub fn new() -> Result<Self, String> {
-        let mut design = Design::brand()?;
-        // Sans lecture du portail, une préférence inconnue impose le mouvement réduit.
-        design.reduced = true;
-        Ok(Self {
-            design,
-            settings_open: false,
-        })
-    }
-
-    pub fn update(&mut self, message: Message) {
-        match message {
-            Message::ToggleSettings => self.settings_open = !self.settings_open,
-        }
-    }
-
-    pub fn view(&self) -> Element<'_, Message> {
-        let d = &self.design;
-        let mut content = column![button(
-            "shell-settings",
-            if self.settings_open {
-                "Fermer les réglages"
-            } else {
-                "Ouvrir les réglages"
-            },
-            true,
-            Message::ToggleSettings,
-            d,
-        )]
-        .spacing(d.space);
-        if self.settings_open {
-            content = content.push(
-                text("Réglages du shell — démonstration")
-                    .font(d.control_font)
-                    .size(d.body)
-                    .color(d.text),
-            );
-        }
-        panel(content, d)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SurfacePhase {
+    Pending,
+    Ready,
+    Closing,
+}
+#[derive(Debug, Clone)]
+pub struct BarSurface {
+    pub output: Output,
+    pub phase: SurfacePhase,
+    pub height: u32,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ConnectionState {
+    #[default]
+    Disconnected,
+    Connecting,
+    Syncing,
+    Ready,
+}
+/// A stable compositor identity, never a synthesized numeric ID for a named workspace.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum WorkspaceId {
+    Number(i64),
+    Named(String),
+}
+impl From<i64> for WorkspaceId {
+    fn from(id: i64) -> Self {
+        Self::Number(id)
     }
 }
+impl PartialEq<i64> for WorkspaceId {
+    fn eq(&self, id: &i64) -> bool {
+        matches!(self,Self::Number(value) if value==id)
+    }
+}
+impl std::fmt::Display for WorkspaceId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Number(id) => id.fmt(f),
+            Self::Named(address) => address.fmt(f),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Workspace {
+    pub id: WorkspaceId,
+    pub name: String,
+    pub output: String,
+}
+/// A mapped ordinary window. Live thumbnails stay out of this lot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Window {
+    pub workspace: WorkspaceId,
+    pub title: String,
+    pub class: String,
+}
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Snapshot {
+    pub generation: u64,
+    pub workspaces: Vec<Workspace>,
+    pub active: BTreeMap<String, WorkspaceId>,
+    pub windows: Vec<Window>,
+}
+/// Top owns the system panel. Left owns the workspace selector.
+/// The top-left corner belongs to the top edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edge {
+    Top,
+    Left,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Arm {
+    pub output: u32,
+    pub edge: Edge,
+    pub at: u64,
+}
+/// Pointer and command gestures. They stay outside `apply` so an Engage
+/// without a panel keeps the keyboard contract of the bar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gesture {
+    Enter { output: u32, edge: Edge, at: u64 },
+    Leave { output: u32, edge: Edge },
+    Click { output: u32, edge: Edge },
+    Due { at: u64 },
+    Open { output: u32, edge: Edge },
+    Dismiss,
+    Select { output: u32, workspace: WorkspaceId },
+}
+pub const EDGE_DELAY_MS: u64 = 120;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Effect {
+    Create(Output),
+    Remove(u32),
+    Resize {
+        output: u32,
+        height: u32,
+    },
+    Keyboard {
+        output: u32,
+        engaged: bool,
+    },
+    Activate {
+        output: u32,
+        workspace: WorkspaceId,
+        generation: u64,
+    },
+    Panel {
+        output: u32,
+        edge: Edge,
+        open: bool,
+    },
+}
+#[derive(Debug, Clone)]
+pub enum Event {
+    Outputs(Vec<Output>),
+    SurfaceReady(u32),
+    Snapshot(Snapshot),
+    Syncing,
+    Rejected(String),
+    IpcLost(String),
+    Activate { output: u32, workspace: WorkspaceId },
+    Engage(u32),
+    Release,
+    Quit,
+}
+#[derive(Debug, Default)]
+pub struct ShellState {
+    pub surfaces: BTreeMap<u32, BarSurface>,
+    pub connection: ConnectionState,
+    pub generation: u64,
+    pub snapshot: Snapshot,
+    pub engaged: Option<u32>,
+    pub focused_workspace: Option<(u32, WorkspaceId)>,
+    pub diagnostic: Option<String>,
+    pub pending: Option<(u32, WorkspaceId)>,
+    pub arm: Option<Arm>,
+    pub panel: Option<(u32, Edge)>,
+    /// Suppresses a hover reopen until the pointer leaves that edge.
+    pub hold: Option<(u32, Edge)>,
+    pub confirm_power: Option<u32>,
+    pub power_note: bool,
+}
+impl ShellState {
+    pub fn apply(&mut self, event: Event, height: u32) -> Vec<Effect> {
+        let mut effects = vec![];
+        match event {
+            Event::Outputs(outputs) => {
+                let incoming: BTreeMap<_, _> = outputs.into_iter().map(|o| (o.key, o)).collect();
+                let removed: Vec<_> = self
+                    .surfaces
+                    .keys()
+                    .filter(|key| !incoming.contains_key(key))
+                    .copied()
+                    .collect();
+                for key in removed {
+                    if self.engaged == Some(key) {
+                        self.engaged = None;
+                        effects.push(Effect::Keyboard {
+                            output: key,
+                            engaged: false,
+                        });
+                    }
+                    if self
+                        .pending
+                        .as_ref()
+                        .is_some_and(|(output, _)| *output == key)
+                    {
+                        self.pending = None;
+                    }
+                    if self
+                        .focused_workspace
+                        .as_ref()
+                        .is_some_and(|(output, _)| *output == key)
+                    {
+                        self.focused_workspace = None;
+                    }
+                    if self.arm.is_some_and(|arm| arm.output == key) {
+                        self.arm = None;
+                    }
+                    if self.hold.is_some_and(|(output, _)| output == key) {
+                        self.hold = None;
+                    }
+                    if self.panel.is_some_and(|(output, _)| output == key) {
+                        self.panel = None;
+                    }
+                    if self.confirm_power == Some(key) {
+                        self.confirm_power = None;
+                        self.power_note = false;
+                    }
+                    self.surfaces.remove(&key);
+                    effects.push(Effect::Remove(key));
+                }
+                for output in incoming.into_values() {
+                    if let Some(surface) = self.surfaces.get_mut(&output.key)
+                        && surface.output != output
+                    {
+                        surface.output = output.clone();
+                        surface.height = height;
+                        effects.push(Effect::Resize {
+                            output: output.key,
+                            height,
+                        });
+                    }
+                    if let std::collections::btree_map::Entry::Vacant(entry) =
+                        self.surfaces.entry(output.key)
+                    {
+                        entry.insert(BarSurface {
+                            output: output.clone(),
+                            height,
+                            phase: SurfacePhase::Pending,
+                        });
+                        effects.push(Effect::Create(output));
+                    }
+                }
+            }
+            Event::SurfaceReady(key) => {
+                if let Some(surface) = self.surfaces.get_mut(&key) {
+                    surface.phase = SurfacePhase::Ready;
+                }
+            }
+            Event::Quit => {
+                for key in self.surfaces.keys() {
+                    effects.push(Effect::Remove(*key));
+                }
+                self.surfaces.clear();
+                self.engaged = None;
+                self.panel = None;
+                self.arm = None;
+                self.hold = None;
+                self.confirm_power = None;
+                self.power_note = false;
+            }
+            Event::Syncing => {
+                if self.connection != ConnectionState::Ready {
+                    self.connection = ConnectionState::Syncing;
+                }
+            }
+            Event::Snapshot(snapshot) => {
+                if snapshot.generation < self.generation {
+                    return effects;
+                }
+                let previous_focus = self.focused_workspace.clone();
+                let previous_index = previous_focus
+                    .as_ref()
+                    .and_then(|(output, id)| {
+                        self.surfaces.get(output).and_then(|surface| {
+                            self.snapshot
+                                .workspaces
+                                .iter()
+                                .filter(|w| w.output == surface.output.name)
+                                .position(|w| &w.id == id)
+                        })
+                    })
+                    .unwrap_or(0);
+                self.generation = snapshot.generation;
+                self.snapshot = snapshot;
+                self.connection = ConnectionState::Ready;
+                self.diagnostic = None;
+                if let Some((output, id)) = previous_focus
+                    && let Some(surface) = self.surfaces.get(&output)
+                {
+                    let ids: Vec<_> = self
+                        .snapshot
+                        .workspaces
+                        .iter()
+                        .filter(|w| w.output == surface.output.name)
+                        .map(|w| w.id.clone())
+                        .collect();
+                    if !ids.contains(&id) {
+                        self.focused_workspace = ids
+                            .get(previous_index.min(ids.len().saturating_sub(1)))
+                            .map(|id| (output, id.clone()));
+                        if ids.is_empty() && self.engaged == Some(output) {
+                            let system = self.panel == Some((output, Edge::Top));
+                            if !system {
+                                if let Some((key, edge)) =
+                                    self.panel.take().filter(|(key, _)| *key == output)
+                                {
+                                    effects.push(Effect::Panel {
+                                        output: key,
+                                        edge,
+                                        open: false,
+                                    });
+                                }
+                                self.engaged = None;
+                                effects.push(Effect::Keyboard {
+                                    output,
+                                    engaged: false,
+                                });
+                            }
+                        }
+                    }
+                }
+                if let Some((output, id)) = self.pending.as_ref()
+                    && !self.surfaces.get(output).is_some_and(|surface| {
+                        self.snapshot
+                            .workspaces
+                            .iter()
+                            .any(|w| &w.id == id && w.output == surface.output.name)
+                    })
+                {
+                    self.pending = None;
+                    self.diagnostic = Some("Espace disparu avant confirmation".into());
+                }
+                if let Some((output, id)) = self.pending.as_ref()
+                    && self
+                        .surfaces
+                        .get(output)
+                        .is_some_and(|s| self.snapshot.active.get(&s.output.name) == Some(id))
+                {
+                    self.pending = None;
+                }
+            }
+            Event::IpcLost(error) => {
+                self.generation += 1;
+                self.connection = ConnectionState::Disconnected;
+                self.pending = None;
+                self.diagnostic = Some(error);
+            }
+            Event::Rejected(error) => {
+                self.pending = None;
+                self.diagnostic = Some(error);
+            }
+            Event::Activate { output, workspace } => {
+                if self.pending.is_none()
+                    && self.available(output)
+                    && self.surfaces.get(&output).is_some_and(|s| {
+                        self.snapshot
+                            .workspaces
+                            .iter()
+                            .any(|w| w.id == workspace && w.output == s.output.name)
+                    })
+                {
+                    self.pending = Some((output, workspace.clone()));
+                    effects.push(Effect::Activate {
+                        output,
+                        workspace,
+                        generation: self.generation,
+                    });
+                    if self.panel.is_some() {
+                        effects.extend(self.close_panel());
+                    }
+                }
+            }
+            Event::Engage(output) => {
+                if self.available(output) {
+                    if let Some(previous) = self.engaged.take() {
+                        effects.push(Effect::Keyboard {
+                            output: previous,
+                            engaged: false,
+                        });
+                    }
+                    self.engaged = Some(output);
+                    effects.push(Effect::Keyboard {
+                        output,
+                        engaged: true,
+                    });
+                }
+            }
+            Event::Release => {
+                self.focused_workspace = None;
+                if let Some(output) = self.engaged.take() {
+                    effects.push(Effect::Keyboard {
+                        output,
+                        engaged: false,
+                    });
+                }
+            }
+        }
+        effects
+    }
+    pub fn gesture(&mut self, gesture: Gesture) -> Vec<Effect> {
+        match gesture {
+            Gesture::Enter { output, edge, at } => {
+                if self.panel.is_some()
+                    || self.hold == Some((output, edge))
+                    || !self.surfaces.contains_key(&output)
+                {
+                    return vec![];
+                }
+                self.arm = Some(Arm { output, edge, at });
+                vec![]
+            }
+            Gesture::Leave { output, edge } => {
+                if self.hold == Some((output, edge)) {
+                    self.hold = None;
+                }
+                if self
+                    .arm
+                    .is_some_and(|arm| arm.output == output && arm.edge == edge)
+                {
+                    self.arm = None;
+                }
+                vec![]
+            }
+            Gesture::Click { output, edge } => {
+                self.arm = None;
+                if self.panel.is_some() || !self.surfaces.contains_key(&output) {
+                    return vec![];
+                }
+                self.hold = None;
+                self.open_panel(output, edge)
+            }
+            Gesture::Due { at } => {
+                let Some(arm) = self.arm else {
+                    return vec![];
+                };
+                if arm.at != at || self.panel.is_some() {
+                    return vec![];
+                }
+                self.arm = None;
+                self.open_panel(arm.output, arm.edge)
+            }
+            Gesture::Open { output, edge } => {
+                self.arm = None;
+                self.hold = None;
+                if self.panel == Some((output, edge)) && self.engaged == Some(output) {
+                    return vec![];
+                }
+                self.open_panel(output, edge)
+            }
+            Gesture::Dismiss => self.close_panel(),
+            Gesture::Select { output, workspace } => {
+                let known = self.surfaces.get(&output).is_some_and(|surface| {
+                    self.snapshot.workspaces.iter().any(|workspace_item| {
+                        workspace_item.id == workspace
+                            && workspace_item.output == surface.output.name
+                    })
+                });
+                if known {
+                    self.focused_workspace = Some((output, workspace));
+                }
+                vec![]
+            }
+        }
+    }
+    fn open_panel(&mut self, output: u32, edge: Edge) -> Vec<Effect> {
+        if !self.surfaces.contains_key(&output) {
+            return vec![];
+        }
+        let mut effects = Vec::new();
+        let switched = self
+            .panel
+            .take()
+            .filter(|(previous, previous_edge)| (*previous, *previous_edge) != (output, edge));
+        if let Some((previous, previous_edge)) = switched {
+            effects.push(Effect::Panel {
+                output: previous,
+                edge: previous_edge,
+                open: false,
+            });
+            if previous != output && self.engaged == Some(previous) {
+                self.engaged = None;
+                effects.push(Effect::Keyboard {
+                    output: previous,
+                    engaged: false,
+                });
+            }
+        }
+        self.panel = Some((output, edge));
+        self.confirm_power = None;
+        self.power_note = false;
+        self.hold = None;
+        effects.push(Effect::Panel {
+            output,
+            edge,
+            open: true,
+        });
+        if self.engaged != Some(output)
+            && let Some(previous) = self.engaged.take()
+        {
+            effects.push(Effect::Keyboard {
+                output: previous,
+                engaged: false,
+            });
+        }
+        self.engaged = Some(output);
+        effects.push(Effect::Keyboard {
+            output,
+            engaged: true,
+        });
+        effects
+    }
+    fn close_panel(&mut self) -> Vec<Effect> {
+        self.arm = None;
+        self.confirm_power = None;
+        self.power_note = false;
+        let mut effects = Vec::new();
+        if let Some((output, edge)) = self.panel.take() {
+            self.hold = Some((output, edge));
+            effects.push(Effect::Panel {
+                output,
+                edge,
+                open: false,
+            });
+        }
+        self.focused_workspace = None;
+        if let Some(output) = self.engaged.take() {
+            effects.push(Effect::Keyboard {
+                output,
+                engaged: false,
+            });
+        }
+        effects
+    }
+    pub fn available(&self, key: u32) -> bool {
+        self.connection == ConnectionState::Ready
+            && self.surfaces.get(&key).is_some_and(|s| {
+                self.snapshot.active.contains_key(&s.output.name)
+                    && self
+                        .snapshot
+                        .workspaces
+                        .iter()
+                        .any(|w| w.output == s.output.name)
+            })
+    }
+}
+pub mod bar;
+pub mod clock;
+pub mod control;
+pub mod hyprland;
+pub mod ligne;
+pub mod panel;
+pub mod plate_shader;

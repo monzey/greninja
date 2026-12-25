@@ -14,7 +14,7 @@ Milotic
 
 3. Elle réagit avec fluidité et précision. Chaque interaction a une réponse rapide, naturelle et élégante. L'animation accompagne le changement d'état et la transition, sans ralentir ni attirer l'attention pour elle-même.
 
-4. Elle crée de la profondeur sans lourdeur. Dégradés doux, variations subtiles de luminosité, surfaces nuancées, coins légèrement arrondis. Profondeur et douceur, sans effet visuel excessif.
+4. Elle trace une ligne de nuit. Coins droits, filet d'acier, signature de trois traits obliques. La profondeur vient du contraste entre l'encre et la surface, pas d'un arrondi.
 
 5. Elle sait se faire discrète. Le contenu et la tâche passent devant. Elle devient expressive seulement quand le contexte le justifie. Le reste du temps elle reste calme.
 
@@ -34,7 +34,7 @@ Test : un écran courant se lit en Body, Label et Caption. Heading structure, sa
 
 Milotic concentre l'essentiel, laisse respirer le contenu et adoucit la structure sans en effacer la précision.
 
-Test : le chrome permanent est dense et régulier. Un panneau ouvert respire plus. La séparation passe par l'espace et la luminosité avant le filet. Le rayon reste modéré. L'ombre n'apparaît que sur un élément vraiment flottant.
+Test : le chrome permanent est dense et régulier. Un panneau ouvert respire plus. La séparation passe par l'espace, puis par le filet d'acier. Les coins restent droits. L'ombre d'un élément flottant ne s'ajoute pas à sa zone interactive.
 
 Milotic ne bouge pas pour être remarquée : elle bouge pour rendre chaque interaction évidente, fluide et naturelle.
 
@@ -106,9 +106,9 @@ Rapport : dérive des neutres du canvas et des surfaces. Il ne concurrence ni le
 
 ## Typographie
 
-Instrument Sans pour presque toute l'interface. Formes équilibrées, légèrement expressives : douce, contemporaine, précise.
+Barlow Condensed, graisse noire et italique, pour les titres et les numéros de carte. Chakra Petch, graisse forte, pour les contrôles. IBM Plex Mono pour les données, le terminal et les raccourcis. Les légendes sous les cartes inclinées restent droites.
 
-IBM Plex Mono seulement quand l'alignement ou la nature technique de l'information l'exige. Jamais décorative.
+IBM Plex Mono n'est pas décoratif : il aligne une valeur, une commande ou un titre de fenêtre.
 
 Cinq tailles. La hiérarchie passe par la taille, la graisse, l'espacement et la luminosité. Confortable dans une interface de bureau compacte. Plus expressive seulement quand l'espace le justifie.
 
@@ -162,9 +162,9 @@ Une unité de rythme, cinq crans. Le chiffre vit dans le token. Les éléments l
 
 Précise, légèrement adoucie, sans décoration. Fluide, sans perdre la rigueur d'une interface technique.
 
-Rayons légèrement arrondis. Jamais géométriques jusqu'à l'agressivité, jamais mous. Modestes sur le composant compact, un peu plus généreux sur le panneau et la grande surface. Une échelle cohérente, qui tient compte de l'imbrication. La forme entièrement arrondie est exceptionnelle, et seulement pour une intention fonctionnelle ou expressive.
+Les coins sont droits. Aucun rayon n'adoucit un composant, une carte ou un panneau.
 
-Le filet est fin. Il n'encadre pas chaque composant. Son rôle de couleur est déjà fixé : il n'intervient que si la luminosité ou l'espacement ne séparent pas assez. Le focus et la sélection peuvent l'affirmer.
+Le filet au repos fait deux pixels physiques, bleu acier sur l'encre. Le focus en fait trois, cyan, avec un écho décalé vers la gauche et le bas. La carte ciblée garde quatre pixels. La signature est un groupe de trois traits inclinés à 31 degrés, dans la marge haute, sans action propre. Elle est plus petite sur un portrait ou un bloc du panneau système, et absente des aperçus réduits.
 
 L'ombre est présente et rare. Elle porte les éléments flottants : menus, popovers, dialogues, panneaux superposés. Large, diffuse, peu contrastée, sans direction lumineuse marquée. Une surface ordinaire se sépare par la luminosité, pas par l'ombre. L'ombre dit une élévation, pas un relief.
 
@@ -184,7 +184,7 @@ L'état change progressivement, sans disparition puis réapparition brutale. Pan
 
 ### Caractère
 
-Doux, rapide, légèrement organique. Accélération et décélération sans à-coup. Une élasticité très subtile peut accompagner une interaction directe, surtout une sélection ou un déplacement. Pas de rebond visible, pas d'oscillation répétée, pas d'effet exagéré. Maîtrise, pas de flottement.
+Rapide et net, sans rebond. La courbe standard accélère tôt et arrive franchement. Le bord de l'écran attend un court instant avant d'ouvrir ; un clic ouvre tout de suite. Les cartes entrent ensemble, avec un léger décalage. Le reflet de focus est bref. Pas d'oscillation, pas de dépassement.
 
 ### Attention
 
@@ -200,7 +200,7 @@ Apparition mesurée : opacité, léger déplacement ou échelle. Le contenu se p
 
 ### Accès
 
-La préférence système de réduction du mouvement prime. Les déplacements et les effets inconfortables peuvent disparaître. L'état reste compréhensible sans animation. Aucune information essentielle n'existe que dans le mouvement.
+La préférence système de réduction du mouvement prime. Les déplacements, le reflet et la pluie du shader s'arrêtent. Le filet, la cible et le badge d'espace actif restent visibles. Aucune information essentielle n'existe que dans le mouvement.
 
 ## Interdits
 

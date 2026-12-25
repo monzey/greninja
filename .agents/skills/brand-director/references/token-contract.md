@@ -58,7 +58,7 @@ La couleur s'écrit en `oklch`, avec `alpha` (0 à 1) et un `hex` de repli calcu
 }
 ```
 
-Dimension : `{ "value": 1, "unit": "rem" }`. L'unité `px` est réservée à un filet de 1 px.
+Dimension : `{ "value": 1, "unit": "rem" }`. L'unité `px` est réservée aux filets physiques : 1, 2, 3 et 4.
 Durée : `{ "value": 200, "unit": "ms" }`.
 `fontWeight` : un nombre de 1 à 1000.
 `fontFamily` : une chaîne, ou une liste de repli.

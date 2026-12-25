@@ -6,8 +6,18 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-iced.workspace = true
-milotic-iced = { path = "../milotic/crates/milotic-iced" }
+ashpd = { version = "=0.13.13", default-features = false, features = ["tokio", "settings"] }
+iced = { workspace = true, features = ["image-without-codecs"] }
+iced_layershell = "=0.19.1"
+chrono = "=0.4.45"
+tokio = { version = "=1.54.1", features = ["net", "io-util", "sync", "time", "signal"] }
+serde_json.workspace = true
+wayland-client = "=0.31.15"
+png = "=0.18.1"
+
+accesskit = "=0.25.2"
+accesskit_unix = { version = "=0.24.1", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
+zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
 iced_test = "=0.14.0"

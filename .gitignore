@@ -20,3 +20,7 @@ Thumbs.db
 /debug/
 
 /release/
+
+# Standalone base64 HTML bundles (sources live in prototype-source.html + assets/)
+docs/design/ligne-de-nuit/Ligne-de-nuit.html
+docs/design/ligne-de-nuit/Pluie.html
