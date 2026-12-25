@@ -447,12 +447,12 @@ impl ShellState {
             }
             Gesture::Dismiss => self.close_panel(),
             Gesture::Select { output, workspace } => {
-                let known = self.surfaces.get(&output).is_some_and(|surface| {
-                    self.snapshot.workspaces.iter().any(|workspace_item| {
-                        workspace_item.id == workspace
-                            && workspace_item.output == surface.output.name
-                    })
-                });
+                let known = self.surfaces.contains_key(&output)
+                    && self
+                        .snapshot
+                        .workspaces
+                        .iter()
+                        .any(|workspace_item| workspace_item.id == workspace);
                 if known {
                     self.focused_workspace = Some((output, workspace));
                 }

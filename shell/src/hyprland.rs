@@ -486,8 +486,17 @@ async fn session(
                 if !confirmed.as_ref().is_some_and(|snapshot|snapshot.workspaces.iter().any(|w|w.id==command.id && w.output==command.output)) {
                     output.send(IpcEvent::Rejected("Cible disparue ou déplacée".into())).await.map_err(|e|e.to_string())?;continue;
                 }
-                let command=match activation_command(&command.id,lua){Ok(command)=>command,Err(error)=>{output.send(IpcEvent::Rejected(error)).await.map_err(|e|e.to_string())?;continue;}};
-                let response=request(directory,&command).await?;
+                let wire=match activation_command(&command.id,lua){Ok(wire)=>wire,Err(error)=>{output.send(IpcEvent::Rejected(error)).await.map_err(|e|e.to_string())?;continue;}};
+                let mut response=request(directory,&wire).await?;
+                if response!=b"ok" && lua {
+                    // Hyprland 0.55+ Lua configs still use `dispatch workspace <addr>` on the IPC socket.
+                    if let Ok(fallback) = activation_command(&command.id, false) {
+                        let retry = request(directory, &fallback).await?;
+                        if retry == b"ok" {
+                            response = retry;
+                        }
+                    }
+                }
                 if response!=b"ok" {output.send(IpcEvent::Rejected(String::from_utf8_lossy(&response).into_owned())).await.map_err(|e|e.to_string())?;}
                 dirty=true;
             }else{return Err("Commandes fermées".into());}

@@ -425,9 +425,8 @@ impl App {
                     Edge::Top => region.add(0, 0, w, px),
                     // Workspace switcher triggered from the bottom edge.
                     Edge::Left => region.add(0, (h - px).max(0), w, px),
-                    // App launcher is shortcut-only (no edge trigger when closed).
-                    Edge::Bottom => {}
-                    Edge::Right => region.add((w - px).max(0), px, px, (h - 2 * px).max(1)),
+                    // App launcher and external picker are shortcut/CLI-only (no edge triggers).
+                    Edge::Bottom | Edge::Right => {}
                 }
             }
         });
@@ -447,6 +446,27 @@ impl App {
         if let Some(request) = self.pending_picker.take() {
             request.respond_value(PickerResult::Cancelled.to_json());
         }
+    }
+    fn resolve_output(&self, requested: Option<&str>) -> Option<u32> {
+        if let Some(name) = requested {
+            return self
+                .state
+                .surfaces
+                .iter()
+                .find(|(_, s)| s.output.name == name)
+                .map(|(key, _)| *key);
+        }
+        if let Some(focused) = focused_hyprland_monitor()
+            && let Some(key) = self
+                .state
+                .surfaces
+                .iter()
+                .find(|(_, s)| s.output.name == focused)
+                .map(|(key, _)| *key)
+        {
+            return Some(key);
+        }
+        self.state.surfaces.keys().next().copied()
     }
     fn host_label_for(&self, output: u32) -> String {
         std::env::var("HOSTNAME")
@@ -769,7 +789,7 @@ impl App {
         };
         match event {
             iced::mouse::Event::CursorEntered
-                if !(edge == Edge::Bottom && self.state.panel.is_none()) =>
+                if !(matches!(edge, Edge::Bottom | Edge::Right) && self.state.panel.is_none()) =>
             {
                 self.arm_serial += 1;
                 let at = self.arm_serial;
@@ -785,7 +805,7 @@ impl App {
             }
             iced::mouse::Event::CursorLeft => self.act(Gesture::Leave { output, edge }),
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)
-                if self.state.panel.is_none() && edge != Edge::Bottom =>
+                if self.state.panel.is_none() && !matches!(edge, Edge::Bottom | Edge::Right) =>
             {
                 let task = self.act(Gesture::Click { output, edge });
                 if self.state.panel == Some((output, edge)) {
@@ -1036,15 +1056,7 @@ impl App {
                             Command::Launcher(_) => Edge::Bottom,
                             _ => unreachable!(),
                         };
-                        let output = match name {
-                            Some(name) => self
-                                .state
-                                .surfaces
-                                .iter()
-                                .find(|(_, s)| &s.output.name == name)
-                                .map(|(key, _)| *key),
-                            None => self.state.surfaces.keys().next().copied(),
-                        };
+                        let output = self.resolve_output(name.as_deref());
                         let Some(output) = output else {
                             request.respond(Some("output-unavailable"));
                             return Task::none();
@@ -1057,15 +1069,7 @@ impl App {
                         return self.chase(output, task);
                     }
                     Command::ExternalPanel { ref id, ref output } => {
-                        let output_key = match output {
-                            Some(name) => self
-                                .state
-                                .surfaces
-                                .iter()
-                                .find(|(_, s)| &s.output.name == name)
-                                .map(|(key, _)| *key),
-                            None => self.state.surfaces.keys().next().copied(),
-                        };
+                        let output_key = self.resolve_output(output.as_deref());
                         let Some(output_key) = output_key else {
                             request.respond(Some("output-unavailable"));
                             return Task::none();
@@ -1092,15 +1096,7 @@ impl App {
                         ref output,
                         ref spec,
                     } => {
-                        let output_key = match output {
-                            Some(name) => self
-                                .state
-                                .surfaces
-                                .iter()
-                                .find(|(_, s)| &s.output.name == name)
-                                .map(|(key, _)| *key),
-                            None => self.state.surfaces.keys().next().copied(),
-                        };
+                        let output_key = self.resolve_output(output.as_deref());
                         let Some(output_key) = output_key else {
                             request.respond(Some("output-unavailable"));
                             return Task::none();
@@ -1871,6 +1867,22 @@ impl App {
         Subscription::batch(subscriptions)
     }
 }
+fn focused_hyprland_monitor() -> Option<String> {
+    let out = std::process::Command::new("hyprctl")
+        .args(["-j", "monitors"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    val.as_array()?
+        .iter()
+        .find(|m| m.get("focused").and_then(serde_json::Value::as_bool) == Some(true))
+        .and_then(|m| m.get("name").and_then(serde_json::Value::as_str))
+        .map(str::to_owned)
+}
+
 fn fonts(
     path: &std::path::Path,
     loaded: &mut Vec<std::borrow::Cow<'static, [u8]>>,
