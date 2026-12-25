@@ -205,18 +205,8 @@ impl Motion {
         if self.open != state.panel {
             let entering_until = match edge {
                 Edge::Left => {
-                    state
-                        .surfaces
-                        .get(&output)
-                        .map_or(BACKDROP_LEAD + TILE_ENTER, |surface| {
-                            let count = state
-                                .snapshot
-                                .workspaces
-                                .iter()
-                                .filter(|w| w.output == surface.output.name)
-                                .count();
-                            BACKDROP_LEAD + TILE_ENTER + count.saturating_sub(1) as f64 * TILE_DELAY
-                        })
+                    let count = state.snapshot.workspaces.len();
+                    BACKDROP_LEAD + TILE_ENTER + count.saturating_sub(1) as f64 * TILE_DELAY
                 }
                 Edge::Top => BACKDROP_LEAD + TILE_ENTER + 6. * TILE_DELAY,
                 Edge::Bottom | Edge::Right => BACKDROP_LEAD + TILE_ENTER,
@@ -251,19 +241,13 @@ impl Motion {
             if self.spaces_query != state.spaces_query {
                 self.spaces_query = state.spaces_query.clone();
                 self.spaces_typing_at = Some(self.elapsed);
-                if let Some(surface) = state.surfaces.get(&output) {
+                if state.surfaces.contains_key(&output) {
                     let matched: Vec<WorkspaceId> = state
                         .filtered_workspaces(output)
                         .into_iter()
                         .map(|w| w.id.clone())
                         .collect();
-                    for (orig_idx, w) in state
-                        .snapshot
-                        .workspaces
-                        .iter()
-                        .filter(|w| w.output == surface.output.name)
-                        .enumerate()
-                    {
+                    for (orig_idx, w) in state.snapshot.workspaces.iter().enumerate() {
                         if let Some(new_idx) = matched.iter().position(|id| id == &w.id) {
                             let slot = self
                                 .card_slot
@@ -344,7 +328,7 @@ impl Motion {
         }
     }
 
-    fn close_visibility(&self) -> f32 {
+    pub fn close_visibility(&self) -> f32 {
         match self.closing {
             Some(c) => 1. - cubic(CURVE, (c.elapsed / CLOSE_DURATION).clamp(0., 1.) as f32),
             None => 1.,
@@ -766,13 +750,7 @@ pub fn animated_spaces<'a>(
                 &motion,
             );
         }
-        let name = &state.surfaces[&output].output.name;
-        let all_workspaces: Vec<_> = state
-            .snapshot
-            .workspaces
-            .iter()
-            .filter(|w| w.output == *name)
-            .collect();
+        let all_workspaces: Vec<_> = state.snapshot.workspaces.iter().collect();
         let items = state.filtered_workspaces(output);
         let width = size.width * 0.9;
         let h = (size.height * 0.50).min(size.width * 0.30);
@@ -802,7 +780,7 @@ pub fn animated_spaces<'a>(
                 continue;
             }
             any_visible_card = true;
-            let active = state.snapshot.active.get(name) == Some(&w.id);
+            let active = state.snapshot.active.get(&w.output) == Some(&w.id);
             let selected = if motion.is_closing() {
                 motion.focus.as_ref() == Some(&w.id)
             } else {

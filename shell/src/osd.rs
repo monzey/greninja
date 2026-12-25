@@ -168,14 +168,13 @@ impl OsdState {
         } else if was_hidden_or_leaving {
             self.phase = OsdPhase::Entering;
             self.phase_start = now;
-            self.slice_start = Some(now);
-            self.glint_start = Some(now);
+            self.slice_start = None;
+            self.glint_start = None;
         } else {
             self.phase = OsdPhase::Visible;
-            self.glint_start = Some(now);
-            if mode_changed {
-                self.slice_start = Some(now);
-            }
+            self.slice_start = None;
+            self.glint_start = None;
+            let _ = mode_changed;
         }
 
         self.serial

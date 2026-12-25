@@ -355,12 +355,7 @@ impl ShellState {
             Event::Activate { output, workspace } => {
                 if self.pending.is_none()
                     && self.available(output)
-                    && self.surfaces.get(&output).is_some_and(|s| {
-                        self.snapshot
-                            .workspaces
-                            .iter()
-                            .any(|w| w.id == workspace && w.output == s.output.name)
-                    })
+                    && self.snapshot.workspaces.iter().any(|w| w.id == workspace)
                 {
                     self.pending = Some((output, workspace.clone()));
                     effects.push(Effect::Activate {
@@ -551,17 +546,14 @@ impl ShellState {
     }
 
     pub fn filtered_workspaces(&self, output: u32) -> Vec<&Workspace> {
-        let Some(surface) = self.surfaces.get(&output) else {
+        if !self.surfaces.contains_key(&output) {
             return Vec::new();
-        };
+        }
         let needle = self.spaces_query.trim().to_lowercase();
         self.snapshot
             .workspaces
             .iter()
             .filter(|w| {
-                if w.output != surface.output.name {
-                    return false;
-                }
                 if needle.is_empty() {
                     return true;
                 }

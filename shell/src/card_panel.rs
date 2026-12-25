@@ -1127,13 +1127,27 @@ impl CardPanelState {
 // ============================================================================
 
 pub fn view<'a>(state: &'a CardPanelState, design: &Design) -> Element<'a, Message> {
-    let design = design.clone();
-    responsive(move |size| render_panel(state, &design, size)).into()
+    view_with_fade(state, design, 1.0)
 }
 
-fn render_panel<'a>(state: &'a CardPanelState, d: &Design, size: Size) -> Element<'a, Message> {
+pub fn view_with_fade<'a>(
+    state: &'a CardPanelState,
+    design: &Design,
+    fade: f32,
+) -> Element<'a, Message> {
+    let design = design.clone();
+    let fade = fade.clamp(0.0, 1.0);
+    responsive(move |size| render_panel(state, &design, size, fade)).into()
+}
+
+fn render_panel<'a>(
+    state: &'a CardPanelState,
+    d: &Design,
+    size: Size,
+    fade: f32,
+) -> Element<'a, Message> {
     let s = (size.width / 1920.0).min(size.height / 1080.0).max(0.5);
-    let rise = state.motion.rise_progress(d.reduced);
+    let rise = state.motion.rise_progress(d.reduced) * fade;
     let rise_y = (1.0 - rise) * size.height * 0.04;
 
     let wall = iced::widget::image(ligne::city())

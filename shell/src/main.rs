@@ -316,8 +316,10 @@ impl App {
                     } else if matches!(edge, Edge::Bottom | Edge::Right) {
                         self.card_activate_serial += 1;
                         self.cancel_pending_picker();
-                        self.active_external_panel = None;
-                        self.card_panel = None;
+                        if self.design.reduced {
+                            self.active_external_panel = None;
+                            self.card_panel = None;
+                        }
                     }
                     if open {
                         tasks.extend(self.panel_tasks(output, edge, true));
@@ -367,11 +369,15 @@ impl App {
                     workspace,
                     generation,
                 } => {
-                    if let Err(error) = self.ipc.activate(
-                        workspace,
-                        generation,
-                        &self.state.surfaces[&output].output.name,
-                    ) {
+                    let target_output = self
+                        .state
+                        .snapshot
+                        .workspaces
+                        .iter()
+                        .find(|w| w.id == workspace)
+                        .map(|w| w.output.as_str())
+                        .unwrap_or(&self.state.surfaces[&output].output.name);
+                    if let Err(error) = self.ipc.activate(workspace, generation, target_output) {
                         self.state
                             .apply(Event::Rejected(error), bar::height(&self.design));
                     } else {
@@ -962,6 +968,12 @@ impl App {
         }
         let task = self.dispatch(message);
         self.motion.sync(&self.state, self.design.reduced, now);
+        if self.state.panel.is_none()
+            && !matches!(self.motion.visible(), Some((_, Edge::Bottom | Edge::Right)))
+        {
+            self.active_external_panel = None;
+            self.card_panel = None;
+        }
         if let Some(card) = &mut self.card_panel {
             card.motion.tick(now, self.design.reduced);
         }
@@ -1799,7 +1811,8 @@ impl App {
             }
             Edge::Bottom | Edge::Right => {
                 if let Some(card) = self.card_panel.as_ref() {
-                    card_panel::view(card, &design).map(Message::Card)
+                    card_panel::view_with_fade(card, &design, self.motion.close_visibility())
+                        .map(Message::Card)
                 } else {
                     panel::idle_layer()
                 }
