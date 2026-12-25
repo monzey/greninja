@@ -154,8 +154,8 @@ pub struct ShellState {
     pub panel: Option<(u32, Edge)>,
     /// Suppresses a hover reopen until the pointer leaves that edge.
     pub hold: Option<(u32, Edge)>,
-    pub confirm_power: Option<u32>,
-    pub power_note: bool,
+    pub pending_session: Option<(u32, system::SessionAction)>,
+    pub session_error: Option<String>,
 }
 impl ShellState {
     pub fn apply(&mut self, event: Event, height: u32) -> Vec<Effect> {
@@ -200,9 +200,12 @@ impl ShellState {
                     if self.panel.is_some_and(|(output, _)| output == key) {
                         self.panel = None;
                     }
-                    if self.confirm_power == Some(key) {
-                        self.confirm_power = None;
-                        self.power_note = false;
+                    if self
+                        .pending_session
+                        .is_some_and(|(output, _)| output == key)
+                    {
+                        self.pending_session = None;
+                        self.session_error = None;
                     }
                     self.surfaces.remove(&key);
                     effects.push(Effect::Remove(key));
@@ -244,8 +247,8 @@ impl ShellState {
                 self.panel = None;
                 self.arm = None;
                 self.hold = None;
-                self.confirm_power = None;
-                self.power_note = false;
+                self.pending_session = None;
+                self.session_error = None;
             }
             Event::Syncing => {
                 if self.connection != ConnectionState::Ready {
@@ -475,8 +478,8 @@ impl ShellState {
             }
         }
         self.panel = Some((output, edge));
-        self.confirm_power = None;
-        self.power_note = false;
+        self.pending_session = None;
+        self.session_error = None;
         self.hold = None;
         effects.push(Effect::Panel {
             output,
@@ -500,8 +503,8 @@ impl ShellState {
     }
     fn close_panel(&mut self) -> Vec<Effect> {
         self.arm = None;
-        self.confirm_power = None;
-        self.power_note = false;
+        self.pending_session = None;
+        self.session_error = None;
         let mut effects = Vec::new();
         if let Some((output, edge)) = self.panel.take() {
             self.hold = Some((output, edge));
@@ -539,3 +542,4 @@ pub mod hyprland;
 pub mod ligne;
 pub mod panel;
 pub mod plate_shader;
+pub mod system;

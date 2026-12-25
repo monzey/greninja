@@ -2,6 +2,7 @@ mod support;
 use milotic_shell::tokens::Design;
 use milotic_shell::{
     Edge, Event, Output, ShellState, Snapshot, Window, Workspace, clock::Clock, panel,
+    system::SystemMetrics,
 };
 
 fn overview_state() -> ShellState {
@@ -76,6 +77,7 @@ fn ligne_panels_1920() {
     state.panel = Some((1, Edge::Left));
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/visual-candidates");
     std::fs::create_dir_all(&dir).unwrap();
+    let metrics = SystemMetrics::realistic_fixture();
     for (name, view) in [
         (
             "overview",
@@ -83,7 +85,15 @@ fn ligne_panels_1920() {
         ),
         (
             "system",
-            panel::animated_system("DP-1", &clock, &design, false, false, &system_motion),
+            panel::animated_system(
+                "GARDEVOIR",
+                &clock,
+                &design,
+                &metrics,
+                None,
+                None,
+                &system_motion,
+            ),
         ),
     ] {
         let shot = support::render(view, 1920., 1080., 1., None);
@@ -143,7 +153,9 @@ fn rain_changes_only_with_motion() {
         let mut capture = |ms| {
             motion.sync(&state, reduced, now + std::time::Duration::from_millis(ms));
             assert!(!motion.running());
-            let view = panel::animated_system("DP-1", &clock, &design, false, false, &motion);
+            let metrics = SystemMetrics::realistic_fixture();
+            let view =
+                panel::animated_system("DP-1", &clock, &design, &metrics, None, None, &motion);
             support::render(view, 800., 450., 1., None).rgba
         };
         let first = capture(3200);
@@ -187,9 +199,10 @@ fn strips_and_system_exit_preserve_alpha() {
     state.panel = Some((1, Edge::Top));
     motion.sync(&state, false, start);
     motion.sync(&state, false, start + Duration::from_secs(1));
+    let metrics = SystemMetrics::default();
     let frame = |m: &panel::Motion, w, h| {
         let view = if m.visible().is_some() {
-            panel::animated_system("DP-1", &clock, &d, false, false, m)
+            panel::animated_system("DP-1", &clock, &d, &metrics, None, None, m)
         } else {
             panel::idle_layer()
         };

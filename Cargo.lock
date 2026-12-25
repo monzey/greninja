@@ -2132,6 +2132,7 @@ dependencies = [
  "iced_test",
  "png",
  "serde_json",
+ "sysinfo",
  "tokio",
  "wayland-client",
  "zbus",

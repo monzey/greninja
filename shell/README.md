@@ -12,13 +12,23 @@ Les cinq portraits de `cast.png` sont découpés et mis en cache par le shell.
 Les cartes d’Espaces entrent en 120 ms avec un décalage de 14 ms après 25 ms d’ouverture instantanée du fond. Survol et navigation clavier partagent la même
 sélection. En mouvement réduit, elle apparaît immédiatement, sans reflet ni
 éclair. Le défilement horizontal s’active uniquement si les cartes débordent.
-Les métriques, le volume et l’arrêt restent des emplacements : confirmer
-l’arrêt n’envoie aucune commande. La barre et les panneaux sont testés hors écran. Les panneaux superposent la ville, la pluie et les voiles
-translucides du prototype. Le fond et le masque utilisent le même cadrage
-centré qui couvre tout l’écran. Les bandes de bord sont transparentes et
-conservent une zone exclusive de zéro. Le sélecteur redresse les coordonnées
-du pointeur selon l’inclinaison de −7° des cartes. Un clic exige que la
-pression et le relâchement touchent la même carte.
+Les métriques système (CPU et RAM via `sysinfo` avec historique court de 44
+échantillons, GPU NVIDIA via `nvidia-smi` ou Intel/AMD via `/sys/class/drm`
+avec repli `indisponible`, réseau Ethernet/Wi-Fi via `/sys/class/net` et
+`nmcli`, volume et sourdine PipeWire via `wpctl`) ne sont collectées que
+lorsque le panneau Système (`Edge::Top`) est ouvert, assurant zéro polling en
+arrière-plan au repos. La barre basse expose les actions de session
+**Verrouiller** (`hyprlock`, déclenchement direct), **Redémarrer**
+(`systemctl reboot`) et **Éteindre** (`systemctl poweroff`), ces deux dernières
+exigeant une confirmation inline annulable via Annuler ou Échap. L’exécuteur de
+commandes système est isolé derrière le trait `SystemExecutor` pour qu’aucun
+test ne puisse verrouiller, redémarrer, éteindre ou modifier le volume de
+l’hôte. La barre et les panneaux sont testés hors écran. Les panneaux
+superposent la ville, la pluie et les voiles translucides du prototype. Le fond
+et le masque utilisent le même cadrage centré qui couvre tout l’écran. Les
+bandes de bord sont transparentes et conservent une zone exclusive de zéro. Le
+sélecteur redresse les coordonnées du pointeur selon l’inclinaison de −7° des
+cartes. Un clic exige que la pression et le relâchement touchent la même carte.
 
 Le panneau Système ouvre son fond instantanément (comme Espaces) tout en
 conservant l’éclair de transition ; tout son contenu (en-tête, horloge, date et
@@ -117,4 +127,4 @@ Le changement de fuseau et la veille ont été simulés, sans modifier les préf
 de l’hôte. Aucune déclaration d’accessibilité complète n’est faite.
 
 Le crate unique `milotic-shell` contient les modules `tokens`, `motion`, `motif`,
-`focus` et `accessibility`. Le pont Linux AT-SPI est intégré au shell.
+`focus`, `system` et `accessibility`. Le pont Linux AT-SPI est intégré au shell.

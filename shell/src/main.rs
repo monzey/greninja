@@ -5,7 +5,9 @@ use milotic_shell::{
     clock::Clock,
     control::{self, Command, ControlEvent, Service},
     hyprland::{self, IpcEvent},
-    ligne, panel, wayland,
+    ligne, panel,
+    system::{self, MetricsSource, SessionAction, SystemExecutor, SystemMetrics},
+    wayland,
 };
 use milotic_shell::{
     accessibility::{
@@ -46,6 +48,9 @@ struct App {
     pending_focus: Option<Arc<control::Request>>,
     focus_epoch: u64,
     activation_serial: u64,
+    metrics: SystemMetrics,
+    metrics_source: Arc<dyn MetricsSource>,
+    executor: Arc<dyn SystemExecutor>,
 }
 #[to_layer_message(multi)]
 #[derive(Debug, Clone)]
@@ -55,6 +60,9 @@ enum Message {
     Ipc(IpcEvent),
     Bar(bar::Message),
     Panel(panel::Message),
+    MetricsSample(system::MetricsSample),
+    SessionResult(Result<SessionAction, String>),
+    AudioResult(Result<(), String>),
     EdgeDue(u64),
     Frame(std::time::Instant),
     Reduced(bool),
@@ -66,6 +74,31 @@ enum Message {
     Buttons(Vec<accessibility::ButtonNode>),
     Noop,
     Quit,
+}
+
+#[derive(Clone)]
+struct MetricsSub(Arc<dyn MetricsSource>);
+
+impl std::hash::Hash for MetricsSub {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        0x4d45_5452_u32.hash(state);
+    }
+}
+
+fn metrics_stream(sub: &MetricsSub) -> iced::futures::stream::BoxStream<'static, Message> {
+    let source = Arc::clone(&sub.0);
+    Box::pin(iced::stream::channel(2, async move |mut out| {
+        loop {
+            let src = Arc::clone(&source);
+            let sample = tokio::task::spawn_blocking(move || src.sample()).await;
+            if let Ok(sample) = sample
+                && out.send(Message::MetricsSample(sample)).await.is_err()
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }))
 }
 // Subscribe before reading so a change during the initial read is not lost.
 fn appearance() -> impl iced::futures::Stream<Item = Message> {
@@ -443,22 +476,72 @@ impl App {
                 Task::none()
             }
             panel::Message::Back => self.act(Gesture::Dismiss).chain(self.accessible()),
-            panel::Message::Power => {
-                if let Some((output, _)) = self.state.panel {
-                    self.state.confirm_power = Some(output);
+            panel::Message::SetVolume(volume) => {
+                self.metrics.audio.volume = volume.min(100);
+                let exec = Arc::clone(&self.executor);
+                Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || exec.set_volume(volume))
+                            .await
+                            .unwrap_or_else(|e| Err(e.to_string()))
+                    },
+                    Message::AudioResult,
+                )
+            }
+            panel::Message::ToggleMute => {
+                self.metrics.audio.muted = !self.metrics.audio.muted;
+                let exec = Arc::clone(&self.executor);
+                Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || exec.toggle_mute())
+                            .await
+                            .unwrap_or_else(|e| Err(e.to_string()))
+                    },
+                    Message::AudioResult,
+                )
+                .chain(self.accessible())
+            }
+            panel::Message::Session(action) => {
+                if action.requires_confirmation() {
+                    if let Some((output, _)) = self.state.panel {
+                        self.state.pending_session = Some((output, action));
+                        self.state.session_error = None;
+                    }
+                    self.accessible()
+                } else {
+                    self.run_session_action(action)
                 }
+            }
+            panel::Message::SessionCancel => {
+                self.state.pending_session = None;
+                self.state.session_error = None;
                 self.accessible()
             }
-            panel::Message::PowerCancel => {
-                self.state.confirm_power = None;
-                self.state.power_note = false;
-                self.accessible()
-            }
-            panel::Message::PowerConfirm => {
-                self.state.power_note = true;
-                self.accessible()
+            panel::Message::SessionConfirm => {
+                if let Some((_, action)) = self.state.pending_session.take() {
+                    self.run_session_action(action)
+                } else {
+                    self.accessible()
+                }
             }
         }
+    }
+    fn run_session_action(&mut self, action: SessionAction) -> Task<Message> {
+        let exec = Arc::clone(&self.executor);
+        let dismiss = if matches!(action, SessionAction::Lock) {
+            self.act(Gesture::Dismiss)
+        } else {
+            Task::none()
+        };
+        let run = Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || exec.run_session(action).map(|()| action))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()))
+            },
+            Message::SessionResult,
+        );
+        Task::batch([dismiss, run]).chain(self.accessible())
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         let now = match &message {
@@ -670,10 +753,18 @@ impl App {
                 for (key, surface) in &self.tops {
                     let name = &self.state.surfaces[key].output.name;
                     let open = self.state.panel == Some((*key, Edge::Top));
-                    let allowed = ["power", "power-cancel", "power-confirm", "system-back"]
-                        .into_iter()
-                        .map(iced::advanced::widget::Id::from)
-                        .collect::<Vec<_>>();
+                    let allowed = [
+                        "audio-mute",
+                        "session-lock",
+                        "session-reboot",
+                        "session-poweroff",
+                        "session-cancel",
+                        "session-confirm",
+                        "system-back",
+                    ]
+                    .into_iter()
+                    .map(iced::advanced::widget::Id::from)
+                    .collect::<Vec<_>>();
                     surface.bridge.describe(
                         if open {
                             format!("Système — {name}")
@@ -801,14 +892,14 @@ impl App {
                 {
                     return Task::none();
                 }
-                if self.state.confirm_power.is_some()
+                if (self.state.pending_session.is_some() || self.state.session_error.is_some())
                     && matches!(
                         key,
                         iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
                     )
                 {
-                    self.state.confirm_power = None;
-                    self.state.power_note = false;
+                    self.state.pending_session = None;
+                    self.state.session_error = None;
                     return self.accessible();
                 }
                 match bar::navigation(&key, modifiers, repeat) {
@@ -843,6 +934,22 @@ impl App {
                 Task::none()
             }
             Message::Panel(message) => self.panel(message),
+            Message::MetricsSample(sample) => {
+                if matches!(self.state.panel, Some((_, Edge::Top))) {
+                    self.metrics.push(sample);
+                }
+                Task::none()
+            }
+            Message::SessionResult(Err(error)) => {
+                self.state.session_error = Some(error);
+                self.accessible()
+            }
+            Message::SessionResult(Ok(_)) => Task::none(),
+            Message::AudioResult(Err(error)) => {
+                eprintln!("Audio : {error}");
+                Task::none()
+            }
+            Message::AudioResult(Ok(())) => Task::none(),
 
             Message::Noop | Message::Native(_, _) => Task::none(),
             _ => Task::none(),
@@ -870,8 +977,12 @@ impl App {
                 &self.state.surfaces[&key].output.name,
                 &self.clock,
                 &design,
-                self.state.confirm_power == Some(key),
-                self.state.power_note,
+                &self.metrics,
+                self.state
+                    .pending_session
+                    .filter(|(output, _)| *output == key)
+                    .map(|(_, action)| action),
+                self.state.session_error.as_deref(),
                 &self.motion,
             )
             .map(Message::Panel),
@@ -898,6 +1009,12 @@ impl App {
         }
         if self.motion.needs_frames(self.design.reduced) {
             subscriptions.push(window::frames().map(Message::Frame));
+        }
+        if matches!(self.state.panel, Some((_, Edge::Top))) {
+            subscriptions.push(Subscription::run_with(
+                MetricsSub(Arc::clone(&self.metrics_source)),
+                metrics_stream,
+            ));
         }
         subscriptions.extend([
             self.ipc.subscription().map(Message::Ipc),
@@ -987,6 +1104,9 @@ fn run() -> Result<(), (u8, String)> {
         pending_focus: None,
         focus_epoch: 0,
         activation_serial: 0,
+        metrics: SystemMetrics::default(),
+        metrics_source: Arc::new(system::LiveMetrics::new()),
+        executor: Arc::new(system::LiveExecutor),
     }));
     let mut settings = Settings {
         antialiasing: true,

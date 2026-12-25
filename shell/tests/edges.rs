@@ -391,10 +391,11 @@ fn panels_show_real_clock_active_badge_and_window_titles() {
             )
             .unwrap()
     );
+    let empty_metrics = milotic_shell::system::SystemMetrics::default();
     let mut system = support::ui(
-        panel::system("DP-1", &clock, &design, false, false),
-        640.,
-        640.,
+        panel::system("DP-1", &clock, &design, &empty_metrics, None, None),
+        1280.,
+        720.,
     );
     system.find("08:05").unwrap();
     system.find("Mardi 10 novembre 2026").unwrap();
@@ -402,28 +403,44 @@ fn panels_show_real_clock_active_badge_and_window_titles() {
     system.find("indisponible").unwrap();
     system.find("CPU").unwrap();
     system.find("—").unwrap();
-    system.click(selector::id("power")).unwrap();
+    system.click(selector::id("session-poweroff")).unwrap();
     assert_eq!(
         system.into_messages().collect::<Vec<_>>(),
-        vec![panel::Message::Power]
+        vec![panel::Message::Session(
+            milotic_shell::system::SessionAction::PowerOff
+        )]
     );
     let mut confirm = support::ui(
-        panel::system("DP-1", &clock, &design, true, false),
-        640.,
-        640.,
+        panel::system(
+            "DP-1",
+            &clock,
+            &design,
+            &empty_metrics,
+            Some(milotic_shell::system::SessionAction::PowerOff),
+            None,
+        ),
+        1280.,
+        720.,
     );
-    confirm.click(selector::id("power-confirm")).unwrap();
+    confirm.click(selector::id("session-confirm")).unwrap();
     assert_eq!(
         confirm.into_messages().collect::<Vec<_>>(),
-        vec![panel::Message::PowerConfirm]
+        vec![panel::Message::SessionConfirm]
     );
-    let mut noted = support::ui(
-        panel::system("DP-1", &clock, &design, true, true),
-        640.,
-        640.,
+    let mut error_view = support::ui(
+        panel::system(
+            "DP-1",
+            &clock,
+            &design,
+            &empty_metrics,
+            None,
+            Some("Échec simulé"),
+        ),
+        1280.,
+        720.,
     );
-    noted.find("Aucune commande envoyée").unwrap();
-    let noted_image = noted.snapshot(&design.theme()).unwrap();
+    error_view.find("Échec simulé").unwrap();
+    let noted_image = error_view.snapshot(&design.theme()).unwrap();
     assert!(
         noted_image
             .matches_image(
