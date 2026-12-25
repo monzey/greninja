@@ -621,6 +621,8 @@ pub mod control;
 pub mod hyprland;
 pub mod launcher;
 pub mod ligne;
+pub mod notifications;
+pub mod osd;
 pub mod panel;
 pub mod plate_shader;
 pub mod system;

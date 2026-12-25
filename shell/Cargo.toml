@@ -18,7 +18,7 @@ png = "=0.18.1"
 
 accesskit = "=0.25.2"
 accesskit_unix = { version = "=0.24.1", default-features = false, features = ["tokio"] }
+zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
-zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
 iced_test = "=0.14.0"

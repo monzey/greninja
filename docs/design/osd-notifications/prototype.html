@@ -1,0 +1,2124 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Milotic — Lot 4 : OSD &amp; Notifications (Ligne de nuit)</title>
+<style>
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: italic;
+  font-weight: 900;
+  font-display: swap;
+  src: url('../ligne-de-nuit/fonts/barlowcondensed.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../ligne-de-nuit/fonts/chakrapetch.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../ligne-de-nuit/fonts/ibmplexmono.ttf') format('truetype');
+}
+
+:root {
+  /* Palette Ondée — tokens/brand.tokens.json */
+  --n1: #07121f;
+  --n2: #081623;
+  --n3: #0c1c2c;
+  --n4: #7192ab;
+  --n5: #a5bfd4;
+  --n6: #eefaff;
+  --ink: #030b17;
+  --accent: #45faff;
+  --accent-soft: rgba(69, 250, 255, 0.16);
+  --succes: #73f9bc;
+  --warn: #ffbf65;
+  --warn-soft: rgba(255, 191, 101, 0.16);
+  --err: #ff887f;
+  --err-soft: rgba(255, 136, 127, 0.16);
+
+  /* Typographie */
+  --display: 'Barlow Condensed', sans-serif;
+  --ui: 'Chakra Petch', sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+
+  /* Mouvement */
+  --ease: cubic-bezier(.15, .82, .22, 1);
+  --t-fast: 140ms;
+  --t-med: 180ms;
+  --t-travel: 220ms;
+}
+
+* {
+  box-sizing: border-box;
+  border-radius: 0;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--n1);
+  color: var(--n6);
+  font-family: var(--ui);
+  font-weight: 700;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+  stroke-width: 2.15;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+  flex-shrink: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ============================================================================
+   FOND + BUREAU EXISTANT (repris de docs/design/ligne-de-nuit/)
+   ============================================================================ */
+#wall, #desk {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#wall {
+  background: var(--n1) url('../ligne-de-nuit/assets/city.png') center / cover no-repeat;
+  z-index: 0;
+}
+
+#desk {
+  z-index: 2;
+}
+
+.stack {
+  position: absolute;
+  inset: 4vh auto 4vh 2.4vw;
+  width: 51vw;
+  display: flex;
+  flex-direction: column;
+  gap: 1vw;
+}
+
+.window {
+  --line: #7192ab;
+  --edge: 2px;
+  --fill: #071523;
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  background: var(--line);
+  box-shadow: 0 0 0 2px var(--ink), -0.25vw 0.25vw 0 var(--ink), 0 0.65vw 1.65vw #01071370;
+}
+
+.window.focus {
+  --line: var(--accent);
+  --edge: 3px;
+  box-shadow: 0 0 0 2px var(--ink), -0.22vw 0.22vw 0 0.025vw var(--accent), -0.32vw 0.32vw 0 0.025vw var(--ink), 0 0.6vw 2vw #01071399;
+}
+
+.window.focus::before {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  right: 1.55vw;
+  top: -0.16vw;
+  width: 5.5vw;
+  height: 0.64vw;
+  transform: skewX(-31deg);
+  background: linear-gradient(90deg, transparent 0 7%, var(--line) 7% 11%, var(--ink) 11% 15%, var(--line) 15% 23%, var(--ink) 23% 27%, var(--line) 27%);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.surface {
+  position: absolute;
+  inset: var(--edge);
+  background: var(--fill);
+  overflow: hidden;
+  padding: 1.16vw 1.48vw;
+  color: #d9e7f2;
+}
+
+.editor {
+  flex: 1.04;
+}
+
+pre {
+  font: 500 1vw/1.46 var(--mono);
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.code {
+  counter-reset: ln;
+  white-space: pre;
+}
+
+.code > span.row {
+  display: block;
+  counter-increment: ln;
+  padding-right: 1vw;
+}
+
+.code > span.row::before {
+  content: counter(ln);
+  color: #688297;
+  display: inline-block;
+  width: 2.55vw;
+  text-align: right;
+  padding-right: 1.5vw;
+}
+
+.code > span.row:nth-child(6) {
+  background: #123548;
+}
+
+.code > span.row:nth-child(6)::before {
+  color: var(--accent);
+}
+
+.code b { color: #d7acff; }
+.surface strong { color: #7edcff; }
+.surface em { color: var(--succes); font-style: normal; }
+.code .comment { color: #6c8ea8; }
+.code .cursor { background: var(--accent); color: var(--n1); padding: 0 2px; }
+.code mark { background: none; color: #ffbf65; }
+
+.mode {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 1.1vw;
+  padding: 0.45vw 1.48vw;
+  background: #0a1f2e;
+  border-top: 1px solid #1c3a50;
+  font: 500 0.85vw/1 var(--mono);
+  color: var(--n5);
+}
+
+.mode b {
+  background: var(--accent);
+  color: var(--n1);
+  padding: 0.25vw 0.6vw;
+  font-family: var(--ui);
+  font-weight: 700;
+}
+
+.mode span {
+  color: var(--n6);
+  margin-right: auto;
+}
+
+.nnn .listing {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 1.4vw;
+}
+
+.nnn pre {
+  font: 500 0.96vw/1.5 var(--mono);
+  color: #c2d7e6;
+}
+
+.nnn pre b {
+  background: var(--accent);
+  color: var(--n1);
+  padding: 0.08vw 0.36vw;
+}
+
+.nnn .current {
+  background: #163b4e;
+  color: var(--n6);
+}
+
+.nnn .preview {
+  border-left: 1px solid #1c394d;
+  padding-left: 1.2vw;
+  color: #8fb0c7;
+}
+
+.nnn .bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0.48vw 1.48vw;
+  background: #0a1d2b;
+  border-top: 1px solid #1a3548;
+  font: 500 0.84vw/1 var(--mono);
+  color: #88a7be;
+}
+
+/* ============================================================================
+   OSD (BAS-CENTRE, NE GÊNE PAS LE CENTRE DE L'ÉCRAN, LISIBLE EN < 300 MS)
+   ============================================================================ */
+#osd-layer {
+  position: fixed;
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  z-index: 30;
+  pointer-events: none;
+}
+
+.osd-card {
+  --osd-tone: var(--accent);
+  --osd-soft: var(--accent-soft);
+  position: relative;
+  width: 454px;
+  background: rgba(8, 22, 35, 0.96);
+  border: 3px solid var(--osd-tone);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -4px 4px 0 0 var(--osd-tone),
+    -6px 6px 0 0 var(--ink),
+    0 14px 36px rgba(3, 11, 23, 0.78);
+  transform: skewX(-7deg);
+  padding: 14px 20px 14px 16px;
+  display: grid;
+  grid-template-columns: 48px 1fr auto;
+  align-items: center;
+  gap: 16px;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition:
+    border-color var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
+}
+
+.osd-card.visible {
+  opacity: 1;
+}
+
+.osd-card.entering {
+  animation: osdIn 190ms var(--ease) both;
+}
+
+.osd-card.leaving {
+  animation: osdOut 155ms cubic-bezier(.4, 0, 1, 1) forwards;
+}
+
+.osd-card.is-muted {
+  --osd-tone: var(--err);
+  --osd-soft: var(--err-soft);
+}
+
+/* Calque interne de lame diagonale à l'apparition / changement de mode OSD */
+.osd-sheen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.osd-sheen::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(69, 250, 255, 0.22) 45%,
+    rgba(238, 250, 255, 0.34) 52%,
+    transparent 100%
+  );
+  transform: translateX(-115%);
+  opacity: 0;
+}
+
+.osd-card.is-muted .osd-sheen::before {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 136, 127, 0.24) 45%,
+    rgba(238, 250, 255, 0.28) 52%,
+    transparent 100%
+  );
+}
+
+.osd-card.entering .osd-sheen::before,
+.osd-card.mode-switch .osd-sheen::before {
+  animation: osdSlice 240ms var(--ease) both;
+}
+
+/* Motif signature 3 traits obliques à 31° sur le bord supérieur droit, découpé sur encre */
+.osd-card::before {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  right: 18px;
+  top: -8px;
+  width: 82px;
+  height: 11px;
+  transform: skewX(-24deg); /* -7° parent + -24° = -31° total */
+  background: linear-gradient(
+    90deg,
+    var(--ink) 0 8%,
+    var(--osd-tone) 8% 15%,
+    var(--ink) 15% 23%,
+    var(--osd-tone) 23% 36%,
+    var(--ink) 36% 44%,
+    var(--osd-tone) 44% 94%,
+    var(--ink) 94% 100%
+  );
+  box-shadow: 0 0 0 2px var(--ink), 2px 2px 0 var(--ink);
+  pointer-events: none;
+}
+
+/* Reflet de bord supérieur lors d'une apparition ou mise à jour */
+.osd-card::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  top: -3px;
+  width: 48%;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #ffffff, var(--osd-tone), transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.osd-card.pulse::after,
+.osd-card.entering::after {
+  animation: osdGlint 280ms var(--ease) both;
+}
+
+@keyframes osdIn {
+  from {
+    opacity: 0;
+    transform: skewX(-7deg) translateY(24px) scaleX(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: skewX(-7deg) translateY(0) scaleX(1);
+  }
+}
+
+@keyframes osdOut {
+  from {
+    opacity: 1;
+    transform: skewX(-7deg) translateY(0) scaleX(1);
+  }
+  to {
+    opacity: 0;
+    transform: skewX(-7deg) translateY(18px) scaleX(0.96);
+  }
+}
+
+@keyframes osdSlice {
+  from { transform: translateX(-115%); opacity: 1; }
+  to { transform: translateX(115%); opacity: 0; }
+}
+
+@keyframes osdGlint {
+  from { transform: translateX(-15%); opacity: 0.95; }
+  to { transform: translateX(185%); opacity: 0; }
+}
+
+/* Tuile icône OSD : suit l'inclinaison -7°, icône redressée +7° */
+.osd-tile {
+  position: relative;
+  z-index: 2;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  background: var(--osd-soft);
+  border: 2px solid var(--osd-tone);
+  color: var(--osd-tone);
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.osd-tile svg {
+  width: 22px;
+  height: 22px;
+  transform: skewX(7deg);
+}
+
+.osd-card.pulse .osd-tile,
+.osd-card.entering .osd-tile {
+  animation: osdTilePunch 160ms var(--ease);
+}
+
+@keyframes osdTilePunch {
+  0% { transform: scale(0.90); }
+  100% { transform: scale(1); }
+}
+
+/* Centre OSD redressé +7° */
+.osd-center {
+  position: relative;
+  z-index: 2;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transform: skewX(7deg);
+}
+
+.osd-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.osd-title {
+  font: 700 13px/1 var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--n6);
+}
+
+.osd-card.is-muted .osd-title {
+  color: var(--err);
+}
+
+.osd-sub {
+  font: 500 11.5px/1 var(--mono);
+  color: var(--n5);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+/* Jauge OSD (coins droits, repères 25/50/75, niveau fantôme si muet) */
+.osd-track {
+  position: relative;
+  height: 11px;
+  background: var(--n1);
+  border: 1px solid #35546c;
+  overflow: hidden;
+}
+
+.osd-ghost {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(255, 136, 127, 0.22);
+  border-right: 2px solid rgba(255, 136, 127, 0.55);
+  width: 0%;
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease), width var(--t-fast) var(--ease);
+}
+
+.osd-card.is-muted .osd-ghost {
+  opacity: 1;
+}
+
+.osd-fill {
+  position: relative;
+  height: 100%;
+  width: 64%;
+  background: var(--osd-tone);
+  transition: width var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+
+.osd-fill::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: #ffffff;
+  opacity: 0.85;
+}
+
+.osd-card.is-muted .osd-fill::after {
+  opacity: 0;
+}
+
+.osd-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent calc(25% - 1px), rgba(7, 18, 31, 0.55) calc(25% - 1px) 25%, transparent 25%),
+    linear-gradient(90deg, transparent calc(50% - 1px), rgba(7, 18, 31, 0.55) calc(50% - 1px) 50%, transparent 50%),
+    linear-gradient(90deg, transparent calc(75% - 1px), rgba(7, 18, 31, 0.55) calc(75% - 1px) 75%, transparent 75%);
+}
+
+/* Valeur chiffrée droite */
+.osd-value-wrap {
+  position: relative;
+  z-index: 2;
+  min-width: 72px;
+  text-align: right;
+  transform: skewX(7deg);
+}
+
+.osd-card.pulse .osd-value {
+  animation: osdValPop 150ms var(--ease);
+}
+
+@keyframes osdValPop {
+  from { transform: translateX(4px); opacity: 0.72; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+.osd-value {
+  font: italic 900 34px/0.95 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--n6);
+  white-space: nowrap;
+}
+
+.osd-value .unit {
+  font-size: 20px;
+  color: var(--n5);
+  margin-left: 2px;
+}
+
+.osd-card.is-muted .osd-value {
+  color: var(--err);
+  font-size: 28px;
+  letter-spacing: 0.02em;
+}
+
+/* ============================================================================
+   PILE DE NOTIFICATIONS (HAUT-DROITE, org.freedesktop.Notifications)
+   ============================================================================ */
+#notif-layer {
+  position: fixed;
+  top: 26px;
+  right: 30px;
+  width: 424px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  pointer-events: none;
+}
+
+/* Barre d'en-tête compacte : compteur + Ne pas déranger + Tout effacer */
+.notif-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px 6px 14px;
+  background: rgba(8, 22, 35, 0.94);
+  border: 2px solid var(--n4);
+  box-shadow: 0 0 0 2px var(--ink), -3px 3px 0 var(--ink), 0 8px 20px rgba(3, 11, 23, 0.65);
+  transform: skewX(-7deg);
+  pointer-events: auto;
+  transition: border-color var(--t-fast) var(--ease);
+}
+
+.notif-toolbar.is-dnd {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 2px var(--ink), -3px 3px 0 var(--warn), -5px 5px 0 var(--ink), 0 8px 20px rgba(3, 11, 23, 0.65);
+}
+
+.toolbar-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transform: skewX(7deg);
+  min-width: 0;
+}
+
+.toolbar-dot {
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.notif-toolbar.is-dnd .toolbar-dot {
+  background: var(--warn);
+}
+
+.toolbar-count {
+  font: 500 11.5px/1 var(--mono);
+  color: var(--n6);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.toolbar-count em {
+  font-style: normal;
+  color: var(--n4);
+}
+
+.notif-toolbar.is-dnd .toolbar-count {
+  color: var(--warn);
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tb-btn {
+  padding: 5px 9px;
+  background: var(--n3);
+  border: 1px solid #486880;
+  color: var(--n5);
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.tb-btn > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 700 11px/1 var(--ui);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  transform: skewX(7deg);
+}
+
+.tb-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.tb-btn:hover {
+  border-color: var(--accent);
+  color: var(--n6);
+  background: #10293d;
+}
+
+.tb-btn.active-dnd {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: var(--n1);
+}
+
+.tb-btn.active-dnd:hover {
+  background: #ffd18b;
+  border-color: #ffd18b;
+  color: var(--n1);
+}
+
+.tb-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+/* Liste empilée des toasts */
+.notif-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Carte de notification individuelle (passive = acier #7192AB, actions = cyan #45FAFF, urgente = #FF887F) */
+.toast {
+  --tone: var(--n4);
+  --tone-soft: rgba(113, 146, 171, 0.14);
+  --timeout-tone: var(--accent);
+  position: relative;
+  background: rgba(8, 22, 35, 0.96);
+  border: 2px solid var(--n4);
+  border-left: 4px solid var(--tone);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -4px 4px 0 var(--ink),
+    0 12px 28px rgba(3, 11, 23, 0.74);
+  transform: skewX(-7deg);
+  pointer-events: auto;
+  overflow: visible;
+  cursor: grab;
+  touch-action: pan-y;
+  will-change: transform, opacity;
+  transition:
+    border-color var(--t-fast) var(--ease),
+    transform 180ms var(--ease),
+    opacity 160ms var(--ease),
+    box-shadow var(--t-fast) var(--ease);
+}
+
+.toast.entering {
+  animation: toastIn 200ms var(--ease) both;
+}
+
+.toast.has-actions {
+  --tone: var(--accent);
+  --tone-soft: var(--accent-soft);
+}
+
+.toast:hover:not(.is-dragging):not(.leaving) {
+  border-color: var(--tone);
+  transform: skewX(-7deg) translateX(-5px);
+}
+
+/* État de swipe en cours */
+.toast.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+  transition: border-color 120ms var(--ease), box-shadow 120ms var(--ease);
+}
+
+.toast.swipe-ready {
+  border-color: var(--err);
+  border-left-color: var(--err);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -4px 4px 0 var(--err),
+    -6px 6px 0 var(--ink),
+    0 12px 28px rgba(3, 11, 23, 0.74);
+}
+
+.toast-swipe-hint {
+  position: absolute;
+  left: -158px;
+  top: 50%;
+  transform: translateY(-50%) skewX(7deg);
+  padding: 6px 10px;
+  background: var(--ink);
+  border: 2px solid var(--err);
+  box-shadow: -3px 3px 0 var(--ink), 0 6px 16px rgba(3, 11, 23, 0.85);
+  font: 700 11px/1 var(--ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--err);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 130ms var(--ease), transform 130ms var(--ease);
+}
+
+.toast.swipe-ready .toast-swipe-hint {
+  opacity: 1;
+  transform: translateY(-50%) skewX(7deg) translateX(6px);
+}
+
+/* Calque de lame diagonale à l'entrée ou confirmation d'action */
+.toast-sheen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.toast-sheen::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(69, 250, 255, 0.22) 45%,
+    rgba(238, 250, 255, 0.30) 52%,
+    transparent 100%
+  );
+  transform: translateX(-115%);
+  opacity: 0;
+}
+
+.toast.is-urgent .toast-sheen::before {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 136, 127, 0.26) 45%,
+    rgba(238, 250, 255, 0.28) 52%,
+    transparent 100%
+  );
+}
+
+.toast.confirming .toast-sheen::before {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(115, 249, 188, 0.32) 45%,
+    rgba(238, 250, 255, 0.36) 52%,
+    transparent 100%
+  );
+  animation: toastSlice 220ms var(--ease) both;
+}
+
+.toast.entering .toast-sheen::before {
+  animation: toastSlice 250ms var(--ease) both;
+}
+
+.toast.entering .toast-app-tile {
+  animation: osdTilePunch 170ms var(--ease) both;
+}
+
+.toast.entering .toast-content {
+  animation: toastTextIn 180ms var(--ease) 25ms both;
+}
+
+.toast.confirming {
+  border-color: var(--succes) !important;
+  border-left-color: var(--succes) !important;
+}
+
+.toast.leaving {
+  animation: toastOut 165ms cubic-bezier(.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.toast.leaving-swipe {
+  transition: transform 155ms cubic-bezier(.22, 1, .36, 1), opacity 145ms ease-out;
+  pointer-events: none;
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: skewX(-7deg) translateX(46px);
+  }
+  to {
+    opacity: 1;
+    transform: skewX(-7deg) translateX(0);
+  }
+}
+
+@keyframes toastSlice {
+  from { transform: translateX(-115%); opacity: 1; }
+  to { transform: translateX(115%); opacity: 0; }
+}
+
+@keyframes toastTextIn {
+  from { transform: skewX(7deg) translateX(8px); opacity: 0.6; }
+  to { transform: skewX(7deg) translateX(0); opacity: 1; }
+}
+
+@keyframes toastOut {
+  from {
+    opacity: 1;
+    transform: skewX(-7deg) translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: skewX(-7deg) translateX(64px);
+  }
+}
+
+/* Variante Urgente / Critique : accent #FF887F, bordure 3px, motif 3 traits 31°, sans timeout */
+.toast.is-urgent {
+  --tone: var(--err);
+  --tone-soft: var(--err-soft);
+  border: 3px solid var(--err);
+  border-left: 5px solid var(--err);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -4px 4px 0 var(--err),
+    -6px 6px 0 var(--ink),
+    0 14px 32px rgba(3, 11, 23, 0.82);
+}
+
+.toast.is-urgent::before {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  right: 16px;
+  top: -8px;
+  width: 76px;
+  height: 11px;
+  transform: skewX(-24deg); /* -7° + -24° = -31° */
+  background: linear-gradient(
+    90deg,
+    var(--ink) 0 8%,
+    var(--err) 8% 15%,
+    var(--ink) 15% 23%,
+    var(--err) 23% 36%,
+    var(--ink) 36% 44%,
+    var(--err) 44% 94%,
+    var(--ink) 94% 100%
+  );
+  box-shadow: 0 0 0 2px var(--ink), 2px 2px 0 var(--ink);
+  pointer-events: none;
+}
+
+.toast-body {
+  position: relative;
+  z-index: 2;
+  padding: 13px 15px 12px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* En-tête du toast */
+.toast-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.toast-app-tile {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  background: var(--n3);
+  border: 1px solid #486880;
+  color: var(--tone);
+  flex-shrink: 0;
+}
+
+.toast.is-urgent .toast-app-tile {
+  background: var(--err-soft);
+  border-color: var(--err);
+}
+
+.toast-app-tile svg {
+  width: 17px;
+  height: 17px;
+  transform: skewX(7deg);
+}
+
+.toast-head-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transform: skewX(7deg);
+}
+
+.toast-app-name {
+  font: 700 12px/1 var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--n5);
+  white-space: nowrap;
+}
+
+.toast.is-urgent .toast-app-name {
+  color: var(--err);
+}
+
+.toast-badge-urgent {
+  padding: 3px 6px;
+  background: var(--err);
+  color: var(--n1);
+  font: 700 10px/1 var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.toast-time {
+  margin-left: auto;
+  font: 500 11px/1 var(--mono);
+  color: var(--n5);
+  white-space: nowrap;
+}
+
+.toast-close {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: var(--n5);
+  border: 1px solid rgba(113, 146, 171, 0.35);
+  background: rgba(12, 28, 44, 0.55);
+  transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+  flex-shrink: 0;
+}
+
+.toast-close svg {
+  width: 14px;
+  height: 14px;
+  transform: skewX(7deg);
+}
+
+.toast-close:hover {
+  color: var(--n6);
+  border-color: var(--accent);
+  background: var(--n3);
+}
+
+.toast.is-urgent .toast-close:hover {
+  border-color: var(--err);
+}
+
+/* Titre + corps (redressés +7°) */
+.toast-content {
+  padding-left: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transform: skewX(7deg);
+}
+
+.toast-title {
+  font: italic 900 22px/1.05 var(--display);
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+  color: var(--n6);
+}
+
+.toast-text {
+  font: 500 12.5px/1.42 var(--mono);
+  color: var(--n5);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.toast-persist-note {
+  margin-top: 2px;
+  font: 500 10.5px/1 var(--mono);
+  color: var(--err);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* Boutons d'action inline alignés sur la diagonale -7° */
+.toast-actions {
+  padding-left: 44px;
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toast-btn {
+  padding: 7px 14px;
+  background: var(--n3);
+  border: 1px solid #486880;
+  color: var(--n5);
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.toast-btn > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 12px/1 var(--ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  transform: skewX(7deg);
+}
+
+.toast-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.toast-btn:hover {
+  border-color: var(--n4);
+  color: var(--n6);
+  background: #12283a;
+}
+
+.toast-btn.primary {
+  background: var(--tone-soft);
+  border: 2px solid var(--tone);
+  color: var(--n6);
+  padding: 6px 14px;
+}
+
+.toast-btn.primary:hover {
+  background: var(--tone);
+  color: var(--n1);
+}
+
+/* Barre de timeout fine en bas (uniquement pour les notifs normales) */
+.toast-timeout-rail {
+  height: 2px;
+  width: 100%;
+  background: #102436;
+  overflow: hidden;
+}
+
+.toast-timeout-bar {
+  height: 100%;
+  width: var(--progress, 72%);
+  background: var(--timeout-tone);
+  transform-origin: left center;
+  transition: width 120ms linear;
+}
+
+.toast:hover .toast-timeout-bar {
+  background: #ffffff;
+}
+
+/* Bandeau compact quand DND est actif et aucune notif urgente visible */
+.dnd-banner {
+  padding: 10px 14px;
+  background: rgba(8, 22, 35, 0.94);
+  border: 2px solid var(--warn);
+  border-left: 4px solid var(--warn);
+  box-shadow: 0 0 0 2px var(--ink), -3px 3px 0 var(--ink);
+  transform: skewX(-7deg);
+  pointer-events: auto;
+  animation: toastIn 170ms var(--ease) both;
+}
+
+.dnd-banner-inner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transform: skewX(7deg);
+}
+
+.dnd-banner svg {
+  width: 16px;
+  height: 16px;
+  color: var(--warn);
+}
+
+.dnd-banner-text {
+  font: 500 12px/1.35 var(--mono);
+  color: var(--n5);
+}
+
+.dnd-banner-text strong {
+  color: var(--warn);
+  font-family: var(--ui);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* ============================================================================
+   PANNEAU DE TEST INTERACTIF (BAS-DROITE, HORS DES ZONES DE TRAVAIL ET OSD)
+   ============================================================================ */
+#test-dock {
+  position: fixed;
+  right: 30px;
+  bottom: 24px;
+  z-index: 40;
+  width: 442px;
+  background: rgba(7, 18, 31, 0.93);
+  border: 1px solid #35546c;
+  box-shadow: 0 0 0 2px var(--ink), -3px 3px 0 var(--ink), 0 10px 26px rgba(3, 11, 23, 0.72);
+  transform: skewX(-7deg);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dock-inner {
+  transform: skewX(7deg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid #1d384c;
+  padding-bottom: 6px;
+}
+
+.dock-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 11px/1 var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--n5);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.dock-title svg {
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+}
+
+.dock-feedback {
+  font: 500 11px/1 var(--mono);
+  color: var(--succes);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-row {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  align-items: start;
+  gap: 8px;
+}
+
+.dock-label {
+  font: 500 10.5px/1 var(--mono);
+  color: var(--n5);
+  text-transform: uppercase;
+  padding-top: 6px;
+}
+
+.dock-btns {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dock-btn {
+  padding: 4px 8px;
+  background: var(--n3);
+  border: 1px solid #3a5970;
+  color: var(--n6);
+  font: 700 11px/1 var(--ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.dock-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.dock-btn.tone-err:hover {
+  border-color: var(--err);
+  background: var(--err-soft);
+  color: var(--err);
+}
+
+.dock-btn.tone-warn:hover {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.dock-btn.is-on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--n1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+</style>
+</head>
+<body>
+
+<!-- Banque d'icônes Lucide inlinées par Smeargle pour clonage JS propre -->
+<template id="icon-bank">
+  <span data-bank="volume-2"><i data-icon="volume-2" data-size="22"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
+  <path d="M16 9a5 5 0 0 1 0 6" />
+  <path d="M19.364 18.364a9 9 0 0 0 0-12.728" /></svg></i></span>
+  <span data-bank="volume-1"><i data-icon="volume-1" data-size="22"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
+  <path d="M16 9a5 5 0 0 1 0 6" /></svg></i></span>
+  <span data-bank="volume-x"><i data-icon="volume-x" data-size="22"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z" />
+  <path d="m16.5 14.5 5-5" />
+  <path d="m16.5 9.5 5 5" /></svg></i></span>
+  <span data-bank="sun"><i data-icon="sun" data-size="22"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" />
+  <path d="M12 2v2" />
+  <path d="M12 20v2" />
+  <path d="m4.93 4.93 1.41 1.41" />
+  <path d="m17.66 17.66 1.41 1.41" />
+  <path d="M2 12h2" />
+  <path d="M20 12h2" />
+  <path d="m6.34 17.66-1.41 1.41" />
+  <path d="m19.07 4.93-1.41 1.41" /></svg></i></span>
+  <span data-bank="bell"><i data-icon="bell" data-size="13"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0" />
+  <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></svg></i></span>
+  <span data-bank="bell-off"><i data-icon="bell-off" data-size="13"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0" />
+  <path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742" />
+  <path d="m2 2 20 20" />
+  <path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05" /></svg></i></span>
+  <span data-bank="trash-2"><i data-icon="trash-2" data-size="13"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6" />
+  <path d="M14 11v6" />
+  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+  <path d="M3 6h18" />
+  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg></i></span>
+  <span data-bank="x"><i data-icon="x" data-size="14"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" />
+  <path d="m6 6 12 12" /></svg></i></span>
+  <span data-bank="external-link"><i data-icon="external-link" data-size="13"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6" />
+  <path d="M10 14 21 3" />
+  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg></i></span>
+  <span data-bank="git-pull-request"><i data-icon="git-pull-request" data-size="17"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3" />
+  <circle cx="6" cy="6" r="3" />
+  <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+  <line x1="6" x2="6" y1="9" y2="21" /></svg></i></span>
+  <span data-bank="message-square"><i data-icon="message-square" data-size="17"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" /></svg></i></span>
+  <span data-bank="triangle-alert"><i data-icon="triangle-alert" data-size="17"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+  <path d="M12 9v4" />
+  <path d="M12 17h.01" /></svg></i></span>
+  <span data-bank="terminal"><i data-icon="terminal" data-size="17"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19h8" />
+  <path d="m4 17 6-6-6-6" /></svg></i></span>
+</template>
+
+<div id="wall"></div>
+
+<!-- Bureau existant repris de docs/design/ligne-de-nuit/ -->
+<section id="desk" data-smeargle-id="desktop" aria-label="Bureau Milotic">
+  <div class="stack">
+    <div class="window focus editor">
+      <div class="surface">
+        <pre class="code"><span class="row"><span class="comment">// Barre Hyprland · hauteur en pixels logiques</span></span><span class="row"><b>use</b> iced::{<strong>Element</strong>, <strong>Length</strong>};</span><span class="row"><b>use</b> milotic_iced::tokens::<strong>Design</strong>;</span><span class="row"></span><span class="row"><b>pub fn</b> <em>height</em>(design: &amp;<strong>Design</strong>) -&gt; <strong>u32</strong> {</span><span class="row">    <span class="cursor">let</span> line = design.label * design.control_line_height;</span><span class="row">    (line + <mark>4.0</mark> * design.compact).<em>ceil</em>() <b>as</b> <strong>u32</strong></span><span class="row">}</span><span class="row"></span><span class="row"><b>fn</b> <em>clock</em>&lt;<b>'a</b>, M: <b>'a</b>&gt;(design: &amp;<strong>Design</strong>, time: &amp;<strong>str</strong>) -&gt; <strong>Element</strong>&lt;<b>'a</b>, M&gt; {</span><span class="row">    <b>let</b> surface = design.surface;</span><span class="row">    <b>let</b> value = <em>container</em>(</span></pre>
+        <div class="mode"><b>NORMAL</b><span>shell/src/bar.rs</span><em>master</em>　 Rust　 6:5</div>
+      </div>
+    </div>
+    <div class="window nnn">
+      <div class="surface">
+        <div class="listing">
+          <pre><b>1</b>  2  3  4　 <strong>~/monzey/milotic</strong>
+<span class="current"> shell/                   </span><em> milotic/
+ specs/
+ tokens/
+ target/</em>
+ AGENTS.md
+ Cargo.lock
+ Cargo.toml
+ README.md
+ devenv.nix</pre>
+          <pre class="preview"><em>src/
+tests/</em>
+Cargo.toml
+README.md</pre>
+        </div>
+        <div class="bottom">1/10　　  drwxr-xr-x　　 <em>shell/</em></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Couche OSD : bas-centre, hors centre d'écran, lisible en < 300 ms -->
+<aside id="osd-layer" data-smeargle-id="osd-container" aria-live="polite" aria-label="Indicateur système OSD">
+  <div id="osd-card" class="osd-card visible" data-smeargle-id="osd-card">
+    <div class="osd-sheen" aria-hidden="true"></div>
+    <div id="osd-tile" class="osd-tile" data-smeargle-id="osd-icon">
+      <i data-icon="volume-2" data-size="22"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
+  <path d="M16 9a5 5 0 0 1 0 6" />
+  <path d="M19.364 18.364a9 9 0 0 0 0-12.728" /></svg></i>
+    </div>
+    <div class="osd-center">
+      <div class="osd-meta">
+        <span id="osd-title" class="osd-title" data-smeargle-id="osd-label">VOLUME</span>
+        <span id="osd-sub" class="osd-sub">SORTIE · CASQUE</span>
+      </div>
+      <div class="osd-track" data-smeargle-id="osd-bar">
+        <div id="osd-ghost" class="osd-ghost" style="width: 64%;"></div>
+        <div id="osd-fill" class="osd-fill" style="width: 64%;"></div>
+        <div class="osd-ticks" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div class="osd-value-wrap">
+      <div id="osd-value" class="osd-value" data-smeargle-id="osd-value">64<span class="unit">%</span></div>
+    </div>
+  </div>
+</aside>
+
+<!-- Couche Notifications : haut-droite, pile de toasts org.freedesktop.Notifications -->
+<aside id="notif-layer" data-smeargle-id="notif-stack" aria-label="Notifications système">
+  <div id="notif-toolbar" class="notif-toolbar" data-smeargle-id="notif-toolbar">
+    <div class="toolbar-status">
+      <span class="toolbar-dot" aria-hidden="true"></span>
+      <span id="toolbar-count" class="toolbar-count">3 NOTIFICATIONS</span>
+    </div>
+    <div class="toolbar-actions">
+      <button id="btn-dnd" class="tb-btn" type="button" data-smeargle-id="btn-dnd" aria-pressed="false" title="Basculer Ne pas déranger">
+        <span id="btn-dnd-label"><i data-icon="bell-off" data-size="13"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0" />
+  <path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742" />
+  <path d="m2 2 20 20" />
+  <path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05" /></svg></i> DND</span>
+      </button>
+      <button id="btn-clear-all" class="tb-btn" type="button" data-smeargle-id="btn-clear-all" title="Effacer toutes les notifications">
+        <span><i data-icon="trash-2" data-size="13"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6" />
+  <path d="M14 11v6" />
+  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+  <path d="M3 6h18" />
+  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg></i> Effacer</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="dnd-banner" class="dnd-banner" hidden data-smeargle-id="dnd-banner">
+    <div class="dnd-banner-inner">
+      <i data-icon="bell-off" data-size="16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0" />
+  <path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742" />
+  <path d="m2 2 20 20" />
+  <path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05" /></svg></i>
+      <div class="dnd-banner-text">
+        <strong>Ne pas déranger actif</strong> — <span id="dnd-held-count">2 notifications retenues</span>. Seules les alertes urgentes s'affichent.
+      </div>
+    </div>
+  </div>
+
+  <div id="notif-list" class="notif-list" data-smeargle-id="notif-list"></div>
+</aside>
+
+<!-- Barre de contrôle de test (prototype interactif Lot 4) -->
+<section id="test-dock" data-smeargle-id="test-dock" aria-label="Contrôles de test Lot 4">
+  <div class="dock-inner">
+    <div class="dock-head">
+      <span class="dock-title"><i data-icon="terminal" data-size="13"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19h8" />
+  <path d="m4 17 6-6-6-6" /></svg></i> Labo Lot 4 · OSD &amp; Notifs</span>
+      <span id="dock-feedback" class="dock-feedback">Prêt · 1920×1080</span>
+    </div>
+    <div class="dock-row">
+      <span class="dock-label">OSD</span>
+      <div class="dock-btns">
+        <button class="dock-btn" type="button" data-smeargle-id="test-vol-down" data-action="vol-down">-10%</button>
+        <button class="dock-btn" type="button" data-smeargle-id="test-vol-normal" data-action="vol-64">Vol 64%</button>
+        <button class="dock-btn" type="button" data-smeargle-id="test-vol-up" data-action="vol-up">+10%</button>
+        <button class="dock-btn tone-err" type="button" data-smeargle-id="test-vol-mute" data-action="vol-mute">Sourdine</button>
+        <button class="dock-btn" type="button" data-smeargle-id="test-brightness" data-action="bright-78">Lum 78%</button>
+        <button class="dock-btn" type="button" data-smeargle-id="test-osd-hide" data-action="osd-hide">Masquer</button>
+        <button class="dock-btn" type="button" id="btn-autohide" data-smeargle-id="test-osd-autohide" data-action="toggle-autohide">Auto-hide</button>
+      </div>
+    </div>
+    <div class="dock-row">
+      <span class="dock-label">Notifs</span>
+      <div class="dock-btns">
+        <button class="dock-btn" type="button" data-smeargle-id="test-add-normal" data-action="add-normal">+ Normale</button>
+        <button class="dock-btn" type="button" data-smeargle-id="test-add-actions" data-action="add-actions">+ Actions</button>
+        <button class="dock-btn tone-err" type="button" data-smeargle-id="test-add-urgent" data-action="add-urgent">+ Urgente</button>
+        <button class="dock-btn" type="button" data-smeargle-id="test-stack-3" data-action="reset-stack">Pile ×3</button>
+        <button class="dock-btn" type="button" data-smeargle-id="test-swipe-demo" data-action="swipe-demo">Swipe →</button>
+        <button class="dock-btn tone-warn" type="button" data-smeargle-id="test-dnd" data-action="toggle-dnd">DND</button>
+        <button class="dock-btn" type="button" data-smeargle-id="test-clear" data-action="clear-all">Vider</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+(() => {
+  const iconBank = document.getElementById('icon-bank');
+  function iconMarkup(name) {
+    const el = iconBank.content.querySelector(`[data-bank="${name}"]`);
+    return el ? el.innerHTML : '';
+  }
+
+  /* ==========================================================================
+     ÉTAT OSD (apparition / disparition / mode-switch interruptibles)
+     ========================================================================== */
+  const osdState = {
+    visible: true,
+    mode: 'volume', // 'volume' | 'brightness'
+    volume: 64,
+    muted: false,
+    brightness: 78,
+    autoHide: false
+  };
+
+  let osdHideTimer = null;
+  let osdLeaveTimer = null;
+  let lastOsdKey = 'volume:false';
+
+  const osdCard = document.getElementById('osd-card');
+  const osdTile = document.getElementById('osd-tile');
+  const osdTitle = document.getElementById('osd-title');
+  const osdSub = document.getElementById('osd-sub');
+  const osdGhost = document.getElementById('osd-ghost');
+  const osdFill = document.getElementById('osd-fill');
+  const osdValue = document.getElementById('osd-value');
+  const dockFeedback = document.getElementById('dock-feedback');
+  const btnAutoHide = document.getElementById('btn-autohide');
+
+  function setFeedback(msg) {
+    dockFeedback.textContent = msg;
+  }
+
+  function scheduleOsdAutoHide() {
+    clearTimeout(osdHideTimer);
+    if (osdState.autoHide && osdState.visible) {
+      osdHideTimer = setTimeout(() => {
+        hideOsd();
+      }, 2400);
+    }
+  }
+
+  function hideOsd() {
+    clearTimeout(osdHideTimer);
+    if (!osdState.visible) return;
+    osdState.visible = false;
+    osdCard.classList.remove('entering', 'pulse', 'mode-switch');
+    osdCard.classList.add('leaving');
+    clearTimeout(osdLeaveTimer);
+    osdLeaveTimer = setTimeout(() => {
+      if (!osdState.visible) {
+        osdCard.classList.remove('visible', 'leaving');
+      }
+    }, 160);
+    setFeedback('OSD masqué');
+  }
+
+  function renderOsd(pulse = false) {
+    if (!osdState.visible) {
+      hideOsd();
+      return;
+    }
+
+    const wasHidden = !osdCard.classList.contains('visible') || osdCard.classList.contains('leaving');
+    clearTimeout(osdLeaveTimer);
+    osdCard.classList.remove('leaving');
+
+    const isMuted = osdState.mode === 'volume' && osdState.muted;
+    const osdKey = `${osdState.mode}:${isMuted}`;
+    const modeChanged = osdKey !== lastOsdKey;
+    lastOsdKey = osdKey;
+
+    osdCard.classList.toggle('is-muted', isMuted);
+    osdCard.classList.add('visible');
+
+    if (osdState.mode === 'volume') {
+      if (isMuted) {
+        osdTile.innerHTML = iconMarkup('volume-x');
+        osdTitle.textContent = 'SOURDINE';
+        osdSub.textContent = `COUPÉ · MÉM. ${osdState.volume}%`;
+        osdGhost.style.width = `${osdState.volume}%`;
+        osdFill.style.width = '0%';
+        osdValue.textContent = 'MUET';
+      } else {
+        const iconName = osdState.volume === 0 ? 'volume-x' : (osdState.volume < 40 ? 'volume-1' : 'volume-2');
+        osdTile.innerHTML = iconMarkup(iconName);
+        osdTitle.textContent = 'VOLUME';
+        osdSub.textContent = 'SORTIE · CASQUE';
+        osdGhost.style.width = `${osdState.volume}%`;
+        osdFill.style.width = `${osdState.volume}%`;
+        osdValue.innerHTML = `${osdState.volume}<span class="unit">%</span>`;
+      }
+    } else {
+      osdTile.innerHTML = iconMarkup('sun');
+      osdTitle.textContent = 'LUMINOSITÉ';
+      osdSub.textContent = 'ÉCRAN · DP-1';
+      osdGhost.style.width = `${osdState.brightness}%`;
+      osdFill.style.width = `${osdState.brightness}%`;
+      osdValue.innerHTML = `${osdState.brightness}<span class="unit">%</span>`;
+    }
+
+    if (wasHidden) {
+      osdCard.classList.remove('entering', 'pulse', 'mode-switch');
+      void osdCard.offsetWidth;
+      osdCard.classList.add('entering');
+    } else if (pulse) {
+      osdCard.classList.remove('pulse', 'mode-switch');
+      void osdCard.offsetWidth;
+      osdCard.classList.add('pulse');
+      if (modeChanged) osdCard.classList.add('mode-switch');
+    }
+
+    scheduleOsdAutoHide();
+  }
+
+  /* ==========================================================================
+     ÉTAT NOTIFICATIONS (org.freedesktop.Notifications)
+     ========================================================================== */
+  let nextId = 100;
+  let dndActive = false;
+  let dndHeldCount = 0;
+
+  function initialStack() {
+    return [
+      {
+        id: 'notif-urgent',
+        smeargleId: 'notif-urgent',
+        urgency: 'critical',
+        app: 'Système',
+        icon: 'triangle-alert',
+        time: 'à l\'instant',
+        title: 'Batterie critique — 7 %',
+        body: 'Branchez l\'alimentation secteur. Mise en veille automatique dans 90 secondes.',
+        actions: [
+          { id: 'power', label: 'Mode éco', primary: true },
+          { id: 'dismiss', label: 'Ignorer', primary: false }
+        ],
+        timeoutProgress: null
+      },
+      {
+        id: 'notif-actions',
+        smeargleId: 'notif-actions',
+        urgency: 'normal',
+        app: 'GitHub',
+        icon: 'git-pull-request',
+        time: 'il y a 1 min',
+        title: 'PR #142 prête pour revue',
+        body: 'feat(shell): pipeline SDF -7° pour OSD et toasts Wayland — CI verte.',
+        actions: [
+          { id: 'open', label: 'Ouvrir', primary: true, icon: 'external-link' },
+          { id: 'ignore', label: 'Ignorer', primary: false }
+        ],
+        timeoutProgress: 74
+      },
+      {
+        id: 'notif-normal',
+        smeargleId: 'notif-normal',
+        urgency: 'normal',
+        app: 'Element',
+        icon: 'message-square',
+        time: 'il y a 3 min',
+        title: 'Lina · #milotic-dev',
+        body: 'Les captures iced_test du Lot 3 sont toutes vertes sur gardevoir.',
+        actions: [],
+        timeoutProgress: 46
+      }
+    ];
+  }
+
+  let notifications = initialStack();
+
+  const notifList = document.getElementById('notif-list');
+  const notifToolbar = document.getElementById('notif-toolbar');
+  const toolbarCount = document.getElementById('toolbar-count');
+  const btnDnd = document.getElementById('btn-dnd');
+  const btnDndLabel = document.getElementById('btn-dnd-label');
+  const btnClearAll = document.getElementById('btn-clear-all');
+  const dndBanner = document.getElementById('dnd-banner');
+  const dndHeldEl = document.getElementById('dnd-held-count');
+
+  function visibleNotifications() {
+    if (!dndActive) return notifications;
+    return notifications.filter(n => n.urgency === 'critical');
+  }
+
+  function renderNotifications(animateIds = new Set()) {
+    /* Capture FLIP des positions existantes pour glissement fluide de la pile */
+    const prevTops = new Map();
+    notifList.querySelectorAll('.toast[data-id]').forEach((el) => {
+      prevTops.set(el.dataset.id, el.getBoundingClientRect().top);
+    });
+
+    const visible = visibleNotifications();
+    const hiddenCount = notifications.length - visible.length + dndHeldCount;
+
+    notifToolbar.classList.toggle('is-dnd', dndActive);
+    btnDnd.classList.toggle('active-dnd', dndActive);
+    btnDnd.setAttribute('aria-pressed', String(dndActive));
+
+    if (dndActive) {
+      btnDndLabel.innerHTML = `${iconMarkup('bell-off')} DND ON`;
+      toolbarCount.innerHTML = `NE PAS DÉRANGER <em>· ${visible.length} urg.</em>`;
+      dndBanner.hidden = false;
+      dndHeldEl.textContent = hiddenCount <= 1
+        ? `${hiddenCount} notification retenue`
+        : `${hiddenCount} notifications retenues`;
+    } else {
+      btnDndLabel.innerHTML = `${iconMarkup('bell-off')} DND`;
+      const n = visible.length;
+      toolbarCount.textContent = n === 0
+        ? 'AUCUNE NOTIFICATION'
+        : (n === 1 ? '1 NOTIFICATION' : `${n} NOTIFICATIONS`);
+      dndBanner.hidden = true;
+    }
+
+    btnClearAll.disabled = visible.length === 0;
+
+    notifList.innerHTML = '';
+    visible.forEach((n) => {
+      const card = document.createElement('article');
+      const hasActions = Boolean(n.actions && n.actions.length && n.urgency !== 'critical');
+      const shouldEnter = animateIds.has(n.id);
+      card.className = `toast${n.urgency === 'critical' ? ' is-urgent' : ''}${hasActions ? ' has-actions' : ''}${shouldEnter ? ' entering' : ''}`;
+      card.dataset.id = n.id;
+      if (n.smeargleId) card.dataset.smeargleId = n.smeargleId;
+
+      const actionsHtml = n.actions && n.actions.length
+        ? `<div class="toast-actions">
+            ${n.actions.map((a) => {
+              const sid = n.smeargleId === 'notif-actions'
+                ? (a.id === 'open' ? ' data-smeargle-id="btn-action-open"' : ' data-smeargle-id="btn-action-ignore"')
+                : '';
+              const ic = a.icon ? iconMarkup(a.icon) : '';
+              return `<button type="button" class="toast-btn${a.primary ? ' primary' : ''}" data-notif-action="${a.id}" data-notif-primary="${a.primary ? '1' : '0'}" data-notif-id="${n.id}"${sid}><span>${ic}${a.label}</span></button>`;
+            }).join('')}
+          </div>`
+        : '';
+
+      const footerHtml = n.urgency === 'critical'
+        ? ''
+        : `<div class="toast-timeout-rail" aria-hidden="true"><div class="toast-timeout-bar" style="--progress: ${n.timeoutProgress ?? 78}%;"></div></div>`;
+
+      const persistHtml = n.urgency === 'critical'
+        ? `<div class="toast-persist-note">Sans timeout automatique · Action requise</div>`
+        : '';
+
+      card.innerHTML = `
+        <div class="toast-swipe-hint" aria-hidden="true">Relâcher · Fermer →</div>
+        <div class="toast-sheen" aria-hidden="true"></div>
+        <div class="toast-body">
+          <div class="toast-head">
+            <div class="toast-app-tile">${iconMarkup(n.icon)}</div>
+            <div class="toast-head-meta">
+              <span class="toast-app-name">${n.app}</span>
+              ${n.urgency === 'critical' ? '<span class="toast-badge-urgent">URGENT</span>' : ''}
+              <span class="toast-time">${n.time}</span>
+            </div>
+            <button type="button" class="toast-close" data-close-id="${n.id}" aria-label="Fermer la notification">${iconMarkup('x')}</button>
+          </div>
+          <div class="toast-content">
+            <div class="toast-title">${n.title}</div>
+            <div class="toast-text">${n.body}</div>
+            ${persistHtml}
+          </div>
+          ${actionsHtml}
+        </div>
+        ${footerHtml}
+      `;
+      notifList.appendChild(card);
+    });
+
+    /* Application FLIP sur les cartes conservées qui ont changé de hauteur */
+    if (prevTops.size > 0) {
+      notifList.querySelectorAll('.toast[data-id]').forEach((el) => {
+        const id = el.dataset.id;
+        if (animateIds.has(id) || !prevTops.has(id)) return;
+        const dy = prevTops.get(id) - el.getBoundingClientRect().top;
+        if (Math.abs(dy) > 1) {
+          el.style.transition = 'none';
+          el.style.transform = `skewX(-7deg) translateY(${dy}px)`;
+          void el.offsetWidth;
+          el.style.transition = 'transform 200ms cubic-bezier(.15, .82, .22, 1)';
+          el.style.transform = '';
+          setTimeout(() => {
+            el.style.transition = '';
+          }, 210);
+        }
+      });
+    }
+  }
+
+  function dismissNotification(id, reason, opts = {}) {
+    const el = notifList.querySelector(`[data-id="${id}"]`);
+    const removeNow = () => {
+      notifications = notifications.filter(n => n.id !== id);
+      renderNotifications();
+    };
+    if (!el) {
+      removeNow();
+      if (reason) setFeedback(reason);
+      return;
+    }
+
+    if (opts.swiped) {
+      el.classList.remove('is-dragging');
+      el.classList.add('leaving-swipe');
+      el.style.transform = 'skewX(-7deg) translateX(480px)';
+      el.style.opacity = '0';
+      setTimeout(removeNow, 155);
+    } else if (opts.confirm) {
+      el.classList.add('confirming');
+      setTimeout(() => {
+        el.classList.add('leaving');
+        setTimeout(removeNow, 165);
+      }, 150);
+    } else {
+      el.classList.add('leaving');
+      setTimeout(removeNow, 165);
+    }
+    if (reason) setFeedback(reason);
+  }
+
+  /* ==========================================================================
+     SWIPE-TO-DISMISS SUR LES NOTIFICATIONS (souris + tactile)
+     ========================================================================== */
+  const SWIPE_THRESHOLD = 105;
+  let swipeSession = null;
+
+  notifList.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.target.closest('button')) return;
+    const card = e.target.closest('.toast[data-id]');
+    if (!card || card.classList.contains('leaving') || card.classList.contains('leaving-swipe')) return;
+
+    card.classList.remove('entering', 'swipe-ready');
+    card.classList.add('is-dragging');
+    card.setPointerCapture(e.pointerId);
+    swipeSession = {
+      card,
+      id: card.dataset.id,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      lastX: e.clientX,
+      lastT: performance.now(),
+      dx: 0,
+      vx: 0
+    };
+  });
+
+  notifList.addEventListener('pointermove', (e) => {
+    if (!swipeSession || e.pointerId !== swipeSession.pointerId) return;
+    const now = performance.now();
+    const rawDx = e.clientX - swipeSession.startX;
+    /* Résistance douce vers la gauche, suivi 1:1 vers la droite */
+    const dx = rawDx >= 0 ? rawDx : rawDx * 0.22;
+    const dt = Math.max(1, now - swipeSession.lastT);
+    swipeSession.vx = (e.clientX - swipeSession.lastX) / dt;
+    swipeSession.lastX = e.clientX;
+    swipeSession.lastT = now;
+    swipeSession.dx = dx;
+
+    const progress = Math.min(1, Math.max(0, dx / 280));
+    swipeSession.card.style.transform = `skewX(-7deg) translateX(${dx}px)`;
+    swipeSession.card.style.opacity = String(Math.max(0.28, 1 - progress * 0.65));
+    swipeSession.card.classList.toggle('swipe-ready', dx >= SWIPE_THRESHOLD);
+  });
+
+  function finishSwipe(e) {
+    if (!swipeSession || e.pointerId !== swipeSession.pointerId) return;
+    const { card, id, dx, vx } = swipeSession;
+    swipeSession = null;
+    try { card.releasePointerCapture(e.pointerId); } catch (_) {}
+
+    if (dx >= SWIPE_THRESHOLD || (dx > 48 && vx > 0.55)) {
+      dismissNotification(id, 'Notification fermée par swipe →', { swiped: true });
+    } else {
+      card.classList.remove('is-dragging', 'swipe-ready');
+      card.style.transform = '';
+      card.style.opacity = '';
+    }
+  }
+
+  notifList.addEventListener('pointerup', finishSwipe);
+  notifList.addEventListener('pointercancel', finishSwipe);
+
+  function pushNotification(kind) {
+    nextId += 1;
+    let item;
+    if (kind === 'urgent') {
+      item = {
+        id: `n-${nextId}`,
+        urgency: 'critical',
+        app: 'Système',
+        icon: 'triangle-alert',
+        time: 'à l\'instant',
+        title: 'Température GPU élevée — 89 °C',
+        body: 'Ventilation passée en courbe performance sur gardevoir.',
+        actions: [
+          { id: 'inspect', label: 'Inspecter', primary: true },
+          { id: 'dismiss', label: 'Ignorer', primary: false }
+        ],
+        timeoutProgress: null
+      };
+    } else if (kind === 'actions') {
+      item = {
+        id: `n-${nextId}`,
+        urgency: 'normal',
+        app: 'GitHub',
+        icon: 'git-pull-request',
+        time: 'à l\'instant',
+        title: 'Build NixOS terminé',
+        body: 'nixos-rebuild dry-build gardevoir validé sans avertissement.',
+        actions: [
+          { id: 'open', label: 'Ouvrir', primary: true, icon: 'external-link' },
+          { id: 'ignore', label: 'Ignorer', primary: false }
+        ],
+        timeoutProgress: 90
+      };
+    } else {
+      item = {
+        id: `n-${nextId}`,
+        urgency: 'normal',
+        app: 'Kitty',
+        icon: 'terminal',
+        time: 'à l\'instant',
+        title: 'cargo test — 48/48 passés',
+        body: 'Suite hors écran milotic-shell terminée en 2,4 s.',
+        actions: [],
+        timeoutProgress: 86
+      };
+    }
+
+    if (dndActive && item.urgency !== 'critical') {
+      dndHeldCount += 1;
+      renderNotifications();
+      setFeedback(`DND : "${item.title}" mise en attente`);
+      return;
+    }
+
+    notifications = [item, ...notifications].slice(0, 4);
+    renderNotifications(new Set([item.id]));
+    setFeedback(`Notif ajoutée : ${item.app}`);
+  }
+
+  /* Événements délégués sur la pile */
+  notifList.addEventListener('click', (e) => {
+    const closeBtn = e.target.closest('[data-close-id]');
+    if (closeBtn) {
+      dismissNotification(closeBtn.dataset.closeId, 'Notification fermée');
+      return;
+    }
+    const actionBtn = e.target.closest('[data-notif-action]');
+    if (actionBtn) {
+      const id = actionBtn.dataset.notifId;
+      const isPrimary = actionBtn.dataset.notifPrimary === '1';
+      dismissNotification(id, `Action « ${actionBtn.textContent.trim()} » déclenchée`, { confirm: isPrimary });
+    }
+  });
+
+  btnDnd.addEventListener('click', () => {
+    dndActive = !dndActive;
+    if (!dndActive) dndHeldCount = 0;
+    renderNotifications();
+    setFeedback(dndActive ? 'Ne pas déranger activé' : 'Ne pas déranger désactivé');
+  });
+
+  btnClearAll.addEventListener('click', () => {
+    if (dndActive) {
+      notifications = notifications.filter(n => n.urgency !== 'critical');
+    } else {
+      notifications = [];
+      dndHeldCount = 0;
+    }
+    renderNotifications();
+    setFeedback('Pile de notifications effacée');
+  });
+
+  /* Événements du Labo de test Lot 4 */
+  document.getElementById('test-dock').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+    switch (action) {
+      case 'vol-down':
+        osdState.visible = true;
+        osdState.mode = 'volume';
+        osdState.muted = false;
+        osdState.volume = Math.max(0, osdState.volume - 10);
+        renderOsd(true);
+        setFeedback(`OSD Volume : ${osdState.volume} %`);
+        break;
+      case 'vol-64':
+        osdState.visible = true;
+        osdState.mode = 'volume';
+        osdState.muted = false;
+        osdState.volume = 64;
+        renderOsd(true);
+        setFeedback('OSD Volume : 64 %');
+        break;
+      case 'vol-up':
+        osdState.visible = true;
+        osdState.mode = 'volume';
+        osdState.muted = false;
+        osdState.volume = Math.min(100, osdState.volume + 10);
+        renderOsd(true);
+        setFeedback(`OSD Volume : ${osdState.volume} %`);
+        break;
+      case 'vol-mute':
+        osdState.visible = true;
+        osdState.mode = 'volume';
+        osdState.muted = !osdState.muted;
+        renderOsd(true);
+        setFeedback(osdState.muted ? 'OSD Volume : Sourdine' : `OSD Volume : ${osdState.volume} %`);
+        break;
+      case 'bright-78':
+        osdState.visible = true;
+        osdState.mode = 'brightness';
+        osdState.brightness = 78;
+        renderOsd(true);
+        setFeedback('OSD Luminosité : 78 %');
+        break;
+      case 'osd-hide':
+        hideOsd();
+        break;
+      case 'toggle-autohide':
+        osdState.autoHide = !osdState.autoHide;
+        btnAutoHide.classList.toggle('is-on', osdState.autoHide);
+        scheduleOsdAutoHide();
+        setFeedback(osdState.autoHide ? 'Auto-hide OSD activé (2,4 s)' : 'Auto-hide OSD désactivé');
+        break;
+      case 'add-normal':
+        pushNotification('normal');
+        break;
+      case 'add-actions':
+        pushNotification('actions');
+        break;
+      case 'add-urgent':
+        pushNotification('urgent');
+        break;
+      case 'reset-stack':
+        dndActive = false;
+        dndHeldCount = 0;
+        notifications = initialStack();
+        renderNotifications(new Set(notifications.map(n => n.id)));
+        setFeedback('Pile ×3 restaurée');
+        break;
+      case 'swipe-demo': {
+        const target = notifList.querySelector('[data-smeargle-id="notif-normal"]') || notifList.querySelector('.toast');
+        if (target) {
+          const isAlready = target.classList.contains('swipe-ready');
+          if (isAlready) {
+            dismissNotification(target.dataset.id, 'Notification fermée par swipe →', { swiped: true });
+          } else {
+            target.classList.remove('entering');
+            target.classList.add('is-dragging', 'swipe-ready');
+            target.style.transform = 'skewX(-7deg) translateX(132px)';
+            target.style.opacity = '0.86';
+            setFeedback('Swipe > seuil : relâcher');
+          }
+        }
+        break;
+      }
+      case 'toggle-dnd':
+        dndActive = !dndActive;
+        if (!dndActive) dndHeldCount = 0;
+        renderNotifications();
+        setFeedback(dndActive ? 'DND activé' : 'DND désactivé');
+        break;
+      case 'clear-all':
+        notifications = [];
+        dndHeldCount = 0;
+        renderNotifications();
+        setFeedback('Toutes les notifications effacées');
+        break;
+    }
+  });
+
+  /* Raccourcis clavier pratiques pour tester rapidement */
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'm' || e.key === 'M') {
+      osdState.visible = true;
+      osdState.mode = 'volume';
+      osdState.muted = !osdState.muted;
+      renderOsd(true);
+    } else if (e.key === 'b' || e.key === 'B') {
+      osdState.visible = true;
+      osdState.mode = 'brightness';
+      renderOsd(true);
+    } else if (e.key === 'd' || e.key === 'D') {
+      dndActive = !dndActive;
+      renderNotifications();
+    }
+  });
+
+  renderOsd(false);
+  renderNotifications();
+})();
+</script>
+</body>
+</html>

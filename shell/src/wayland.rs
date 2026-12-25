@@ -37,6 +37,36 @@ pub fn fullscreen_panel(output: String) -> NewLayerShellSettings {
     }
 }
 
+/// Surface dédiée à l'OSD (bas-centre, Layer::Overlay, totalement transparente aux événements).
+pub fn osd_surface(output: String) -> NewLayerShellSettings {
+    NewLayerShellSettings {
+        size: Some((520, 152)),
+        layer: Layer::Overlay,
+        anchor: Anchor::Bottom,
+        exclusive_zone: Some(0),
+        margin: Some((0, 0, 16, 0)),
+        keyboard_interactivity: KeyboardInteractivity::None,
+        output_option: OutputOption::OutputName(output),
+        events_transparent: true,
+        namespace: Some("milotic-osd".into()),
+    }
+}
+
+/// Surface dédiée à la pile de notifications (haut-droite, Layer::Overlay, sans focus clavier).
+pub fn notifications_surface(output: String) -> NewLayerShellSettings {
+    NewLayerShellSettings {
+        size: Some((500, 780)),
+        layer: Layer::Overlay,
+        anchor: Anchor::Top | Anchor::Right,
+        exclusive_zone: Some(0),
+        margin: Some((12, 0, 0, 0)),
+        keyboard_interactivity: KeyboardInteractivity::None,
+        output_option: OutputOption::OutputName(output),
+        events_transparent: false,
+        namespace: Some("milotic-notifications".into()),
+    }
+}
+
 pub fn top_strip(output: String, px: u32) -> NewLayerShellSettings {
     NewLayerShellSettings {
         size: Some((0, px)),

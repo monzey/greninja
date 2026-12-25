@@ -55,13 +55,13 @@ fn sd_speed_marks(p: vec2f, band_w: f32, band_h: f32) -> f32 {
 }
 
 fn cov_fill(d: f32) -> f32 {
-    let aa = max(fwidth(d), 0.75);
+    let aa = max(fwidth(d) * 0.5, 0.5);
     return 1.0 - smoothstep(-aa, aa, d);
 }
 
 fn cov_stroke(d: f32, width: f32) -> f32 {
     let sd = abs(d) - width * 0.5;
-    let aa = max(fwidth(sd), 0.75);
+    let aa = max(fwidth(sd) * 0.5, 0.5);
     return 1.0 - smoothstep(-aa, aa, sd);
 }
 
@@ -442,6 +442,223 @@ fn over(dst: vec4f, rgb: vec3f, a: f32) -> vec4f {
         out = over(out, ink, cov_fill(d_sh) * alpha);
         let d_mk = sd_speed_marks(p, band_w, band_h);
         out = over(out, tint, cov_fill(d_mk) * alpha);
+    } else if kind == 10 {
+        // OsdCard: -7deg card with 3px border, 2px ink halo, -4px tone echo, -6px ink echo,
+        // 0.96 #081623 fill, diagonal slice sheen, top glint, optional scaleX, and 31deg speed marks.
+        let sx = max(u.extra.x, 0.5);
+        let p_osd = vec2f((p.x - size.x * 0.5) / sx + size.x * 0.5, p.y);
+        let d_osd = sd_para(p_osd, size, inset);
+        let half_line = line * 0.5;
+        let far = 6.0 * s;
+        let d_far = sd_para(p_osd - vec2f(-far, far), size, inset) - half_line;
+        out = over(out, ink, cov_fill(d_far) * alpha);
+
+        let echo = 4.0 * s;
+        let d_echo = sd_para(p_osd - vec2f(-echo, echo), size, inset) - half_line;
+        out = over(out, tint, cov_fill(d_echo) * alpha);
+
+        let d_halo = d_osd - (half_line + 2.0 * scale);
+        out = over(out, ink, cov_fill(d_halo) * alpha);
+
+        let fill_cov = cov_fill(d_osd);
+        let fill_rgb = vec3f(8.0 / 255.0, 22.0 / 255.0, 35.0 / 255.0);
+        out = over(out, fill_rgb, fill_cov * 0.96 * alpha);
+
+        // Diagonal slice sheen (osdSlice)
+        if slice_t > 0.0 && slice_t < 1.0 && fill_cov > 0.0 {
+            let skew = size.y * TAN20;
+            let center_x = size.x * (2.3 * slice_t - 0.65) - skew * 0.5;
+            let extent = (size.x + skew) * 0.14;
+            let nx = 0.9396926;
+            let ny = 0.3420201;
+            let dist = abs((p_osd.x - center_x) * nx + p_osd.y * ny);
+            let band = max(0.0, 1.0 - dist / max(extent, 1.0));
+            let sheen_rgb = mix(tint, vec3f(238.0 / 255.0, 250.0 / 255.0, 1.0), band);
+            out = over(out, sheen_rgb, band * 0.30 * (1.0 - slice_t) * fill_cov * alpha);
+        }
+
+        // Crisp analytic 3px border
+        out = over(out, tint, cov_stroke(d_osd, line) * alpha);
+
+        // Top-edge glint (osdGlint)
+        if edge_t > 0.0 && edge_t < 1.0 {
+            let lean = (size.y - 2.0 * inset) * LEAN;
+            let span = size.x - lean - 2.0 * inset;
+            let ew = span * 0.48;
+            let ex0 = lean + inset + span * (edge_t * 1.15 - 0.15);
+            if p_osd.x >= ex0 && p_osd.x <= min(size.x - inset, ex0 + ew) {
+                let ey = abs(p_osd.y - inset) - half_line;
+                let y_cov = cov_fill(ey);
+                let t = (p_osd.x - ex0) / max(ew, 1.0);
+                let tri = 1.0 - abs(2.0 * t - 1.0);
+                out = over(out, vec3f(1.0), tri * y_cov * (1.0 - edge_t) * 0.95 * alpha);
+            }
+        }
+
+        // 3 oblique 31deg speed marks matching LauncherCard / WorkspaceCard (no black backing box)
+        let band_w = 66.0 * s;
+        let band_h = 8.0 * s;
+        let top_y = inset - half_line - 3.5 * s;
+        let origin = vec2f(size.x - inset - 20.0 * s - band_w, top_y);
+        let mp = p_osd - origin;
+        let d_sh = sd_speed_marks(mp - vec2f(2.0 * s, 2.0 * s), band_w, band_h);
+        out = over(out, ink, cov_fill(d_sh) * alpha);
+        let d_mk = sd_speed_marks(mp, band_w, band_h);
+        out = over(out, tint, cov_fill(d_mk) * alpha);
+    } else if kind == 11 {
+        // NotifToolbar: -7deg bar, 2px border (steel or warn when DND), 2px ink halo, shadow/echo.
+        let half_line = line * 0.5;
+        let is_dnd = is_active > 0.5;
+        if is_dnd {
+            let far = 5.0 * s;
+            let d_far = sd_para(p - vec2f(-far, far), size, inset) - half_line;
+            out = over(out, ink, cov_fill(d_far) * alpha);
+            let echo = 3.0 * s;
+            let d_echo = sd_para(p - vec2f(-echo, echo), size, inset) - half_line;
+            out = over(out, tint, cov_fill(d_echo) * alpha);
+        } else {
+            let sh = 3.0 * s;
+            let d_sh = sd_para(p - vec2f(-sh, sh), size, inset) - half_line;
+            out = over(out, ink, cov_fill(d_sh) * alpha);
+        }
+        let d_halo = d - (half_line + 2.0 * scale);
+        out = over(out, ink, cov_fill(d_halo) * alpha);
+        let fill_rgb = vec3f(8.0 / 255.0, 22.0 / 255.0, 35.0 / 255.0);
+        out = over(out, fill_rgb, cov_fill(d) * 0.94 * alpha);
+        out = over(out, tint, cov_stroke(d, line) * alpha);
+    } else if kind == 12 {
+        // NotifToast: 3-tier -7deg notification card (passive steel, interactive cyan, urgent #ff887f).
+        let urgency = i32(u.extra.x + 0.5);
+        let timeout_prog = u.extra.y;
+        let has_actions = u.extra.z > 0.5;
+        let confirming = u.extra.w > 0.5;
+        let is_urgent = urgency >= 2;
+        let half_line = line * 0.5;
+
+        let steel = vec3f(113.0 / 255.0, 146.0 / 255.0, 171.0 / 255.0);
+        let err = vec3f(1.0, 136.0 / 255.0, 127.0 / 255.0);
+        let green = vec3f(115.0 / 255.0, 249.0 / 255.0, 188.0 / 255.0);
+        let swipe_ready = is_active > 0.5 && !is_urgent;
+        let hover_t = clamp(lit, 0.0, 1.0);
+
+        let hover_border_target = select(vec3f(165.0 / 255.0, 191.0 / 255.0, 212.0 / 255.0), cyan, has_actions);
+        let normal_border = mix(steel, hover_border_target, hover_t);
+        let border_rgb = select(
+            select(
+                select(normal_border, err, is_urgent),
+                err,
+                swipe_ready,
+            ),
+            green,
+            confirming,
+        );
+        let left_rgb = select(
+            select(
+                select(select(steel, cyan, has_actions), err, is_urgent),
+                err,
+                swipe_ready,
+            ),
+            green,
+            confirming,
+        );
+
+        if is_urgent || swipe_ready {
+            let far = 6.0 * s;
+            let d_far = sd_para(p - vec2f(-far, far), size, inset) - half_line;
+            out = over(out, ink, cov_fill(d_far) * alpha);
+            let echo = 4.0 * s;
+            let d_echo = sd_para(p - vec2f(-echo, echo), size, inset) - half_line;
+            out = over(out, err, cov_fill(d_echo) * alpha);
+        } else {
+            let sh = 4.0 * s;
+            let d_sh = sd_para(p - vec2f(-sh, sh), size, inset) - half_line;
+            out = over(out, ink, cov_fill(d_sh) * alpha);
+        }
+
+        let d_halo = d - (half_line + 2.0 * scale);
+        out = over(out, ink, cov_fill(d_halo) * alpha);
+
+        let fill_cov = cov_fill(d);
+        let fill_rgb = vec3f(8.0 / 255.0, 22.0 / 255.0, 35.0 / 255.0);
+        out = over(out, fill_rgb, fill_cov * 0.96 * alpha);
+
+        // Diagonal slice sheen (toastSlice)
+        if slice_t > 0.0 && slice_t < 1.0 && fill_cov > 0.0 {
+            let skew = size.y * TAN20;
+            let center_x = size.x * (2.3 * slice_t - 0.65) - skew * 0.5;
+            let extent = (size.x + skew) * 0.16;
+            let nx = 0.9396926;
+            let ny = 0.3420201;
+            let dist = abs((p.x - center_x) * nx + p.y * ny);
+            let band = max(0.0, 1.0 - dist / max(extent, 1.0));
+            let sheen_base = select(select(cyan, err, is_urgent), green, confirming);
+            let sheen_rgb = mix(sheen_base, vec3f(238.0 / 255.0, 250.0 / 255.0, 1.0), band);
+            out = over(out, sheen_rgb, band * 0.28 * (1.0 - slice_t) * fill_cov * alpha);
+        }
+
+        // Bottom 2px timeout rail for non-critical notifications (inset above bottom border)
+        if !is_urgent && timeout_prog >= 0.0 && fill_cov > 0.0 {
+            let rail_h = 2.0 * scale;
+            let rail_bot = size.y - inset - half_line - 1.0 * scale;
+            let rail_top = rail_bot - rail_h;
+            let d_rail_y = max(rail_top - p.y, p.y - rail_bot);
+            let rail_cov = cov_fill(d_rail_y) * fill_cov;
+            if rail_cov > 0.001 {
+                let left_at_y = inset + (size.y - inset - p.y) * LEAN;
+                let right_at_y = size.x - inset - (p.y - inset) * LEAN;
+                let u_x = clamp((p.x - left_at_y) / max(right_at_y - left_at_y, 1.0), 0.0, 1.0);
+                let rail_bg = vec3f(16.0 / 255.0, 36.0 / 255.0, 54.0 / 255.0);
+                out = over(out, rail_bg, rail_cov * alpha);
+                if u_x <= timeout_prog {
+                    let bar_rgb = mix(cyan, vec3f(1.0), hover_t);
+                    out = over(out, bar_rgb, rail_cov * alpha);
+                }
+            }
+        }
+
+        // Outer border
+        out = over(out, border_rgb, cov_stroke(d, line) * alpha);
+
+        // Thicker left accent bar (4px normal/actions, 5px urgent)
+        let left_w = select(4.0, 5.0, is_urgent) * scale;
+        let left_at_y = inset + (size.y - inset - p.y) * LEAN;
+        let d_left_x = max((left_at_y - half_line - p.x) * COS7, (p.x - (left_at_y - half_line + left_w)) * COS7);
+        let d_left_y = max(inset - half_line - p.y, p.y - (size.y - inset + half_line));
+        let d_left = max(d_left_x, d_left_y);
+        out = over(out, left_rgb, cov_fill(d_left) * alpha);
+
+        // Top-right 31deg 3-bar speed marks matching LauncherCard / WorkspaceCard (no black backing box)
+        if is_urgent {
+            let band_w = 66.0 * s;
+            let band_h = 8.0 * s;
+            let top_y = inset - half_line - 3.5 * s;
+            let origin = vec2f(size.x - inset - 20.0 * s - band_w, top_y);
+            let mp = p - origin;
+            let d_sh = sd_speed_marks(mp - vec2f(2.0 * s, 2.0 * s), band_w, band_h);
+            out = over(out, ink, cov_fill(d_sh) * alpha);
+            let d_mk = sd_speed_marks(mp, band_w, band_h);
+            out = over(out, err, cov_fill(d_mk) * alpha);
+        }
+    } else if kind == 13 {
+        // DndBanner: -7deg amber card, 2px #ffbf65 border, 4px left bar, 2px ink halo, -3px shadow.
+        let half_line = line * 0.5;
+        let sh = 3.0 * s;
+        let d_sh = sd_para(p - vec2f(-sh, sh), size, inset) - half_line;
+        out = over(out, ink, cov_fill(d_sh) * alpha);
+
+        let d_halo = d - (half_line + 2.0 * scale);
+        out = over(out, ink, cov_fill(d_halo) * alpha);
+
+        let fill_rgb = vec3f(8.0 / 255.0, 22.0 / 255.0, 35.0 / 255.0);
+        out = over(out, fill_rgb, cov_fill(d) * 0.94 * alpha);
+        out = over(out, tint, cov_stroke(d, line) * alpha);
+
+        let left_w = 4.0 * scale;
+        let left_at_y = inset + (size.y - inset - p.y) * LEAN;
+        let d_left_x = max((left_at_y - half_line - p.x) * COS7, (p.x - (left_at_y - half_line + left_w)) * COS7);
+        let d_left_y = max(inset - half_line - p.y, p.y - (size.y - inset + half_line));
+        let d_left = max(d_left_x, d_left_y);
+        out = over(out, tint, cov_fill(d_left) * alpha);
     }
 
     return out;

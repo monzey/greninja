@@ -56,6 +56,21 @@ pub enum Mode {
     SearchRule,
     EmptyRail,
     EmptyMarks,
+    OsdCard {
+        scale_x: f32,
+    },
+    NotifToolbar {
+        dnd: bool,
+    },
+    NotifToast {
+        urgency: u8,
+        has_actions: bool,
+        confirming: bool,
+        hover: f32,
+        swipe_ready: bool,
+        timeout_progress: Option<f32>,
+    },
+    DndBanner,
 }
 
 #[derive(Debug, Clone)]
@@ -306,6 +321,27 @@ impl shader::Primitive for PlatePrimitive {
             Mode::SearchRule => (7.0, 0.0, 0.0, [0.0; 4]),
             Mode::EmptyRail => (8.0, 0.0, 0.0, [0.0; 4]),
             Mode::EmptyMarks => (9.0, 0.0, 0.0, [0.0; 4]),
+            Mode::OsdCard { scale_x } => (10.0, 0.0, f32::from(p.active), [scale_x, 0.0, 0.0, 0.0]),
+            Mode::NotifToolbar { dnd } => (11.0, 0.0, f32::from(dnd), [0.0; 4]),
+            Mode::NotifToast {
+                urgency,
+                has_actions,
+                confirming,
+                hover,
+                swipe_ready,
+                timeout_progress,
+            } => (
+                12.0,
+                hover,
+                f32::from(swipe_ready),
+                [
+                    f32::from(urgency),
+                    timeout_progress.unwrap_or(-1.0),
+                    f32::from(has_actions),
+                    f32::from(confirming),
+                ],
+            ),
+            Mode::DndBanner => (13.0, 0.0, 0.0, [0.0; 4]),
         };
         let values: [f32; 24] = [
             bounds.x * scale,

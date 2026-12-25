@@ -67,6 +67,7 @@ Dans une session Linux/Wayland compatible, avec Nix et devenv :
 devenv shell -- cargo run -p milotic-shell --locked -- --help
 devenv shell -- cargo run -p milotic-shell --locked
 devenv shell -- cargo run -p milotic-shell --locked -- --reduced-motion
+devenv shell -- cargo run -p milotic-shell --locked -- --no-notifications-dbus
 ```
 
 Le shell nécessite wlr-layer-shell v3 et wl_output v4. Il n’installe ni service,
@@ -82,9 +83,24 @@ devenv shell -- cargo run -p milotic-shell --locked -- system
 devenv shell -- cargo run -p milotic-shell --locked -- launcher
 devenv shell -- cargo run -p milotic-shell --locked -- panel [ID]
 devenv shell -- cargo run -p milotic-shell --locked -- picker < spec.json
+devenv shell -- cargo run -p milotic-shell --locked -- osd --kind volume --value 64 [--muted]
+devenv shell -- cargo run -p milotic-shell --locked -- notify --title "Titre" --body "Corps" [--urgency low|normal|critical]
+devenv shell -- cargo run -p milotic-shell --locked -- dnd [on|off|toggle]
 devenv shell -- cargo run -p milotic-shell --locked -- focus --output DP-1
 devenv shell -- cargo run -p milotic-shell --locked -- quit
 ```
+
+`osd` affiche l'indicateur bas-centre (`Layer::Overlay`, `events_transparent: true`,
+`keyboard_interactivity: None`, timer réinitialisable de 1,5 s puis repli à 0 % CPU/GPU)
+pour le volume (avec sourdine `#FF887F` et niveau fantôme) ou la luminosité.
+`notify` et `dnd` pilotent la pile de notifications haut-droite (`Layer::Overlay`,
+`exclusive_zone: 0`, sans focus clavier), également exposée via le service D-Bus
+`org.freedesktop.Notifications` (`zbus`) : si un autre démon (ex. Caelestia) possède
+déjà le nom sur la session, le shell bascule proprement en mode passif sans planter
+tout en conservant la CLI `milotic-shell notify`. Les notifications `critical`
+utilisent l'accent `#FF887F`, le motif 3 traits `31°` et n'expirent jamais
+automatiquement ; les autres affichent une barre de timeout mise en pause au survol
+et des boutons d'action inline émettant `ActionInvoked` / `NotificationClosed`.
 
 `spaces`, `system` et `launcher` basculent l’ouverture/fermeture du panneau correspondant
 (avec `--output NOM` optionnel) et peuvent être reliés à un raccourci Hyprland.
@@ -133,9 +149,13 @@ Le test `panel_visual` rend les cinq espaces et le système à 1920 × 1080,
 Le test `launcher_visual` rend le lanceur initial, le scroll vertical anticipé,
 la recherche active, l’état vide et un exemple de panneau générique à 1920 × 1080
 dans `target/visual-candidates/launcher-*-1920.png`.
+Le test `osd_notifications_visual` (`-- --include-ignored`) rend les captures
+`wgpu` de l’OSD (volume, sourdine, luminosité) et de la pile de notifications
+(3 niveaux + DND) dans `target/visual-candidates/lot4-*-1920.png`.
 Les lots visuels sont décrits dans
-[le handoff Ligne de nuit](../docs/design/ligne-de-nuit/handoff.md) et
-[le handoff Lot 3 Lanceur & Panel générique](../docs/design/launcher/handoff.md).
+[le handoff Ligne de nuit](../docs/design/ligne-de-nuit/handoff.md),
+[le handoff Lot 3 Lanceur & Panel générique](../docs/design/launcher/handoff.md) et
+[le handoff Lot 4 OSD & Notifications](../docs/design/osd-notifications/handoff.md).
 Le lockfile retient winit-core/common 0.31.0-beta.2 : beta.4 ne compile
 pas avec iced_exdevtools 0.19.1.
 
@@ -150,4 +170,6 @@ Le changement de fuseau et la veille ont été simulés, sans modifier les préf
 de l’hôte. Aucune déclaration d’accessibilité complète n’est faite.
 
 Le crate unique `milotic-shell` contient les modules `tokens`, `motion`, `motif`,
-`focus`, `system`, `card_panel`, `launcher` et `accessibility`. Le pont Linux AT-SPI est intégré au shell.
+`focus`, `system`, `card_panel`, `launcher`, `osd`, `notifications` et
+`accessibility`. Le pont Linux AT-SPI et le démon D-Bus `org.freedesktop.Notifications`
+sont intégrés au shell.

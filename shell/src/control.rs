@@ -1,7 +1,11 @@
+use crate::{notifications::Urgency, osd::OsdKind};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Run,
     RunReduced,
+    RunNoDbus,
+    RunReducedNoDbus,
     Help,
     Version,
     Focus(String),
@@ -16,20 +20,168 @@ pub enum Command {
         output: Option<String>,
         spec: Option<String>,
     },
+    Osd {
+        kind: OsdKind,
+        value: u8,
+        muted: bool,
+        subtitle: Option<String>,
+        output: Option<String>,
+    },
+    Notify {
+        title: String,
+        body: String,
+        app: Option<String>,
+        urgency: Urgency,
+        actions: Vec<(String, String)>,
+        timeout_ms: Option<i32>,
+    },
+    Dnd(Option<bool>),
     Quit,
 }
+fn parse_osd(args: &[&str]) -> Result<Command, String> {
+    let mut kind: Option<OsdKind> = None;
+    let mut value: Option<u8> = None;
+    let mut muted = false;
+    let mut subtitle: Option<String> = None;
+    let mut output: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i] {
+            "--kind" => {
+                let raw = args.get(i + 1).ok_or("Option --kind sans valeur")?;
+                kind = Some(
+                    OsdKind::parse(raw)
+                        .ok_or_else(|| format!("Type OSD invalide : {raw} (volume|brightness)"))?,
+                );
+                i += 2;
+            }
+            "--value" => {
+                let raw = args.get(i + 1).ok_or("Option --value sans valeur")?;
+                let parsed: u8 = raw
+                    .parse()
+                    .map_err(|_| format!("Valeur OSD invalide : {raw} (0..100)"))?;
+                if parsed > 100 {
+                    return Err(format!("Valeur OSD hors bornes : {parsed} (0..100)"));
+                }
+                value = Some(parsed);
+                i += 2;
+            }
+            "--muted" => {
+                muted = true;
+                i += 1;
+            }
+            "--subtitle" => {
+                let raw = args.get(i + 1).ok_or("Option --subtitle sans valeur")?;
+                if !raw.is_empty() {
+                    subtitle = Some((*raw).into());
+                }
+                i += 2;
+            }
+            "--output" => {
+                let raw = args.get(i + 1).ok_or("Option --output sans valeur")?;
+                if raw.is_empty() {
+                    return Err("Option --output vide".into());
+                }
+                output = Some((*raw).into());
+                i += 2;
+            }
+            other => return Err(format!("Argument OSD invalide : {other}")),
+        }
+    }
+    let kind = kind.ok_or("Option --kind requise (volume|brightness)")?;
+    let value = value.ok_or("Option --value requise (0..100)")?;
+    Ok(Command::Osd {
+        kind,
+        value,
+        muted,
+        subtitle,
+        output,
+    })
+}
+
+fn parse_notify(args: &[&str]) -> Result<Command, String> {
+    let mut title: Option<String> = None;
+    let mut body = String::new();
+    let mut app: Option<String> = None;
+    let mut urgency = Urgency::Normal;
+    let mut actions: Vec<(String, String)> = Vec::new();
+    let mut timeout_ms: Option<i32> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i] {
+            "--title" => {
+                let raw = args.get(i + 1).ok_or("Option --title sans valeur")?;
+                if raw.is_empty() {
+                    return Err("Option --title vide".into());
+                }
+                title = Some((*raw).into());
+                i += 2;
+            }
+            "--body" => {
+                let raw = args.get(i + 1).ok_or("Option --body sans valeur")?;
+                body = (*raw).into();
+                i += 2;
+            }
+            "--app" => {
+                let raw = args.get(i + 1).ok_or("Option --app sans valeur")?;
+                if !raw.is_empty() {
+                    app = Some((*raw).into());
+                }
+                i += 2;
+            }
+            "--urgency" => {
+                let raw = args.get(i + 1).ok_or("Option --urgency sans valeur")?;
+                urgency = Urgency::parse(raw)
+                    .ok_or_else(|| format!("Urgence invalide : {raw} (low|normal|critical)"))?;
+                i += 2;
+            }
+            "--action" => {
+                let raw = args.get(i + 1).ok_or("Option --action sans valeur")?;
+                let (k, l) = raw
+                    .split_once(':')
+                    .filter(|(k, l)| !k.is_empty() && !l.is_empty())
+                    .ok_or_else(|| format!("Action invalide : {raw} (format cle:libelle)"))?;
+                actions.push((k.into(), l.into()));
+                i += 2;
+            }
+            "--timeout" => {
+                let raw = args.get(i + 1).ok_or("Option --timeout sans valeur")?;
+                let ms: i32 = raw
+                    .parse()
+                    .map_err(|_| format!("Timeout invalide : {raw}"))?;
+                timeout_ms = Some(ms);
+                i += 2;
+            }
+            other => return Err(format!("Argument notify invalide : {other}")),
+        }
+    }
+    let title = title.ok_or("Option --title requise")?;
+    Ok(Command::Notify {
+        title,
+        body,
+        app,
+        urgency,
+        actions,
+        timeout_ms,
+    })
+}
+
 pub fn parse(args: &[String]) -> Result<Command, String> {
-    match args
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
+    let slice: Vec<&str> = args.iter().map(String::as_str).collect();
+    match slice.as_slice() {
         [] => Ok(Command::Run),
         ["--reduced-motion"] => Ok(Command::RunReduced),
+        ["--no-notifications-dbus"] => Ok(Command::RunNoDbus),
+        ["--reduced-motion", "--no-notifications-dbus"]
+        | ["--no-notifications-dbus", "--reduced-motion"] => Ok(Command::RunReducedNoDbus),
         ["--help"] => Ok(Command::Help),
         ["--version"] => Ok(Command::Version),
         ["quit"] => Ok(Command::Quit),
+        ["osd", rest @ ..] => parse_osd(rest),
+        ["notify", rest @ ..] => parse_notify(rest),
+        ["dnd"] | ["dnd", "toggle"] => Ok(Command::Dnd(None)),
+        ["dnd", "on"] => Ok(Command::Dnd(Some(true))),
+        ["dnd", "off"] => Ok(Command::Dnd(Some(false))),
         ["spaces"] => Ok(Command::Spaces(None)),
         ["spaces", "--output", name] if !name.is_empty() => {
             Ok(Command::Spaces(Some((*name).into())))
@@ -200,6 +352,91 @@ fn decode_with_limit(bytes: &[u8], max_len: u64) -> Result<Command, &'static str
             .filter(|s| !s.is_empty())
             .map(|s| Command::Focus(s.into()))
             .ok_or("invalid-request"),
+        Some("osd") => {
+            let kind = value
+                .get("kind")
+                .and_then(Value::as_str)
+                .and_then(OsdKind::parse)
+                .ok_or("invalid-request")?;
+            let val = value
+                .get("value")
+                .and_then(Value::as_u64)
+                .filter(|v| *v <= 100)
+                .ok_or("invalid-request")? as u8;
+            let muted = value.get("muted").and_then(Value::as_bool).unwrap_or(false);
+            let subtitle = value
+                .get("subtitle")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let output = value
+                .get("output")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            Ok(Command::Osd {
+                kind,
+                value: val,
+                muted,
+                subtitle,
+                output,
+            })
+        }
+        Some("notify") => {
+            let title = value
+                .get("title")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .ok_or("invalid-request")?;
+            let body = value
+                .get("body")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let app = value
+                .get("app")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let urgency = value
+                .get("urgency")
+                .and_then(Value::as_str)
+                .map(|s| Urgency::parse(s).ok_or("invalid-request"))
+                .transpose()?
+                .unwrap_or(Urgency::Normal);
+            let mut actions = Vec::new();
+            if let Some(arr) = value.get("actions").and_then(Value::as_array) {
+                for item in arr {
+                    let pair = item.as_array().ok_or("invalid-request")?;
+                    if pair.len() != 2 {
+                        return Err("invalid-request");
+                    }
+                    let k = pair[0]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .ok_or("invalid-request")?;
+                    let l = pair[1]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .ok_or("invalid-request")?;
+                    actions.push((k.into(), l.into()));
+                }
+            }
+            let timeout_ms = value
+                .get("timeout_ms")
+                .and_then(Value::as_i64)
+                .map(|v| v as i32);
+            Ok(Command::Notify {
+                title,
+                body,
+                app,
+                urgency,
+                actions,
+                timeout_ms,
+            })
+        }
+        Some("dnd") => Ok(Command::Dnd(value.get("enabled").and_then(Value::as_bool))),
         _ => Err("invalid-request"),
     }
 }
@@ -424,6 +661,39 @@ pub async fn client(path: &Path, command: &Command) -> Result<Value, String> {
                 json!({"version":1,"command":"picker","output":output,"spec":spec_str})
             }
             Command::Focus(output) => json!({"version":1,"command":"focus","output":output}),
+            Command::Osd {
+                kind,
+                value,
+                muted,
+                subtitle,
+                output,
+            } => json!({
+                "version": 1,
+                "command": "osd",
+                "kind": kind.as_str(),
+                "value": value,
+                "muted": muted,
+                "subtitle": subtitle,
+                "output": output,
+            }),
+            Command::Notify {
+                title,
+                body,
+                app,
+                urgency,
+                actions,
+                timeout_ms,
+            } => json!({
+                "version": 1,
+                "command": "notify",
+                "title": title,
+                "body": body,
+                "app": app,
+                "urgency": urgency.as_str(),
+                "actions": actions.iter().map(|(k, l)| json!([k, l])).collect::<Vec<_>>(),
+                "timeout_ms": timeout_ms,
+            }),
+            Command::Dnd(enabled) => json!({"version": 1, "command": "dnd", "enabled": enabled}),
             _ => return Err("Commande de contrôle invalide".into()),
         };
         write(&mut stream, &request).await?;

@@ -10,7 +10,13 @@ use milotic_shell::{
         self, AppRunner, ExternalPanelConfig, ExternalPanelRunner, LauncherAction, LauncherIndex,
         LiveAppRunner, LiveExternalPanelRunner,
     },
-    ligne, panel,
+    ligne,
+    notifications::{
+        self, CloseReason, DbusEvent, IncomingNotification, NotifAction, NotificationService,
+        NotificationStore,
+    },
+    osd::{self, OsdEvent, OsdState},
+    panel,
     system::{self, MetricsSource, SessionAction, SystemExecutor, SystemMetrics},
     wayland,
 };
@@ -66,6 +72,11 @@ struct App {
     metrics: SystemMetrics,
     metrics_source: Arc<dyn MetricsSource>,
     executor: Arc<dyn SystemExecutor>,
+    osd: OsdState,
+    osd_surface: Option<(u32, window::Id)>,
+    notifications: NotificationStore,
+    notif_surface: Option<(u32, window::Id)>,
+    notif_dbus: NotificationService,
 }
 #[to_layer_message(multi)]
 #[derive(Debug, Clone)]
@@ -77,6 +88,9 @@ enum Message {
     Panel(panel::Message),
     Card(card_panel::Message),
     CardActivateDone(u64),
+    OsdExpire(u64),
+    Notif(notifications::Message),
+    NotifDbus(DbusEvent),
     MetricsSample(system::MetricsSample),
     SessionResult(Result<SessionAction, String>),
     AudioResult(Result<(), String>),
@@ -239,6 +253,37 @@ impl App {
                         id: right_id,
                         settings: right,
                     }));
+                    // Surfaces persistantes OSD & Notifications (créées une seule fois pour éviter
+                    // le délai de création Wayland et les animations de couche Hyprland).
+                    if self.osd_surface.is_none() {
+                        let osd_id = window::Id::unique();
+                        let mut osd_cfg =
+                            wayland::osd_surface(self.state.surfaces[&key].output.name.clone());
+                        if let Some(handle) = self.output_handles.get(&key) {
+                            osd_cfg.output_option =
+                                iced_layershell::reexport::OutputOption::Output(handle.clone());
+                        }
+                        self.osd_surface = Some((key, osd_id));
+                        tasks.push(Task::done(Message::NewLayerShell {
+                            id: osd_id,
+                            settings: osd_cfg,
+                        }));
+                    }
+                    if self.notif_surface.is_none() {
+                        let notif_id = window::Id::unique();
+                        let mut notif_cfg = wayland::notifications_surface(
+                            self.state.surfaces[&key].output.name.clone(),
+                        );
+                        if let Some(handle) = self.output_handles.get(&key) {
+                            notif_cfg.output_option =
+                                iced_layershell::reexport::OutputOption::Output(handle.clone());
+                        }
+                        self.notif_surface = Some((key, notif_id));
+                        tasks.push(Task::done(Message::NewLayerShell {
+                            id: notif_id,
+                            settings: notif_cfg,
+                        }));
+                    }
                 }
                 Effect::Remove(key) => {
                     if let Some(surface) = self.surfaces.remove(&key) {
@@ -252,6 +297,16 @@ impl App {
                     }
                     if let Some(surface) = self.rights.remove(&key) {
                         tasks.push(Task::done(Message::RemoveWindow(surface.id)));
+                    }
+                    if self.osd_surface.is_some_and(|(o, _)| o == key)
+                        && let Some((_, id)) = self.osd_surface.take()
+                    {
+                        tasks.push(Task::done(Message::RemoveWindow(id)));
+                    }
+                    if self.notif_surface.is_some_and(|(o, _)| o == key)
+                        && let Some((_, id)) = self.notif_surface.take()
+                    {
+                        tasks.push(Task::done(Message::RemoveWindow(id)));
                     }
                 }
                 Effect::Resize { output, .. } => tasks.extend(self.strip_tasks(output)),
@@ -682,6 +737,25 @@ impl App {
         task
     }
     fn pointer(&mut self, id: window::Id, event: iced::mouse::Event) -> Task<Message> {
+        if self.notif_surface.is_some_and(|(_, win)| win == id) {
+            let now = std::time::Instant::now();
+            match event {
+                iced::mouse::Event::CursorMoved { position } => {
+                    self.notifications.swipe_move(position.x, now);
+                }
+                iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)
+                | iced::mouse::Event::CursorLeft => {
+                    if let Some((closed_id, reason)) =
+                        self.notifications.swipe_end(now, self.design.reduced)
+                    {
+                        self.notif_dbus.emit_closed(closed_id, reason);
+                    }
+                    return self.sync_notif_surface();
+                }
+                _ => {}
+            }
+            return Task::none();
+        }
         let Some((output, edge)) = self.edge_of(id) else {
             return Task::none();
         };
@@ -855,6 +929,27 @@ impl App {
         );
         Task::batch([dismiss, run]).chain(self.accessible())
     }
+    fn is_overlay_window(&self, id: window::Id) -> bool {
+        self.osd_surface.is_some_and(|(_, win)| win == id)
+            || self.notif_surface.is_some_and(|(_, win)| win == id)
+    }
+    fn sync_osd_surface(&mut self, _preferred_output: Option<u32>) -> Task<Message> {
+        // La surface OSD est persistante (events_transparent: true) et rend idle_layer()
+        // quand OsdPhase::Hidden : zéro délai Wayland et zéro interférence Hyprland.
+        Task::none()
+    }
+    fn sync_notif_surface(&mut self) -> Task<Message> {
+        let Some((_, id)) = self.notif_surface else {
+            return Task::none();
+        };
+        let h = self.notifications.overlay_input_height();
+        let callback = iced_layershell::actions::ActionCallback::new(move |region| {
+            if h > 0 {
+                region.add(0, 0, 500, h);
+            }
+        });
+        Task::done(Message::SetInputRegion { id, callback })
+    }
     fn update(&mut self, message: Message) -> Task<Message> {
         let now = match &message {
             Message::Frame(instant) => *instant,
@@ -870,7 +965,19 @@ impl App {
         if let Some(card) = &mut self.card_panel {
             card.motion.tick(now, self.design.reduced);
         }
-        task
+        let osd_hidden = self.osd.tick(now, self.design.reduced);
+        let closed_notifs = self.notifications.tick_frame(now, self.design.reduced);
+        for (closed_id, reason) in &closed_notifs {
+            self.notif_dbus.emit_closed(*closed_id, *reason);
+        }
+        let mut extra = vec![task];
+        if osd_hidden {
+            extra.push(self.sync_osd_surface(None));
+        }
+        if !closed_notifs.is_empty() {
+            extra.push(self.sync_notif_surface());
+        }
+        Task::batch(extra)
     }
 
     fn dispatch(&mut self, message: Message) -> Task<Message> {
@@ -1030,6 +1137,97 @@ impl App {
                         }
                         return self.open_spaces(output);
                     }
+                    Command::Osd {
+                        kind,
+                        value,
+                        muted,
+                        ref subtitle,
+                        ref output,
+                    } => {
+                        let output_key = match output {
+                            Some(name) => self
+                                .state
+                                .surfaces
+                                .iter()
+                                .find(|(_, s)| &s.output.name == name)
+                                .map(|(key, _)| *key),
+                            None => self.state.surfaces.keys().next().copied(),
+                        };
+                        if output.is_some() && output_key.is_none() {
+                            request.respond(Some("output-unavailable"));
+                            return Task::none();
+                        }
+                        let now = std::time::Instant::now();
+                        let serial = self.osd.trigger(
+                            OsdEvent {
+                                kind,
+                                value,
+                                muted,
+                                subtitle: subtitle.clone(),
+                            },
+                            now,
+                            self.design.reduced,
+                        );
+                        request.respond(None);
+                        let mount = self.sync_osd_surface(output_key);
+                        let timer = Task::perform(
+                            tokio::time::sleep(Duration::from_millis(osd::OSD_TIMEOUT_MS)),
+                            move |_| Message::OsdExpire(serial),
+                        );
+                        return Task::batch([mount, timer]);
+                    }
+                    Command::Notify {
+                        ref title,
+                        ref body,
+                        ref app,
+                        urgency,
+                        ref actions,
+                        timeout_ms,
+                    } => {
+                        let parsed_actions = actions
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, (k, l))| {
+                                let lower = k.to_ascii_lowercase();
+                                let is_dismiss = matches!(
+                                    lower.as_str(),
+                                    "dismiss" | "ignore" | "cancel" | "close"
+                                );
+                                NotifAction {
+                                    key: k.clone(),
+                                    label: l.clone(),
+                                    primary: idx == 0 && !is_dismiss,
+                                }
+                            })
+                            .collect();
+                        let incoming = IncomingNotification {
+                            app_name: app.clone().unwrap_or_else(|| "milotic-shell".into()),
+                            summary: title.clone(),
+                            body: body.clone(),
+                            actions: parsed_actions,
+                            urgency,
+                            expire_timeout_ms: timeout_ms,
+                            ..IncomingNotification::default()
+                        };
+                        let (id, evicted) = self
+                            .notifications
+                            .notify(incoming, std::time::Instant::now());
+                        for (evicted_id, reason) in evicted {
+                            self.notif_dbus.emit_closed(evicted_id, reason);
+                        }
+                        request.respond_value(serde_json::json!({"ok": true, "id": id}));
+                        return self.sync_notif_surface();
+                    }
+                    Command::Dnd(enabled) => {
+                        match enabled {
+                            Some(val) => self.notifications.set_dnd(val),
+                            None => self.notifications.toggle_dnd(),
+                        }
+                        request.respond_value(
+                            serde_json::json!({"ok": true, "dnd": self.notifications.dnd}),
+                        );
+                        return self.sync_notif_surface();
+                    }
                     _ => request.respond(Some("invalid-request")),
                 }
                 Task::none()
@@ -1038,6 +1236,14 @@ impl App {
                 self.effects(Event::Quit).chain(iced::exit())
             }
             Message::Native(id, iced::Event::Window(event)) => {
+                if self.is_overlay_window(id) {
+                    if matches!(event, window::Event::Opened { .. })
+                        && self.notif_surface.is_some_and(|(_, win)| win == id)
+                    {
+                        return self.sync_notif_surface();
+                    }
+                    return Task::none();
+                }
                 if matches!(event, window::Event::Opened { .. }) && self.edge_of(id).is_none() {
                     return Task::done(Message::RemoveWindow(id));
                 }
@@ -1463,12 +1669,101 @@ impl App {
                 Task::none()
             }
             Message::AudioResult(Ok(())) => Task::none(),
+            Message::OsdExpire(serial) => {
+                self.osd
+                    .expire(serial, std::time::Instant::now(), self.design.reduced);
+                self.sync_osd_surface(None)
+            }
+            Message::Notif(msg) => {
+                let now = std::time::Instant::now();
+                match msg {
+                    notifications::Message::Close(id) => {
+                        if let Some((closed_id, reason)) = self.notifications.dismiss_animated(
+                            id,
+                            CloseReason::Dismissed,
+                            false,
+                            now,
+                            self.design.reduced,
+                        ) {
+                            self.notif_dbus.emit_closed(closed_id, reason);
+                        }
+                    }
+                    notifications::Message::Action(id, key) => {
+                        if let Some((action_id, action_key, immediate_reason)) = self
+                            .notifications
+                            .invoke_action_animated(id, &key, now, self.design.reduced)
+                        {
+                            self.notif_dbus.emit_action_invoked(action_id, action_key);
+                            if let Some(reason) = immediate_reason {
+                                self.notif_dbus.emit_closed(action_id, reason);
+                            }
+                        }
+                    }
+                    notifications::Message::Hover(id, over) => {
+                        self.notifications
+                            .set_hovered_at(id, over, now, self.design.reduced);
+                    }
+                    notifications::Message::HoverControl(ctrl) => {
+                        self.notifications.set_hovered_control(ctrl);
+                    }
+                    notifications::Message::SwipeStart(id) => {
+                        let x = self.notifications.last_cursor_x;
+                        self.notifications.swipe_start(id, x, now);
+                    }
+                    notifications::Message::ToggleDnd => {
+                        self.notifications.toggle_dnd();
+                    }
+                    notifications::Message::ClearAll => {
+                        for (closed_id, reason) in self.notifications.clear_all() {
+                            self.notif_dbus.emit_closed(closed_id, reason);
+                        }
+                    }
+                }
+                self.sync_notif_surface()
+            }
+            Message::NotifDbus(ev) => match ev {
+                DbusEvent::Status(_) => Task::none(),
+                DbusEvent::Notify(incoming) => {
+                    let (_, evicted) = self
+                        .notifications
+                        .notify(incoming, std::time::Instant::now());
+                    for (evicted_id, reason) in evicted {
+                        self.notif_dbus.emit_closed(evicted_id, reason);
+                    }
+                    self.sync_notif_surface()
+                }
+                DbusEvent::Close(id) => {
+                    if let Some((closed_id, reason)) = self.notifications.dismiss_animated(
+                        id,
+                        CloseReason::ClosedByCall,
+                        false,
+                        std::time::Instant::now(),
+                        self.design.reduced,
+                    ) {
+                        self.notif_dbus.emit_closed(closed_id, reason);
+                    }
+                    self.sync_notif_surface()
+                }
+            },
 
             Message::Noop | Message::Native(_, _) => Task::none(),
             _ => Task::none(),
         }
     }
     fn view(&self, id: window::Id) -> Element<'_, Message> {
+        if self.osd_surface.is_some_and(|(_, win)| win == id) {
+            if !self.osd.is_visible() {
+                return panel::idle_layer();
+            }
+            return osd::overlay_view(&self.osd, &self.design);
+        }
+        if self.notif_surface.is_some_and(|(_, win)| win == id) {
+            if !self.notifications.is_overlay_visible() {
+                return panel::idle_layer();
+            }
+            return notifications::overlay_view(&self.notifications, &self.design)
+                .map(Message::Notif);
+        }
         let Some((key, edge)) = self.edge_of(id) else {
             return panel::idle_layer();
         };
@@ -1534,7 +1829,11 @@ impl App {
                 .card_panel
                 .as_ref()
                 .is_some_and(|c| c.motion.needs_frames(self.design.reduced, true));
-        if self.motion.needs_frames(self.design.reduced) || card_animating {
+        if self.motion.needs_frames(self.design.reduced)
+            || card_animating
+            || self.osd.needs_frames(self.design.reduced)
+            || self.notifications.needs_frames(self.design.reduced)
+        {
             subscriptions.push(window::frames().map(Message::Frame));
         }
         if matches!(self.state.panel, Some((_, Edge::Top))) {
@@ -1546,6 +1845,7 @@ impl App {
         subscriptions.extend([
             self.ipc.subscription().map(Message::Ipc),
             self.outputs.subscription().map(Message::Outputs),
+            self.notif_dbus.subscription().map(Message::NotifDbus),
             Subscription::run(signals),
             iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick),
             self.control.subscription().map(Message::Control),
@@ -1573,11 +1873,12 @@ fn fonts(
 fn run() -> Result<(), (u8, String)> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let command = control::parse(&args).map_err(|e| (2, e))?;
-    let force_reduced = command == Command::RunReduced;
+    let force_reduced = matches!(command, Command::RunReduced | Command::RunReducedNoDbus);
+    let enable_notif_dbus = !matches!(command, Command::RunNoDbus | Command::RunReducedNoDbus);
     match command {
         Command::Help => {
             println!(
-                "milotic-shell [--reduced-motion|--help|--version|spaces [--output NOM]|system [--output NOM]|launcher [--output NOM]|panel [ID] [--output NOM]|picker [--output NOM] [--spec JSON]|focus --output NOM|quit]\nLancement volontaire ; aucun autostart ni réglage Hyprland installé."
+                "milotic-shell [--reduced-motion|--no-notifications-dbus|--help|--version|spaces [--output NOM]|system [--output NOM]|launcher [--output NOM]|panel [ID] [--output NOM]|picker [--output NOM] [--spec JSON]|osd --kind volume|brightness --value <0..100> [--muted] [--subtitle TEXT] [--output NOM]|notify --title TITRE [--body CORPS] [--app NOM] [--urgency low|normal|critical] [--action CLE:LIBELLE] [--timeout MS]|dnd [on|off|toggle]|focus --output NOM|quit]\nLancement volontaire ; aucun autostart ni réglage Hyprland installé."
             );
             return Ok(());
         }
@@ -1590,7 +1891,10 @@ fn run() -> Result<(), (u8, String)> {
         | Command::Spaces(_)
         | Command::System(_)
         | Command::Launcher(_)
-        | Command::ExternalPanel { .. } => {
+        | Command::ExternalPanel { .. }
+        | Command::Osd { .. }
+        | Command::Notify { .. }
+        | Command::Dnd(_) => {
             let path = control::socket_path().map_err(|e| (3, e))?;
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -1637,7 +1941,7 @@ fn run() -> Result<(), (u8, String)> {
             }
             return Err((3, response.to_string()));
         }
-        Command::Run | Command::RunReduced => {}
+        Command::Run | Command::RunReduced | Command::RunNoDbus | Command::RunReducedNoDbus => {}
     }
     // No backend or accessibility bridge is constructed before explicit Run.
     let connection = wayland_client::Connection::connect_to_env()
@@ -1655,6 +1959,8 @@ fn run() -> Result<(), (u8, String)> {
     let external_panels = launcher::default_panels_config_path()
         .and_then(|path| launcher::load_panels_config(&path).ok())
         .unwrap_or_default();
+    let notif_next_id = Arc::new(std::sync::atomic::AtomicU32::new(1));
+    let notif_dbus = NotificationService::new(Arc::clone(&notif_next_id), enable_notif_dbus);
     let app = Mutex::new(Some(App {
         state: ShellState::default(),
         design,
@@ -1685,6 +1991,11 @@ fn run() -> Result<(), (u8, String)> {
         metrics: SystemMetrics::default(),
         metrics_source: Arc::new(system::LiveMetrics::new()),
         executor: Arc::new(system::LiveExecutor),
+        osd: OsdState::default(),
+        osd_surface: None,
+        notifications: NotificationStore::new(notif_next_id),
+        notif_surface: None,
+        notif_dbus,
     }));
     let mut settings = Settings {
         antialiasing: true,
