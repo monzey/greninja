@@ -8,7 +8,10 @@ externe (configuré par `~/.config/greninja/panels.json` ou piloté via la
 CLI `picker`). Le coin haut-gauche appartient au haut. Un survol de 120 ms ou un
 clic ouvre ; sortir avant le délai annule. Tous les panneaux s’excluent mutuellement.
 Le clavier est pris à l’ouverture et rendu sur Échap ou activation
-confirmée. L’horloge et la date sont locales. Les espaces viennent d’Hyprland ;
+confirmée. À l’ouverture d’un panneau (et dès qu’une touche est pressée), le
+pointeur est masqué et les survols souris sont ignorés pour ne pas perturber la
+navigation clavier ; un mouvement réel de la souris (≥ 6 px), un clic ou la
+molette réactive immédiatement le pointeur. L’horloge et la date sont locales. Les espaces viennent d’Hyprland ;
 la sélection locale n’active rien tant que l’espace n’est pas confirmé.
 Sans miniatures, chaque carte liste l’icône et les titres de fenêtres.
 Les cinq portraits de `cast.png` sont découpés et mis en cache par le shell.

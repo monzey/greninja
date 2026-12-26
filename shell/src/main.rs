@@ -122,6 +122,47 @@ impl PerfMonitor {
     }
 }
 
+const POINTER_WAKE_PX: f32 = 6.0;
+
+#[derive(Debug, Clone, Copy, Default)]
+struct PointerGate {
+    awake: bool,
+    origin: Option<iced::Point>,
+    last: Option<iced::Point>,
+}
+
+impl PointerGate {
+    fn on_move(&mut self, pos: iced::Point) -> bool {
+        self.last = Some(pos);
+        if self.awake {
+            return true;
+        }
+        match self.origin {
+            None => {
+                self.origin = Some(pos);
+                false
+            }
+            Some(origin) => {
+                if (pos.x - origin.x).hypot(pos.y - origin.y) >= POINTER_WAKE_PX {
+                    self.awake = true;
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    fn wake(&mut self) {
+        self.awake = true;
+    }
+
+    fn sleep(&mut self) {
+        self.awake = false;
+        self.origin = self.last;
+    }
+}
+
 struct ActivePanel {
     output: u32,
     edge: Edge,
@@ -129,6 +170,7 @@ struct ActivePanel {
     bridge: Bridge,
     focused: bool,
     size: (i32, i32),
+    pointer: PointerGate,
 }
 struct App {
     state: ShellState,
@@ -434,6 +476,7 @@ impl App {
                                 bridge: Bridge::new(),
                                 focused: false,
                                 size: (0, 0),
+                                pointer: PointerGate::default(),
                             });
                             tasks.push(Task::done(Message::NewLayerShell { id, settings: cfg }));
                         }
@@ -856,6 +899,17 @@ impl App {
             }
             return Task::none();
         }
+        if let Some(panel) = self.active_panel.as_mut().filter(|p| p.id == id) {
+            match event {
+                iced::mouse::Event::CursorMoved { position } => {
+                    panel.pointer.on_move(position);
+                }
+                iced::mouse::Event::ButtonPressed(_) | iced::mouse::Event::WheelScrolled { .. } => {
+                    panel.pointer.wake();
+                }
+                _ => {}
+            }
+        }
         let Some((output, edge)) = self.edge_of(id) else {
             return Task::none();
         };
@@ -960,6 +1014,9 @@ impl App {
                 Task::none()
             }
             panel::Message::Hover { action, over } => {
+                if over && self.active_panel.as_ref().is_some_and(|p| !p.pointer.awake) {
+                    return Task::none();
+                }
                 self.motion.hover(action, over, self.design.reduced);
                 Task::none()
             }
@@ -1744,6 +1801,9 @@ impl App {
                 let Some((output, edge)) = self.state.panel else {
                     return Task::none();
                 };
+                if let Some(panel) = self.active_panel.as_mut() {
+                    panel.pointer.sleep();
+                }
                 if edge == Edge::Top && self.input.is_some() && self.composing {
                     return Task::none();
                 }
@@ -1895,6 +1955,13 @@ impl App {
             }
             Message::Panel(message) => self.panel(message),
             Message::Card(message) => {
+                if matches!(
+                    message,
+                    card_panel::Message::HoverIndex(_) | card_panel::Message::HoverBack(true)
+                ) && self.active_panel.as_ref().is_some_and(|p| !p.pointer.awake)
+                {
+                    return Task::none();
+                }
                 if let Some(card) = &mut self.card_panel {
                     let outcome = card.update(message, self.design.reduced);
                     return self.handle_card_outcome(outcome);
@@ -2077,7 +2144,7 @@ impl App {
             .map(|surface| surface.output.scale.max(1) as f32)
             .unwrap_or(1.);
         design.set_device_scale(scale);
-        match edge {
+        let content = match edge {
             Edge::Top
                 if let Some((request, value)) = &self.input
                     && let Command::Input {
@@ -2112,6 +2179,17 @@ impl App {
                     panel::idle_layer()
                 }
             }
+        };
+        if panel.pointer.awake {
+            content
+        } else {
+            let shield = iced::widget::mouse_area(
+                iced::widget::Space::new()
+                    .width(iced::Length::Fill)
+                    .height(iced::Length::Fill),
+            )
+            .interaction(iced::mouse::Interaction::Hidden);
+            iced::widget::stack![content, shield].into()
         }
     }
     fn subscription(&self) -> Subscription<Message> {
@@ -2553,4 +2631,39 @@ fn run_lock(force_reduced: bool) -> Result<(), (u8, String)> {
     .run()
     .map_err(|e| (1, e.to_string()))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod pointer_gate_tests {
+    use super::*;
+
+    #[test]
+    fn pointer_gate_starts_asleep_wakes_on_real_move_and_sleeps_on_key() {
+        let mut gate = PointerGate::default();
+        assert!(!gate.awake);
+
+        // Premier CursorMoved synthétisé à l'ouverture : enregistre l'origine, reste endormi.
+        assert!(!gate.on_move(iced::Point::new(500.0, 400.0)));
+        assert!(!gate.awake);
+
+        // Micro-bruit (< 6 px) : reste endormi.
+        assert!(!gate.on_move(iced::Point::new(503.0, 402.0)));
+        assert!(!gate.awake);
+
+        // Vrai mouvement (>= 6 px) : réveille la souris.
+        assert!(gate.on_move(iced::Point::new(510.0, 400.0)));
+        assert!(gate.awake);
+
+        // Touche clavier : ré-endort à la dernière position connue.
+        gate.sleep();
+        assert!(!gate.awake);
+        assert!(!gate.on_move(iced::Point::new(512.0, 401.0)));
+        assert!(gate.on_move(iced::Point::new(520.0, 400.0)));
+        assert!(gate.awake);
+
+        // Clic/molette : réveille immédiatement.
+        gate.sleep();
+        gate.wake();
+        assert!(gate.awake);
+    }
 }
