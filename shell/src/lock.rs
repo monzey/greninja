@@ -343,6 +343,10 @@ const T_HOVER: f32 = 0.120;
 const T_SWEEP: f32 = 0.900;
 const T_DOT: f32 = 0.700;
 const T_CARET: f32 = 1.1;
+const T_ENTER_TOTAL: f32 = 0.320;
+const T_EXIT_HOLD: f32 = 0.180;
+const T_EXIT_FADE: f32 = 0.160;
+pub const UNLOCK_EXIT_MS: u64 = 340;
 
 #[derive(Debug, Clone, Copy, Default)]
 struct HoverTrack {
@@ -354,6 +358,8 @@ struct HoverTrack {
 #[derive(Debug, Clone, Default)]
 pub struct LockMotion {
     pub now: Option<Instant>,
+    pub enter_at: Option<Instant>,
+    pub exit_at: Option<Instant>,
     pub typing_at: Option<Instant>,
     /// Index du premier glyphe ajouté par la dernière frappe (`pipSlashIn` / `charSlashIn`).
     pub typed_from: Option<usize>,
@@ -374,6 +380,77 @@ impl LockMotion {
         let (now, at) = (self.now?, at?);
         let t = now.saturating_duration_since(at).as_secs_f32() / secs;
         (t < 1.0).then_some(t.max(0.0))
+    }
+
+    fn elapsed_since(&self, at: Option<Instant>) -> Option<f32> {
+        let (now, at) = (self.now?, at?);
+        Some(now.saturating_duration_since(at).as_secs_f32())
+    }
+
+    fn enter_stage(&self, reduced: bool, delay: f32, dur: f32) -> f32 {
+        if reduced {
+            return 1.0;
+        }
+        let Some(dt) = self.elapsed_since(self.enter_at) else {
+            return 1.0;
+        };
+        if dt <= delay {
+            return 0.0;
+        }
+        let t = ((dt - delay) / dur).clamp(0.0, 1.0);
+        cubic(CURVE, t)
+    }
+
+    fn exit_progress(&self, reduced: bool) -> f32 {
+        if reduced {
+            return 0.0;
+        }
+        let Some(dt) = self.elapsed_since(self.exit_at) else {
+            return 0.0;
+        };
+        if dt <= T_EXIT_HOLD {
+            return 0.0;
+        }
+        cubic(CURVE, ((dt - T_EXIT_HOLD) / T_EXIT_FADE).clamp(0.0, 1.0))
+    }
+
+    /// Opacité du fond illustré + voile (entrée 160 ms, sortie sur les 160 ms finaux).
+    pub fn backdrop_alpha(&self, reduced: bool) -> f32 {
+        let enter = self.enter_stage(reduced, 0.0, 0.160);
+        let exit = (1.0 - self.exit_progress(reduced)).powf(0.75);
+        (enter * exit).clamp(0.0, 1.0)
+    }
+
+    /// Entrée/sortie du bloc horloge : (opacité, décalage vertical en px logiques).
+    pub fn clock_pose(&self, reduced: bool) -> (f32, f32) {
+        let enter = self.enter_stage(reduced, 0.040, 0.220);
+        let exit = self.exit_progress(reduced);
+        let alpha = (enter * (1.0 - exit)).clamp(0.0, 1.0);
+        let dy = -18.0 * (1.0 - enter) - 14.0 * exit;
+        (alpha, dy)
+    }
+
+    /// Entrée/sortie de la dalle de saisie : (opacité, décalage vertical en px logiques).
+    pub fn field_pose(&self, reduced: bool) -> (f32, f32) {
+        let enter = self.enter_stage(reduced, 0.080, 0.240);
+        let exit = self.exit_progress(reduced);
+        let alpha = (enter * (1.0 - exit)).clamp(0.0, 1.0);
+        let dy = 16.0 * (1.0 - enter) + 12.0 * exit;
+        (alpha, dy)
+    }
+
+    /// Entrée/sortie du pied de page : (opacité, décalage vertical en px logiques).
+    pub fn footer_pose(&self, reduced: bool) -> (f32, f32) {
+        let enter = self.enter_stage(reduced, 0.120, 0.200);
+        let exit = self.exit_progress(reduced);
+        let alpha = (enter * (1.0 - exit)).clamp(0.0, 1.0);
+        let dy = 10.0 * (1.0 - enter) + 8.0 * exit;
+        (alpha, dy)
+    }
+
+    /// Opacité de sortie du bandeau de succès.
+    pub fn exit_visibility(&self, reduced: bool) -> f32 {
+        (1.0 - self.exit_progress(reduced)).clamp(0.0, 1.0)
     }
 
     fn active(&self, at: Option<Instant>, secs: f32) -> bool {
@@ -539,6 +616,7 @@ impl LockMotion {
 
 #[derive(Debug, Clone)]
 pub enum LockMessage {
+    Opened,
     InputChanged(String),
     Submit,
     Clear,
@@ -748,7 +826,9 @@ impl LockState {
             return true;
         }
         let m = &self.motion;
-        m.active(m.typing_at, T_GLINT)
+        m.active(m.enter_at, T_ENTER_TOTAL)
+            || m.active(m.exit_at, T_EXIT_HOLD + T_EXIT_FADE)
+            || m.active(m.typing_at, T_GLINT)
             || m.active(m.shake_at, T_SHAKE)
             || m.active(m.slash_at, T_FIELD_SLASH)
             || m.active(m.banner_at, T_BANNER)
@@ -760,6 +840,12 @@ impl LockState {
     pub fn apply(&mut self, msg: LockMessage, now: Instant) -> LockEffect {
         self.motion.now = Some(now);
         match msg {
+            LockMessage::Opened => {
+                if !self.reduced && self.motion.enter_at.is_none() {
+                    self.motion.enter_at = Some(now);
+                }
+                LockEffect::None
+            }
             LockMessage::InputChanged(value) => {
                 if self.is_input_disabled() {
                     return LockEffect::None;
@@ -846,6 +932,7 @@ impl LockState {
                 if !self.reduced {
                     self.motion.slash_at = Some(now);
                     self.motion.banner_at = Some(now);
+                    self.motion.exit_at = Some(now);
                 }
                 LockEffect::Unlocked
             }
@@ -972,12 +1059,17 @@ fn build_view(
 ) -> Element<'static, LockMessage> {
     let s = (size.width / 1920.0).min(size.height / 1080.0).max(0.36);
     let tone = state.tone();
+    let backdrop_alpha = state.motion.backdrop_alpha(state.reduced);
+    let (clock_alpha, clock_dy) = state.motion.clock_pose(state.reduced);
+    let (field_alpha, field_dy) = state.motion.field_pose(state.reduced);
+    let (footer_alpha, footer_dy) = state.motion.footer_pose(state.reduced);
 
-    // 1. Fond illustré + voile de contraste + halftone 6 px
+    // 1. Fond illustré + voile de contraste + halftone 6 px (fondu entrée/sortie)
     let bg = image(ligne::city())
         .content_fit(iced::ContentFit::Cover)
         .width(Fill)
-        .height(Fill);
+        .height(Fill)
+        .opacity(backdrop_alpha);
 
     let veil: Element<'static, LockMessage> = if d.gpu_aa {
         Shader::new(plate(
@@ -985,7 +1077,7 @@ fn build_view(
             s,
             0.0,
             0.0,
-            1.0,
+            backdrop_alpha,
             PlateMode::Veil { variant: 3 },
         ))
         .width(Fill)
@@ -1005,38 +1097,49 @@ fn build_view(
     let field_bottom = field_top + field_h;
 
     // 2. Horloge & identité au-dessus du champ (bottom: calc(100% + 44px))
-    let clock_layer = container(build_clock_block(state, d, size, s, tone))
+    let clock_h = (field_top - 44.0 * s + clock_dy * s).max(0.0);
+    let clock_layer = container(build_clock_block(state, d, size, s, tone, clock_alpha))
         .width(Fill)
-        .height(Length::Fixed((field_top - 44.0 * s).max(0.0)))
+        .height(Length::Fixed(clock_h))
         .align_x(Alignment::Center)
         .align_y(Alignment::End);
 
     let mut layers = stack![bg, veil, clock_layer];
 
     if primary {
-        // 3. Dalle de saisie centrée, secousse horizontale `lockShake`
+        // 3. Dalle de saisie centrée, secousse horizontale `lockShake` + entrée/sortie verticale
         let shake_x = state.motion.shake_offset_px(state.reduced, s);
-        let field_layer = container(build_field(state, d, s, field_w, field_h, tone))
-            .width(Fill)
-            .height(Fill)
-            .padding(Padding {
-                left: shake_x.max(0.0) * 2.0,
-                right: (-shake_x).max(0.0) * 2.0,
-                top: 0.0,
-                bottom: 0.0,
-            })
-            .center_x(Fill)
-            .center_y(Fill);
+        let field_layer = container(build_field(
+            state,
+            d,
+            s,
+            field_w,
+            field_h,
+            tone,
+            field_alpha,
+        ))
+        .width(Fill)
+        .height(Fill)
+        .padding(Padding {
+            left: shake_x.max(0.0) * 2.0,
+            right: (-shake_x).max(0.0) * 2.0,
+            top: (field_dy * s).max(0.0) * 2.0,
+            bottom: (-field_dy * s).max(0.0) * 2.0,
+        })
+        .center_x(Fill)
+        .center_y(Fill);
         layers = layers.push(field_layer);
 
-        // 4. Bandeau d'état sous le champ (top: calc(100% + 18px)), entrée `bannerIn`
-        let (banner_alpha, banner_dy) = state.motion.banner_in(state.reduced);
+        // 4. Bandeau d'état sous le champ (top: calc(100% + 18px)), entrée `bannerIn` + sortie
+        let (banner_in_alpha, banner_dy) = state.motion.banner_in(state.reduced);
+        let banner_alpha =
+            (banner_in_alpha * state.motion.exit_visibility(state.reduced)).clamp(0.0, 1.0);
         if let Some(banner) = build_feedback_banner(state, d, s, field_w, banner_alpha) {
             let banner_layer = container(banner)
                 .width(Fill)
                 .height(Fill)
                 .padding(Padding {
-                    top: (field_bottom + (18.0 + banner_dy) * s - 12.0 * s).max(0.0),
+                    top: (field_bottom + (18.0 + banner_dy + field_dy) * s - 12.0 * s).max(0.0),
                     right: 0.0,
                     bottom: 0.0,
                     left: 0.0,
@@ -1048,7 +1151,7 @@ fn build_view(
     }
 
     // 5. Pied de page minimal
-    layers = layers.push(build_footer(state, d, s, primary));
+    layers = layers.push(build_footer(state, d, s, primary, footer_alpha, footer_dy));
 
     layers.width(Fill).height(Fill).into()
 }
@@ -1108,6 +1211,7 @@ fn build_clock_block(
     size: Size,
     s: f32,
     tone: Color,
+    alpha: f32,
 ) -> Element<'static, LockMessage> {
     let eyebrow_font = d.control_font;
     let eyebrow_size = 14.0 * s;
@@ -1120,24 +1224,33 @@ fn build_clock_block(
     };
     let sh = 2.0 * s;
     let eyebrow = row![
-        icon(ICON_LOCK, 15.0 * s, tone, draw_lock),
+        icon(ICON_LOCK, 15.0 * s, tone.scale_alpha(alpha), draw_lock),
         shadowed_text(
             spaced(&state.user.to_uppercase(), "\u{2009}"),
             eyebrow_font,
             eyebrow_size,
-            tone,
-            1.0,
+            tone.scale_alpha(alpha),
+            alpha,
             sh,
             sh,
             1.0
         ),
-        shadowed_text("//", eyebrow_font, eyebrow_size, N4, 1.0, sh, sh, 1.0),
+        shadowed_text(
+            "//",
+            eyebrow_font,
+            eyebrow_size,
+            N4.scale_alpha(alpha),
+            alpha,
+            sh,
+            sh,
+            1.0
+        ),
         shadowed_text(
             spaced(&state.host.to_uppercase(), "\u{2009}"),
             eyebrow_font,
             eyebrow_size,
-            N6,
-            1.0,
+            N6.scale_alpha(alpha),
+            alpha,
             sh,
             sh,
             1.0
@@ -1153,7 +1266,7 @@ fn build_clock_block(
         text(content)
             .font(d.display_font)
             .size(clock_size)
-            .color(color)
+            .color(color.scale_alpha(alpha))
             .line_height(text::LineHeight::Relative(0.88))
     };
     let clock_shadow = container(
@@ -1183,8 +1296,8 @@ fn build_clock_block(
         state.date.clone(),
         d.control_font,
         20.0 * s,
-        DATE_TEXT,
-        1.0,
+        DATE_TEXT.scale_alpha(alpha),
+        alpha,
         sh,
         sh,
         1.2,
@@ -1208,6 +1321,7 @@ fn build_field(
     field_w: f32,
     field_h: f32,
     tone: Color,
+    alpha: f32,
 ) -> Element<'static, LockMessage> {
     let reduced = state.reduced;
 
@@ -1226,7 +1340,7 @@ fn build_field(
         22.0 / 26.0,
         tick_scale,
         tick_rot,
-        tone,
+        tone.scale_alpha(alpha),
         state_draw,
     ))
     .width(Length::Fixed(26.0 * s))
@@ -1242,7 +1356,7 @@ fn build_field(
             text("MOT DE PASSE…")
                 .font(d.display_font)
                 .size(32.0 * s)
-                .color(N4.scale_alpha(0.78))
+                .color(N4.scale_alpha(0.78 * alpha))
                 .line_height(text::LineHeight::Relative(1.1)),
         )
         .width(Fill)
@@ -1271,7 +1385,7 @@ fn build_field(
                 s,
                 0.0,
                 0.0,
-                1.0,
+                alpha,
                 PlateMode::LockPips {
                     count: pass_len as f32,
                     new_from: new_from.min(4096.0),
@@ -1355,9 +1469,9 @@ fn build_field(
     }
 
     let dim = if matches!(state.phase, LockPhase::Verifying | LockPhase::Unlocked) {
-        0.65
+        0.65 * alpha
     } else {
-        1.0
+        alpha
     };
     let interactive = !state.is_input_disabled();
 
@@ -1434,7 +1548,7 @@ fn build_field(
                 s,
                 0.0,
                 3.0 * s,
-                1.0,
+                alpha,
                 PlateMode::LockRule {
                     sweep: sweep.unwrap_or(-1.0),
                 },
@@ -1497,11 +1611,11 @@ fn build_field(
     }
 
     // Dalle #field : fond 0.96 + ombre sèche -5px 5px 0 #030B17 + ombre diffuse 0 18px 44px
-    let bg = state.field_bg();
+    let bg = state.field_bg().scale_alpha(alpha);
     let hard = container(content).style(move |_| container::Style {
         background: Some(bg.into()),
         shadow: Shadow {
-            color: INK,
+            color: INK.scale_alpha(alpha),
             offset: Vector::new(-5.0 * s, 5.0 * s),
             blur_radius: 0.0,
         },
@@ -1510,7 +1624,7 @@ fn build_field(
     container(hard)
         .style(move |_| container::Style {
             shadow: Shadow {
-                color: INK.scale_alpha(0.74),
+                color: INK.scale_alpha(0.74 * alpha),
                 offset: Vector::new(0.0, 18.0 * s),
                 blur_radius: 44.0 * s,
             },
@@ -1817,16 +1931,23 @@ fn build_footer(
     d: &Design,
     s: f32,
     primary: bool,
+    alpha: f32,
+    dy: f32,
 ) -> Element<'static, LockMessage> {
     let (status_label, status_color) = state.footer_status();
     let sh = 2.0 * s;
 
     let layout_inner = row![
-        icon(ICON_KEYBOARD, 14.0 * s, ACCENT, draw_keyboard),
+        icon(
+            ICON_KEYBOARD,
+            14.0 * s,
+            ACCENT.scale_alpha(alpha),
+            draw_keyboard
+        ),
         text(state.layout.clone())
             .font(d.mono_font)
             .size(13.0 * s)
-            .color(N6)
+            .color(N6.scale_alpha(alpha))
             .line_height(text::LineHeight::Relative(1.0)),
     ]
     .spacing(6.0 * s)
@@ -1836,8 +1957,8 @@ fn build_footer(
         layout_inner.into(),
         58.0 * s,
         26.0 * s,
-        Color::from_rgba(8.0 / 255.0, 22.0 / 255.0, 35.0 / 255.0, 0.85),
-        KBD_BORDER,
+        Color::from_rgba(8.0 / 255.0, 22.0 / 255.0, 35.0 / 255.0, 0.85 * alpha),
+        KBD_BORDER.scale_alpha(alpha),
         1.0 * s,
         s,
         d.gpu_aa,
@@ -1849,8 +1970,8 @@ fn build_footer(
             status_label,
             d.mono_font,
             13.0 * s,
-            status_color,
-            1.0,
+            status_color.scale_alpha(alpha),
+            alpha,
             sh,
             sh,
             1.0
@@ -1867,16 +1988,16 @@ fn build_footer(
                 text(key)
                     .font(d.mono_font)
                     .size(12.0 * s)
-                    .color(N6)
+                    .color(N6.scale_alpha(alpha))
                     .line_height(text::LineHeight::Relative(1.0)),
             )
             .padding([4.0 * s, 8.0 * s])
             .style(move |_| container::Style {
                 background: Some(
-                    Color::from_rgba(8.0 / 255.0, 22.0 / 255.0, 35.0 / 255.0, 0.88).into(),
+                    Color::from_rgba(8.0 / 255.0, 22.0 / 255.0, 35.0 / 255.0, 0.88 * alpha).into(),
                 ),
                 border: Border {
-                    color: KBD_BORDER,
+                    color: KBD_BORDER.scale_alpha(alpha),
                     width: 1.0 * s,
                     radius: 0.0.into(),
                 },
@@ -1886,7 +2007,16 @@ fn build_footer(
         let hint = |key: &'static str, label: &'static str| {
             row![
                 kbd(key),
-                shadowed_text(label, d.mono_font, 13.0 * s, N5, 1.0, sh, sh, 1.0),
+                shadowed_text(
+                    label,
+                    d.mono_font,
+                    13.0 * s,
+                    N5.scale_alpha(alpha),
+                    alpha,
+                    sh,
+                    sh,
+                    1.0
+                ),
             ]
             .spacing(8.0 * s)
             .align_y(Alignment::Center)
@@ -1904,7 +2034,7 @@ fn build_footer(
         .padding(Padding {
             top: 0.0,
             right: 34.0 * s,
-            bottom: 26.0 * s,
+            bottom: (26.0 - dy).max(0.0) * s,
             left: 34.0 * s,
         })
         .align_y(Alignment::End)
@@ -2629,5 +2759,52 @@ mod tests {
         assert!(r.motion.slash_in(true).is_none());
         assert!(!r.is_animating());
         assert!(!r.needs_blink());
+    }
+
+    #[test]
+    fn enter_and_exit_animations_respect_timings_and_reduced_motion() {
+        let mut s = LockState::new("monzey", "gardevoir", false);
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+
+        // Entrée au verrouillage : fondu fond + entrée échelonnée horloge / dalle / pied.
+        s.apply(LockMessage::Opened, t0);
+        assert!(s.is_animating());
+        s.apply(LockMessage::Tick(at(100)), at(100));
+        assert!(s.motion.backdrop_alpha(false) > 0.0 && s.motion.backdrop_alpha(false) < 1.0);
+        let (clock_a, clock_dy) = s.motion.clock_pose(false);
+        assert!(clock_a > 0.0 && clock_a < 1.0 && clock_dy < 0.0);
+        let (field_a, field_dy) = s.motion.field_pose(false);
+        assert!(field_a > 0.0 && field_a < 1.0 && field_dy > 0.0);
+
+        // Repos à 0 % CPU/GPU après 360 ms.
+        s.apply(LockMessage::Tick(at(400)), at(400));
+        assert!(!s.is_animating());
+        assert_eq!(s.motion.backdrop_alpha(false), 1.0);
+        assert_eq!(s.motion.clock_pose(false), (1.0, 0.0));
+        assert_eq!(s.motion.field_pose(false), (1.0, 0.0));
+        assert_eq!(s.motion.footer_pose(false), (1.0, 0.0));
+
+        // Sortie au déverrouillage : maintien 180 ms puis repli fluide jusqu'à 340 ms.
+        s.apply(LockMessage::InputChanged("ok".into()), at(500));
+        s.apply(LockMessage::Submit, at(510));
+        s.apply(LockMessage::AuthResult(Ok(())), at(520));
+        assert!(s.is_animating());
+        s.apply(LockMessage::Tick(at(620)), at(620));
+        assert_eq!(s.motion.backdrop_alpha(false), 1.0);
+        s.apply(LockMessage::Tick(at(780)), at(780));
+        assert!(s.motion.backdrop_alpha(false) < 1.0);
+        assert!(s.motion.clock_pose(false).1 < 0.0);
+        assert!(s.motion.field_pose(false).1 > 0.0);
+        s.apply(LockMessage::Tick(at(900)), at(900));
+        assert_eq!(s.motion.backdrop_alpha(false), 0.0);
+        assert!(!s.is_animating());
+
+        // Mouvement réduit : instantané à l'entrée comme à la sortie.
+        let mut r = LockState::new("monzey", "gardevoir", true);
+        r.apply(LockMessage::Opened, t0);
+        assert!(!r.is_animating());
+        assert_eq!(r.motion.backdrop_alpha(true), 1.0);
+        assert_eq!(r.motion.field_pose(true), (1.0, 0.0));
     }
 }

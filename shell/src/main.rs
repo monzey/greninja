@@ -2413,9 +2413,10 @@ impl LockApp {
                         if self.design.reduced {
                             Task::done(LockAppMessage::UnLock)
                         } else {
-                            Task::perform(tokio::time::sleep(Duration::from_millis(280)), |_| {
-                                LockAppMessage::FinishUnlock
-                            })
+                            Task::perform(
+                                tokio::time::sleep(Duration::from_millis(lock::UNLOCK_EXIT_MS)),
+                                |_| LockAppMessage::FinishUnlock,
+                            )
                         }
                     }
                 }
@@ -2423,6 +2424,7 @@ impl LockApp {
             LockAppMessage::Native(id, iced::Event::Window(window::Event::Opened { .. })) => {
                 if self.primary_window.is_none() {
                     self.primary_window = Some(id);
+                    self.state.apply(LockMessage::Opened, now);
                     iced::widget::operation::focus(lock::PASSWORD_INPUT_ID)
                 } else {
                     Task::none()
