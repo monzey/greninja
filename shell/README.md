@@ -103,6 +103,8 @@ Valeurs acceptées pour `system_edge` et `spaces_edge` : `"top"`, `"bottom"`, `"
 
 Entrée restitue sur la sortie standard une ligne JSON comme `{"value":"Été à Montréal"}`, en conservant la casse, les accents et les espaces. Échap, la fermeture du panneau et le remplacement de la demande renvoient `{"cancelled":true}`. La fenêtre libère le clavier à la fermeture. Le champ conserve la sélection et la navigation au clavier sans afficher le curseur clignotant. La touche I sert à naviguer dans la maquette HTML. Dans le shell, la commande ouvre directement le champ de saisie.
 
+- **OSD & Notifications multi-écrans** : une surface persistante par sortie est créée au montage (`idle_layer()` au repos, région d'entrée vide hors écran actif) ; l'OSD (volume/luminosité, sauf `--output` explicite) et les notifications s'affichent toujours sur l'écran focalisé d'Hyprland.
+
 ### Écran de verrouillage (`greninja lock`)
 
 `greninja lock [--reduced-motion]` lance un processus autonome d'écran de verrouillage conforme à `docs/design/lock-screen/handoff.md` :

@@ -208,9 +208,11 @@ struct App {
     metrics_source: Arc<dyn MetricsSource>,
     executor: Arc<dyn SystemExecutor>,
     osd: OsdState,
-    osd_surface: Option<(u32, window::Id)>,
+    osd_surfaces: BTreeMap<u32, window::Id>,
+    osd_output: Option<u32>,
     notifications: NotificationStore,
-    notif_surface: Option<(u32, window::Id)>,
+    notif_surfaces: BTreeMap<u32, window::Id>,
+    notif_output: Option<u32>,
     notif_dbus: NotificationService,
     perf: PerfMonitor,
 }
@@ -391,9 +393,9 @@ impl App {
                         self.state
                             .apply(Event::SurfaceReady(key), bar::height(&self.design));
                     }
-                    // Surfaces persistantes OSD & Notifications (créées une seule fois pour éviter
-                    // le délai de création Wayland et les animations de couche Hyprland).
-                    if self.osd_surface.is_none() {
+                    // Surfaces persistantes OSD & Notifications par écran (créées une fois
+                    // par sortie pour suivre instantanément l'écran focalisé sans latence).
+                    if !self.osd_surfaces.contains_key(&key) {
                         let osd_id = window::Id::unique();
                         let mut osd_cfg =
                             wayland::osd_surface(self.state.surfaces[&key].output.name.clone());
@@ -401,13 +403,13 @@ impl App {
                             osd_cfg.output_option =
                                 iced_layershell::reexport::OutputOption::Output(handle.clone());
                         }
-                        self.osd_surface = Some((key, osd_id));
+                        self.osd_surfaces.insert(key, osd_id);
                         tasks.push(Task::done(Message::NewLayerShell {
                             id: osd_id,
                             settings: osd_cfg,
                         }));
                     }
-                    if self.notif_surface.is_none() {
+                    if !self.notif_surfaces.contains_key(&key) {
                         let notif_id = window::Id::unique();
                         let mut notif_cfg = wayland::notifications_surface(
                             self.state.surfaces[&key].output.name.clone(),
@@ -416,7 +418,7 @@ impl App {
                             notif_cfg.output_option =
                                 iced_layershell::reexport::OutputOption::Output(handle.clone());
                         }
-                        self.notif_surface = Some((key, notif_id));
+                        self.notif_surfaces.insert(key, notif_id);
                         tasks.push(Task::done(Message::NewLayerShell {
                             id: notif_id,
                             settings: notif_cfg,
@@ -440,15 +442,17 @@ impl App {
                     {
                         tasks.push(Task::done(Message::RemoveWindow(panel.id)));
                     }
-                    if self.osd_surface.is_some_and(|(o, _)| o == key)
-                        && let Some((_, id)) = self.osd_surface.take()
-                    {
+                    if let Some(id) = self.osd_surfaces.remove(&key) {
                         tasks.push(Task::done(Message::RemoveWindow(id)));
                     }
-                    if self.notif_surface.is_some_and(|(o, _)| o == key)
-                        && let Some((_, id)) = self.notif_surface.take()
-                    {
+                    if self.osd_output == Some(key) {
+                        self.osd_output = None;
+                    }
+                    if let Some(id) = self.notif_surfaces.remove(&key) {
                         tasks.push(Task::done(Message::RemoveWindow(id)));
+                    }
+                    if self.notif_output == Some(key) {
+                        self.notif_output = None;
                     }
                 }
                 Effect::Resize { .. } => {}
@@ -880,7 +884,7 @@ impl App {
         task
     }
     fn pointer(&mut self, id: window::Id, event: iced::mouse::Event) -> Task<Message> {
-        if self.notif_surface.is_some_and(|(_, win)| win == id) {
+        if self.notif_surfaces.values().any(|&win| win == id) {
             let now = std::time::Instant::now();
             match event {
                 iced::mouse::Event::CursorMoved { position } => {
@@ -1118,25 +1122,39 @@ impl App {
         run.chain(self.accessible())
     }
     fn is_overlay_window(&self, id: window::Id) -> bool {
-        self.osd_surface.is_some_and(|(_, win)| win == id)
-            || self.notif_surface.is_some_and(|(_, win)| win == id)
+        self.osd_surfaces.values().any(|&win| win == id)
+            || self.notif_surfaces.values().any(|&win| win == id)
     }
-    fn sync_osd_surface(&mut self, _preferred_output: Option<u32>) -> Task<Message> {
-        // La surface OSD est persistante (events_transparent: true) et rend idle_layer()
-        // quand OsdPhase::Hidden : zéro délai Wayland et zéro interférence Hyprland.
+    fn sync_osd_surface(&mut self, preferred_output: Option<u32>) -> Task<Message> {
+        if preferred_output.is_some() {
+            self.osd_output = preferred_output;
+        } else if self.osd.is_visible() && self.osd_output.is_none() {
+            self.osd_output = self.resolve_output(None);
+        }
         Task::none()
     }
     fn sync_notif_surface(&mut self) -> Task<Message> {
-        let Some((_, id)) = self.notif_surface else {
-            return Task::none();
-        };
-        let h = self.notifications.overlay_input_height();
-        let callback = iced_layershell::actions::ActionCallback::new(move |region| {
-            if h > 0 {
-                region.add(0, 0, 500, h);
-            }
-        });
-        Task::done(Message::SetInputRegion { id, callback })
+        self.notif_output = self.resolve_output(None);
+        let active_h = self.notifications.overlay_input_height();
+        let active_out = self.notif_output;
+        let tasks: Vec<_> = self
+            .notif_surfaces
+            .iter()
+            .map(|(&output, &id)| {
+                let h = if Some(output) == active_out {
+                    active_h
+                } else {
+                    0
+                };
+                let callback = iced_layershell::actions::ActionCallback::new(move |region| {
+                    if h > 0 {
+                        region.add(0, 0, 500, h);
+                    }
+                });
+                Task::done(Message::SetInputRegion { id, callback })
+            })
+            .collect();
+        Task::batch(tasks)
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         if matches!(message, Message::SessionResult(_)) {
@@ -1482,7 +1500,7 @@ impl App {
             Message::Native(id, iced::Event::Window(event)) => {
                 if self.is_overlay_window(id) {
                     if matches!(event, window::Event::Opened { .. })
-                        && self.notif_surface.is_some_and(|(_, win)| win == id)
+                        && self.notif_surfaces.values().any(|&win| win == id)
                     {
                         return self.sync_notif_surface();
                     }
@@ -1688,8 +1706,15 @@ impl App {
                     IpcEvent::Lost(e) => Event::IpcLost(e),
                     IpcEvent::Rejected(e) => Event::Rejected(e),
                 };
+                let is_snapshot = matches!(event, Event::Snapshot(_));
                 let lost = matches!(event, Event::IpcLost(_));
                 let task = self.effects(event);
+                let notif_sync = if is_snapshot && self.notifications.is_overlay_visible() {
+                    self.sync_notif_surface()
+                } else {
+                    Task::none()
+                };
+                let task = task.chain(notif_sync);
                 let release = if lost {
                     if let Some(request) = self.pending_focus.take() {
                         request.respond(Some("navigation-unavailable"));
@@ -2114,14 +2139,15 @@ impl App {
         }
     }
     fn view(&self, id: window::Id) -> Element<'_, Message> {
-        if self.osd_surface.is_some_and(|(_, win)| win == id) {
-            if !self.osd.is_visible() {
+        if let Some((&key, _)) = self.osd_surfaces.iter().find(|&(_, &win)| win == id) {
+            if !self.osd.is_visible() || self.osd_output != Some(key) {
                 return panel::idle_layer();
             }
             return osd::overlay_view(&self.osd, &self.design);
         }
-        if self.notif_surface.is_some_and(|(_, win)| win == id) {
-            if !self.notifications.is_overlay_visible() {
+        if let Some((&key, _)) = self.notif_surfaces.iter().find(|&(_, &win)| win == id) {
+            let target = self.notif_output.or_else(|| self.resolve_output(None));
+            if !self.notifications.is_overlay_visible() || target != Some(key) {
                 return panel::idle_layer();
             }
             return notifications::overlay_view(&self.notifications, &self.design)
@@ -2398,9 +2424,11 @@ fn run() -> Result<(), (u8, String)> {
         metrics_source: Arc::new(system::LiveMetrics::new()),
         executor: Arc::new(system::LiveExecutor),
         osd: OsdState::default(),
-        osd_surface: None,
+        osd_surfaces: BTreeMap::new(),
+        osd_output: None,
         notifications: NotificationStore::new(notif_next_id),
-        notif_surface: None,
+        notif_surfaces: BTreeMap::new(),
+        notif_output: None,
         notif_dbus,
         perf: PerfMonitor::from_env(),
     }));
