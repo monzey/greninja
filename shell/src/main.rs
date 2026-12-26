@@ -189,6 +189,7 @@ struct App {
     active_external_panel: Option<ExternalPanelConfig>,
     external_runner: Arc<dyn ExternalPanelRunner>,
     input: Option<(Arc<control::Request>, String)>,
+    closing_input: Option<(String, String, String)>,
     player: Option<Player>,
     session_busy: bool,
     composing: bool,
@@ -1100,6 +1101,13 @@ impl App {
             panel::Message::Submit if self.composing => Task::none(),
             panel::Message::Submit => {
                 if let Some((request, value)) = self.input.take() {
+                    if let Command::Input {
+                        title, placeholder, ..
+                    } = &request.command
+                    {
+                        self.closing_input =
+                            Some((title.clone(), placeholder.clone(), value.clone()));
+                    }
                     request.respond_value(serde_json::json!({"value":value}));
                     return self.act(Gesture::Dismiss);
                 }
@@ -1199,9 +1207,17 @@ impl App {
         };
         if !matches!(self.state.panel, Some((_, Edge::Top))) {
             self.player = None;
-            if let Some((request, _)) = self.input.take() {
+            if let Some((request, value)) = self.input.take() {
+                if let Command::Input {
+                    title, placeholder, ..
+                } = &request.command
+                {
+                    self.closing_input = Some((title.clone(), placeholder.clone(), value));
+                }
                 request.respond_value(serde_json::json!({"cancelled":true}));
             }
+        } else if self.input.is_none() {
+            self.closing_input = None;
         }
         if self.state.expire_session(self.armed_at.elapsed()) {
             return task.chain(self.accessible());
@@ -1218,6 +1234,7 @@ impl App {
             && self.motion.visible().is_none()
             && let Some(panel) = self.active_panel.take()
         {
+            self.closing_input = None;
             extra.push(Task::done(Message::RemoveWindow(panel.id)));
         }
         if let Some(card) = &mut self.card_panel {
@@ -2171,6 +2188,12 @@ impl App {
             {
                 panel::input(title, placeholder, value, &design, &self.motion).map(Message::Panel)
             }
+            Edge::Top
+                if self.state.panel.is_none()
+                    && let Some((title, placeholder, value)) = &self.closing_input =>
+            {
+                panel::input(title, placeholder, value, &design, &self.motion).map(Message::Panel)
+            }
             Edge::Top => panel::system_view(
                 &self.state.surfaces[&key].output.name,
                 &self.clock,
@@ -2397,6 +2420,7 @@ fn run() -> Result<(), (u8, String)> {
         active_external_panel: None,
         external_runner: Arc::new(LiveExternalPanelRunner),
         input: None,
+        closing_input: None,
         player: None,
         session_busy: false,
         composing: false,
