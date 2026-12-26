@@ -791,6 +791,53 @@ fn over(dst: vec4f, rgb: vec3f, a: f32) -> vec4f {
                 out = over(out, dot_rgb, clamp(mask, 0.0, 1.0) * (43.0 * 0.785 / 255.0) * vis);
             }
         }
+    } else if kind == 15 {
+        // ActionFill: rising skewed parallelogram fill inside session action tile.
+        let level = clamp(lit, 0.0, 1.0);
+        if level > 0.0 {
+            let bottom = size.y - inset;
+            let top = bottom - (bottom - inset) * level;
+            let d_fill = max(d, top - p.y);
+            out = over(out, tint, cov_fill(d_fill) * alpha);
+        }
+    } else if kind == 16 {
+        // Playhead: 40 skewed -7 deg progress bars.
+        let h = 10.0 * s;
+        let lean = h * LEAN;
+        let spacing = 3.0 * s;
+        let step = (size.x - lean + spacing) / 40.0;
+        let y0 = (size.y - h) * 0.5;
+        let x_bot = p.x - (y0 + h - p.y) * LEAN;
+        let idx = clamp(floor((x_bot + spacing * 0.5) / max(step, 1e-4)), 0.0, 39.0);
+        let left = idx * step + (y0 + h - p.y) * LEAN;
+        let right = left + max(step - spacing, 0.0);
+        let d_bar = max(
+            max((left - p.x) * COS7, (p.x - right) * COS7),
+            max(y0 - p.y, p.y - (y0 + h)),
+        );
+        let is_elapsed = idx * 100.0 < lit * 40.0;
+        let bar_rgb = select(u.extra.rgb, tint, is_elapsed);
+        let bar_a = select(u.extra.w, alpha, is_elapsed);
+        out = over(out, bar_rgb, cov_fill(d_bar) * bar_a);
+    } else if kind == 17 {
+        // TransportPlate: skewed media transport button with directional hover fill + 3*s border.
+        let base_rgb = u.pose.rgb;
+        let base_a = u.pose.w;
+        let edge_rgb = u.extra.rgb;
+        let direction = is_active;
+        let d_plate = sd_para(p, size, inset);
+        out = over(out, base_rgb, cov_fill(d_plate) * base_a);
+        if lit > 0.0 {
+            let skew = (size.y - 2.0 * inset) * LEAN;
+            let width = max(size.x - 2.0 * inset - skew, 1.0);
+            let x_bot = p.x - inset - (size.y - inset - p.y) * LEAN;
+            let start = select(0.0, width * (1.0 - lit), direction < 0.0);
+            let end = start + width * lit;
+            let d_lit = max(d_plate, max((start - x_bot) * COS7, (x_bot - end) * COS7));
+            out = over(out, tint, cov_fill(d_lit) * alpha);
+        }
+        let stroke_rgb = mix(edge_rgb, tint, lit);
+        out = over(out, stroke_rgb, cov_stroke(d_plate, line) * alpha);
     }
 
     return out;

@@ -106,3 +106,81 @@ pub fn icon(frame: &mut Frame, kind: Icon, color: Color) {
 fn circle(builder: &mut canvas::path::Builder, center: Point, radius: f32) {
     builder.circle(center, radius);
 }
+
+pub fn draw_tiny_skia(pm: &mut tiny_skia::Pixmap, kind: Icon, px: f32) {
+    use tiny_skia::{LineCap, LineJoin, PathBuilder, Transform};
+
+    let u = px / 24.0;
+    let mut pb = PathBuilder::new();
+    match kind {
+        Icon::Globe => {
+            pb.push_circle(12.0 * u, 12.0 * u, 10.0 * u);
+            crate::icon_raster::push_line(&mut pb, 2.0 * u, 12.0 * u, 22.0 * u, 12.0 * u);
+            pb.move_to(12.0 * u, 2.0 * u);
+            pb.quad_to(19.5 * u, 12.0 * u, 12.0 * u, 22.0 * u);
+            pb.move_to(12.0 * u, 2.0 * u);
+            pb.quad_to(4.5 * u, 12.0 * u, 12.0 * u, 22.0 * u);
+        }
+        Icon::Code => {
+            pb.move_to(18.0 * u, 16.0 * u);
+            pb.line_to(22.0 * u, 12.0 * u);
+            pb.line_to(18.0 * u, 8.0 * u);
+            pb.move_to(6.0 * u, 8.0 * u);
+            pb.line_to(2.0 * u, 12.0 * u);
+            pb.line_to(6.0 * u, 16.0 * u);
+            crate::icon_raster::push_line(&mut pb, 14.5 * u, 4.0 * u, 9.5 * u, 20.0 * u);
+        }
+        Icon::Flask => {
+            crate::icon_raster::push_line(&mut pb, 8.5 * u, 2.0 * u, 15.5 * u, 2.0 * u);
+            pb.move_to(10.0 * u, 2.0 * u);
+            pb.line_to(10.0 * u, 8.0 * u);
+            pb.line_to(4.5 * u, 19.0 * u);
+            pb.line_to(6.0 * u, 22.0 * u);
+            pb.line_to(18.0 * u, 22.0 * u);
+            pb.line_to(19.5 * u, 19.0 * u);
+            pb.line_to(14.0 * u, 8.0 * u);
+            pb.line_to(14.0 * u, 2.0 * u);
+            crate::icon_raster::push_line(&mut pb, 6.45 * u, 15.0 * u, 17.55 * u, 15.0 * u);
+        }
+        Icon::Messages => {
+            pb.move_to(16.0 * u, 10.0 * u);
+            pb.line_to(16.0 * u, 4.0 * u);
+            pb.line_to(14.0 * u, 2.0 * u);
+            pb.line_to(4.0 * u, 2.0 * u);
+            pb.line_to(2.0 * u, 4.0 * u);
+            pb.line_to(2.0 * u, 14.3 * u);
+            pb.line_to(6.8 * u, 12.0 * u);
+            pb.line_to(14.0 * u, 12.0 * u);
+            pb.close();
+            pb.move_to(20.0 * u, 9.0 * u);
+            pb.line_to(22.0 * u, 11.0 * u);
+            pb.line_to(22.0 * u, 21.3 * u);
+            pb.line_to(17.2 * u, 19.0 * u);
+            pb.line_to(10.0 * u, 19.0 * u);
+            pb.line_to(8.0 * u, 17.0 * u);
+            pb.line_to(8.0 * u, 16.0 * u);
+        }
+        Icon::Terminal => {
+            crate::icon_raster::push_rect(&mut pb, 3.0 * u, 3.0 * u, 18.0 * u, 18.0 * u);
+            pb.move_to(7.0 * u, 11.0 * u);
+            pb.line_to(9.0 * u, 9.0 * u);
+            pb.line_to(7.0 * u, 7.0 * u);
+            crate::icon_raster::push_line(&mut pb, 11.0 * u, 13.0 * u, 15.0 * u, 13.0 * u);
+        }
+    }
+    if let Some(path) = pb.finish() {
+        crate::icon_raster::stroke_path(
+            pm,
+            &path,
+            2.15 * u,
+            LineCap::Butt,
+            LineJoin::Miter,
+            Transform::identity(),
+        );
+    }
+}
+
+pub fn raster_icon<'a, M: 'a>(kind: Icon, color: Color, side: f32) -> iced::Element<'a, M> {
+    let key = 0x4D4F_5449_4600_0000_u64 | (kind as u64);
+    crate::icon_raster::icon_widget(key, side, color, |pm, px| draw_tiny_skia(pm, kind, px))
+}

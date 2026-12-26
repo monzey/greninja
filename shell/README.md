@@ -40,12 +40,16 @@ d’entrée (`SetInputRegion`) bascule entre la bande de 4 px et tout l’écran
 évitant tout redimensionnement ou animation de couche Hyprland. En mouvement
 réduit, la fermeture reste immédiate. En rendu GPU (`wgpu`), toutes les surfaces et bordures inclinées à −7°, les
 traits obliques à 31° (cartes d'Espaces avec portraits `cast.png` échantillonnés
-directement sur GPU, blocs du panneau Système, cartes/tuiles/pastilles/filets et
+directement sur GPU, blocs, barres de lecture, remplissages d'actions et
+boutons de transport du panneau Système, cartes/tuiles/pastilles/filets et
 état vide du Lanceur et du Picker) ainsi que les voiles de fond dégradés et leur
 trame de points halftone sont dessinés par un shader SDF analytique
 (`plate_shader.rs` + `plate.wgsl`, `fwidth` + `smoothstep`, 256 niveaux d'alpha)
 avec `antialiasing: false` sur le renderer Iced (évitant les résolutions MSAA×4
-plein écran entre shaders), tout en conservant le repli logiciel `tiny-skia`
+plein écran entre shaders). Les icônes vectorielles (Espaces, Système, Lanceur,
+Picker, OSD et Notifications) ainsi que les histogrammes inclinés `MetricGraph`
+sont rastérisés en cache à 2× via `tiny-skia` (`icon_raster.rs`, anticrénelage
+256 niveaux, opacité appliquée sur GPU), tout en conservant le repli `Canvas`
 pour les tests hors écran sans GPU. L'horloge d'animation d'ouverture se recale
 à la réception de `window::Event::Opened` et l'écran focalisé est lu depuis le
 snapshot IPC Hyprland (sans appel `hyprctl` synchrone). Définir `GRENINJA_PERF=1`

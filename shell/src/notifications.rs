@@ -1441,12 +1441,7 @@ fn toolbar_view<'a>(store: &NotificationStore, design: &Design) -> Element<'a, M
             skew_pill_bg(design, dnd_w, dnd_h, dnd_fill, dnd_border, 1.0),
             container(
                 row![
-                    Canvas::new(NotifIconCanvas {
-                        kind: NotifIconKind::BellOff,
-                        color: dnd_fg,
-                    })
-                    .width(Length::Fixed(13.0))
-                    .height(Length::Fixed(13.0)),
+                    notif_icon_widget(NotifIconKind::BellOff, dnd_fg, 13.0, design.gpu_aa),
                     text(if store.dnd { "DND ON" } else { "DND" })
                         .font(design.control_font)
                         .size(11)
@@ -1492,12 +1487,7 @@ fn toolbar_view<'a>(store: &NotificationStore, design: &Design) -> Element<'a, M
         skew_pill_bg(design, clr_w, clr_h, clr_fill, clr_border, 1.0),
         container(
             row![
-                Canvas::new(NotifIconCanvas {
-                    kind: NotifIconKind::Trash,
-                    color: clr_fg,
-                })
-                .width(Length::Fixed(13.0))
-                .height(Length::Fixed(13.0)),
+                notif_icon_widget(NotifIconKind::Trash, clr_fg, 13.0, design.gpu_aa),
                 text("EFFACER")
                     .font(design.control_font)
                     .size(11)
@@ -1588,12 +1578,7 @@ fn dnd_banner_view<'a>(store: &NotificationStore, design: &Design) -> Element<'a
 
     let body = container(
         row![
-            Canvas::new(NotifIconCanvas {
-                kind: NotifIconKind::BellOff,
-                color: WARN,
-            })
-            .width(Length::Fixed(16.0))
-            .height(Length::Fixed(16.0)),
+            notif_icon_widget(NotifIconKind::BellOff, WARN, 16.0, design.gpu_aa),
             rich_text::<(), _, _, _>([
                 span("NE PAS DÉRANGER ACTIF")
                     .font(design.control_font)
@@ -1730,14 +1715,12 @@ fn toast_view<'a>(
     };
     let app_tile = stack![
         skew_pill_bg(design, 38.0, 34.0, tile_fill, tile_border, 1.0),
-        container(
-            Canvas::new(NotifIconCanvas {
-                kind: app_icon_kind(notif),
-                color: with_alpha(tone, alpha),
-            })
-            .width(Length::Fixed(17.0))
-            .height(Length::Fixed(17.0))
-        )
+        container(notif_icon_widget(
+            app_icon_kind(notif),
+            with_alpha(tone, alpha),
+            17.0,
+            design.gpu_aa,
+        ))
         .width(Length::Fixed(38.0))
         .height(Length::Fixed(34.0))
         .align_x(Alignment::Center)
@@ -1820,14 +1803,12 @@ fn toast_view<'a>(
     let close_btn = mouse_area(
         stack![
             skew_pill_bg(design, 26.0, 24.0, close_fill, close_border, 1.0),
-            container(
-                Canvas::new(NotifIconCanvas {
-                    kind: NotifIconKind::Close,
-                    color: close_fg,
-                })
-                .width(Length::Fixed(13.0))
-                .height(Length::Fixed(13.0))
-            )
+            container(notif_icon_widget(
+                NotifIconKind::Close,
+                close_fg,
+                13.0,
+                design.gpu_aa
+            ))
             .width(Length::Fixed(26.0))
             .height(Length::Fixed(24.0))
             .align_x(Alignment::Center)
@@ -1933,14 +1914,12 @@ fn toast_view<'a>(
 
             let mut label_row = row![].spacing(6).align_y(Alignment::Center);
             if show_ext {
-                label_row = label_row.push(
-                    Canvas::new(NotifIconCanvas {
-                        kind: NotifIconKind::ExternalLink,
-                        color: fg,
-                    })
-                    .width(Length::Fixed(13.0))
-                    .height(Length::Fixed(13.0)),
-                );
+                label_row = label_row.push(notif_icon_widget(
+                    NotifIconKind::ExternalLink,
+                    fg,
+                    13.0,
+                    design.gpu_aa,
+                ));
             }
             label_row = label_row.push(
                 text(action.label.to_uppercase())
@@ -2318,6 +2297,122 @@ impl<M> canvas::Program<M> for SquareDotCanvas {
         frame.fill_rectangle(Point::ORIGIN, bounds.size(), self.color);
         vec![frame.into_geometry()]
     }
+}
+
+fn notif_icon_widget<'a, M: 'a>(
+    kind: NotifIconKind,
+    color: Color,
+    side: f32,
+    gpu_aa: bool,
+) -> Element<'a, M> {
+    if gpu_aa {
+        let key = 0x4E4F_5449_0000_0000_u64 | (kind as u64);
+        return crate::icon_raster::icon_widget(key, side, color, |pm, px| {
+            use tiny_skia::{LineCap, LineJoin, PathBuilder, Transform};
+            let s = px / 24.0;
+            let mut pb = PathBuilder::new();
+            match kind {
+                NotifIconKind::Alert => {
+                    crate::icon_raster::push_polygon(
+                        &mut pb,
+                        &[
+                            (12.0 * s, 3.0 * s),
+                            (21.5 * s, 20.0 * s),
+                            (2.5 * s, 20.0 * s),
+                        ],
+                    );
+                    crate::icon_raster::push_line(&mut pb, 12.0 * s, 9.0 * s, 12.0 * s, 14.0 * s);
+                    crate::icon_raster::push_line(&mut pb, 12.0 * s, 17.0 * s, 12.0 * s, 17.6 * s);
+                }
+                NotifIconKind::PullRequest => {
+                    pb.push_circle(6.0 * s, 6.0 * s, 3.0 * s);
+                    pb.push_circle(18.0 * s, 18.0 * s, 3.0 * s);
+                    crate::icon_raster::push_line(&mut pb, 6.0 * s, 9.0 * s, 6.0 * s, 21.0 * s);
+                    pb.move_to(13.0 * s, 6.0 * s);
+                    pb.line_to(18.0 * s, 6.0 * s);
+                    pb.line_to(18.0 * s, 15.0 * s);
+                }
+                NotifIconKind::Message => {
+                    crate::icon_raster::push_polygon(
+                        &mut pb,
+                        &[
+                            (3.0 * s, 4.0 * s),
+                            (21.0 * s, 4.0 * s),
+                            (21.0 * s, 17.0 * s),
+                            (8.0 * s, 17.0 * s),
+                            (3.0 * s, 21.0 * s),
+                        ],
+                    );
+                }
+                NotifIconKind::Terminal => {
+                    pb.move_to(4.0 * s, 17.0 * s);
+                    pb.line_to(10.0 * s, 11.0 * s);
+                    pb.line_to(4.0 * s, 5.0 * s);
+                    crate::icon_raster::push_line(&mut pb, 12.0 * s, 19.0 * s, 20.0 * s, 19.0 * s);
+                }
+                NotifIconKind::Bell => {
+                    pb.move_to(6.0 * s, 16.0 * s);
+                    pb.line_to(6.0 * s, 9.0 * s);
+                    pb.quad_to(12.0 * s, 2.0 * s, 18.0 * s, 9.0 * s);
+                    pb.line_to(18.0 * s, 16.0 * s);
+                    crate::icon_raster::push_line(&mut pb, 3.0 * s, 16.0 * s, 21.0 * s, 16.0 * s);
+                    crate::icon_raster::push_line(&mut pb, 10.0 * s, 20.0 * s, 14.0 * s, 20.0 * s);
+                }
+                NotifIconKind::BellOff => {
+                    pb.move_to(6.0 * s, 16.0 * s);
+                    pb.line_to(6.0 * s, 9.0 * s);
+                    pb.move_to(10.0 * s, 5.0 * s);
+                    pb.quad_to(16.0 * s, 4.0 * s, 18.0 * s, 10.0 * s);
+                    pb.line_to(18.0 * s, 14.0 * s);
+                    crate::icon_raster::push_line(&mut pb, 3.0 * s, 16.0 * s, 16.0 * s, 16.0 * s);
+                    crate::icon_raster::push_line(&mut pb, 10.0 * s, 20.0 * s, 14.0 * s, 20.0 * s);
+                    crate::icon_raster::push_line(&mut pb, 3.0 * s, 3.0 * s, 21.0 * s, 21.0 * s);
+                }
+                NotifIconKind::Trash => {
+                    crate::icon_raster::push_line(&mut pb, 3.0 * s, 6.0 * s, 21.0 * s, 6.0 * s);
+                    pb.move_to(8.0 * s, 6.0 * s);
+                    pb.line_to(8.0 * s, 3.0 * s);
+                    pb.line_to(16.0 * s, 3.0 * s);
+                    pb.line_to(16.0 * s, 6.0 * s);
+                    pb.move_to(5.0 * s, 6.0 * s);
+                    pb.line_to(5.0 * s, 20.0 * s);
+                    pb.line_to(19.0 * s, 20.0 * s);
+                    pb.line_to(19.0 * s, 6.0 * s);
+                    crate::icon_raster::push_line(&mut pb, 10.0 * s, 10.0 * s, 10.0 * s, 16.0 * s);
+                    crate::icon_raster::push_line(&mut pb, 14.0 * s, 10.0 * s, 14.0 * s, 16.0 * s);
+                }
+                NotifIconKind::Close => {
+                    crate::icon_raster::push_line(&mut pb, 6.0 * s, 6.0 * s, 18.0 * s, 18.0 * s);
+                    crate::icon_raster::push_line(&mut pb, 18.0 * s, 6.0 * s, 6.0 * s, 18.0 * s);
+                }
+                NotifIconKind::ExternalLink => {
+                    pb.move_to(14.0 * s, 4.0 * s);
+                    pb.line_to(20.0 * s, 4.0 * s);
+                    pb.line_to(20.0 * s, 10.0 * s);
+                    crate::icon_raster::push_line(&mut pb, 10.0 * s, 14.0 * s, 20.0 * s, 4.0 * s);
+                    pb.move_to(18.0 * s, 14.0 * s);
+                    pb.line_to(18.0 * s, 20.0 * s);
+                    pb.line_to(4.0 * s, 20.0 * s);
+                    pb.line_to(4.0 * s, 6.0 * s);
+                    pb.line_to(10.0 * s, 6.0 * s);
+                }
+            }
+            if let Some(path) = pb.finish() {
+                crate::icon_raster::stroke_path(
+                    pm,
+                    &path,
+                    2.0 * s,
+                    LineCap::Square,
+                    LineJoin::Miter,
+                    Transform::identity(),
+                );
+            }
+        });
+    }
+    Canvas::new(NotifIconCanvas { kind, color })
+        .width(Length::Fixed(side))
+        .height(Length::Fixed(side))
+        .into()
 }
 
 struct NotifIconCanvas {

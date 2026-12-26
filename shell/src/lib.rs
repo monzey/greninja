@@ -727,6 +727,7 @@ pub mod card_panel;
 pub mod clock;
 pub mod control;
 pub mod hyprland;
+pub mod icon_raster;
 pub mod launcher;
 pub mod ligne;
 pub mod notifications;

@@ -1034,16 +1034,19 @@ pub fn animated_spaces<'a>(
                 label(&upper_name, d.display_font, 50. * s, color).wrapping(text::Wrapping::None)
             ];
             let info_color = mix(d.muted, iced::color!(0x45faff), pose.border).scale_alpha(alpha);
-            let info_row = row![
+            let mark: View<'static> = if d.gpu_aa {
+                motif::raster_icon(motif::icon_for(index), info_color, 22. * s)
+            } else {
                 Canvas::new(Mark {
                     icon: motif::icon_for(index),
-                    color: info_color
+                    color: info_color,
                 })
                 .width(22. * s)
-                .height(22. * s),
-                scrollable(windows).height(Fill).width(Fill)
-            ]
-            .spacing(10. * s);
+                .height(22. * s)
+                .into()
+            };
+            let info_row =
+                row![mark, scrollable(windows).height(Fill).width(Fill)].spacing(10. * s);
             let contents = column![
                 container(top).padding(
                     iced::Padding::new(pad + 14. * s)
@@ -1397,16 +1400,30 @@ pub fn system_view<'a>(
             let graph_h = (size.height * 0.097).min(110.4 * s);
             let graph_y = (25.34 + 44.16 + 40.32) * s;
             let caption_y = graph_y + graph_h + 16.32 * s;
-            let graph = Canvas::new(MetricGraph {
-                values: history,
-                color,
-                s,
-                alpha,
-            })
-            .width(m_w - 2. * sys_pad - m_lean - 57.6 * s + graph_h * LEAN)
-            .height(graph_h);
+            let graph_w = m_w - 2. * sys_pad - m_lean - 57.6 * s + graph_h * LEAN;
+            let graph: View<'static> = if d.gpu_aa {
+                crate::icon_raster::metric_graph_widget(
+                    &history,
+                    color,
+                    s,
+                    graph_w,
+                    graph_h,
+                    alpha,
+                    HISTORY_LEN,
+                )
+            } else {
+                Canvas::new(MetricGraph {
+                    values: history,
+                    color,
+                    s,
+                    alpha,
+                })
+                .width(graph_w)
+                .height(graph_h)
+                .into()
+            };
             let heading = row![
-                symbol(kind, color.scale_alpha(alpha), 34.56 * s),
+                symbol(kind, color.scale_alpha(alpha), 34.56 * s, d.gpu_aa),
                 label(name, d.display_font, 44.16 * s, color.scale_alpha(alpha))
                     .line_height(text::LineHeight::Relative(1.)),
             ]
@@ -1488,7 +1505,7 @@ pub fn system_view<'a>(
             };
             let body = row![
                 boxed_icon(
-                    symbol(icon, color.scale_alpha(alpha), 28. * s),
+                    symbol(icon, color.scale_alpha(alpha), 28. * s, d.gpu_aa),
                     color.scale_alpha(alpha),
                     s
                 ),
@@ -1538,6 +1555,7 @@ pub fn system_view<'a>(
                     },
                     vol_icon_color,
                     (28. + 3.36 * mute_lit) * s * pulse_scale(mute_tick),
+                    d.gpu_aa,
                 ))
                 .center(44. * s),
                 "audio-mute".into(),
@@ -1675,14 +1693,12 @@ pub fn system_view<'a>(
             let fg = mix(if power { tone } else { d.text }, d.canvas, level)
                 .scale_alpha(session_alpha * arrive);
             let icon: View = match action {
-                SessionAction::Lock => Canvas::new(SystemIcon(Symbol::Lock, fg, progress))
-                    .width(38. * s)
-                    .height(38. * s)
-                    .into(),
-                SessionAction::Reboot => Canvas::new(SystemIcon(Symbol::Reboot, fg, progress))
-                    .width(38. * s)
-                    .height(38. * s)
-                    .into(),
+                SessionAction::Lock => {
+                    system_icon_widget(Symbol::Lock, fg, progress, 38. * s, d.gpu_aa)
+                }
+                SessionAction::Reboot => {
+                    system_icon_widget(Symbol::Reboot, fg, progress, 38. * s, d.gpu_aa)
+                }
                 SessionAction::PowerOff => {
                     let (zoom, opacity) = if progress > 0. {
                         (pulse_scale(progress), 0.5 + 0.5 * progress)
@@ -1690,10 +1706,7 @@ pub fn system_view<'a>(
                         (1., 1.)
                     };
                     let side = 38. * zoom * s;
-                    Canvas::new(PowerIcon(fg.scale_alpha(opacity)))
-                        .width(side)
-                        .height(side)
-                        .into()
+                    power_icon_widget(fg.scale_alpha(opacity), side, d.gpu_aa)
                 }
             };
             let mut body = column![].align_x(Center).spacing(3. * s);
@@ -1718,17 +1731,43 @@ pub fn system_view<'a>(
             } else {
                 PlateKind::Strip(StripRole::Standard)
             };
+            let fill_layer: View<'static> = if d.gpu_aa {
+                if level > 0. {
+                    let fill_inset = (5. * s + 1.).ceil() + 1.;
+                    iced::widget::shader(crate::plate_shader::PlateProgram {
+                        color: tone,
+                        s,
+                        inset: fill_inset,
+                        line: 0.,
+                        alpha: session_alpha,
+                        border: 0.,
+                        slice: 0.,
+                        edge: 0.,
+                        brightness: 0.,
+                        active: false,
+                        mode: crate::plate_shader::Mode::ActionFill { level },
+                    })
+                    .width(Fill)
+                    .height(Fill)
+                    .into()
+                } else {
+                    Space::new().width(Fill).height(Fill).into()
+                }
+            } else {
+                Canvas::new(ActionFill {
+                    color: tone.scale_alpha(session_alpha),
+                    level,
+                    s,
+                })
+                .width(Fill)
+                .height(Fill)
+                .into()
+            };
             let tile = hover(
                 target(
                     stack![
                         plate(color, s, kind, session_alpha, d.gpu_aa),
-                        Canvas::new(ActionFill {
-                            color: tone.scale_alpha(session_alpha),
-                            level,
-                            s
-                        })
-                        .width(Fill)
-                        .height(Fill),
+                        fill_layer,
                         container(shifted(body, 0., -6.72 * s * (1. - arrive))).center(Fill)
                     ]
                     .width(session_w + s_lean + 2. * sys_pad)
@@ -1789,7 +1828,12 @@ pub fn system_view<'a>(
         let head = system_entry(
             column![
                 row![
-                    symbol(Symbol::Cpu, d.accent.scale_alpha(head_alpha), 26. * s),
+                    symbol(
+                        Symbol::Cpu,
+                        d.accent.scale_alpha(head_alpha),
+                        26. * s,
+                        d.gpu_aa,
+                    ),
                     label(
                         &output,
                         d.control_font,
@@ -2902,10 +2946,245 @@ enum Symbol {
     Reboot,
 }
 
-fn symbol(kind: Symbol, color: Color, side: f32) -> Canvas<SystemIcon, Message> {
-    Canvas::new(SystemIcon(kind, color, 0.))
+fn symbol(kind: Symbol, color: Color, side: f32, gpu_aa: bool) -> View<'static> {
+    system_icon_widget(kind, color, 0., side, gpu_aa)
+}
+
+fn system_icon_widget(
+    kind: Symbol,
+    color: Color,
+    progress: f32,
+    side: f32,
+    gpu_aa: bool,
+) -> View<'static> {
+    if gpu_aa {
+        let step = if matches!(kind, Symbol::Reboot | Symbol::Lock) && progress > 0. {
+            (progress.clamp(0., 1.) * 60.).round() as u64
+        } else {
+            0
+        };
+        let key = 0x5359_5349_0000_0000_u64 | ((kind as u64) << 8) | step;
+        let prog = step as f32 / 60.;
+        return crate::icon_raster::icon_widget(key, side, color, |pm, px| {
+            use tiny_skia::{LineCap, LineJoin, PathBuilder, Transform};
+            let mut transform = Transform::from_scale(px / 24., px / 24.);
+            if kind == Symbol::Reboot && prog > 0. {
+                transform = Transform::from_translate(-12., -12.)
+                    .post_rotate(prog * 360.)
+                    .post_translate(12., 12.)
+                    .post_concat(transform);
+            }
+            if kind == Symbol::Lock && prog > 0. {
+                let lift = if prog < 0.45 {
+                    prog / 0.45
+                } else {
+                    (1. - prog) / 0.55
+                };
+                transform = Transform::from_translate(0., -1.9 * lift).post_concat(transform);
+            }
+            let mut pb = PathBuilder::new();
+            match kind {
+                Symbol::Cpu => {
+                    crate::icon_raster::push_rect(&mut pb, 5., 5., 14., 14.);
+                    crate::icon_raster::push_rect(&mut pb, 9., 9., 6., 6.);
+                    for i in [8., 12., 16.] {
+                        crate::icon_raster::push_line(&mut pb, i, 2., i, 5.);
+                        crate::icon_raster::push_line(&mut pb, i, 19., i, 22.);
+                        crate::icon_raster::push_line(&mut pb, 2., i, 5., i);
+                        crate::icon_raster::push_line(&mut pb, 19., i, 22., i);
+                    }
+                }
+                Symbol::Ram => {
+                    crate::icon_raster::push_rect(&mut pb, 2., 6., 20., 10.);
+                    for i in [5., 9., 13., 17.] {
+                        crate::icon_raster::push_line(&mut pb, i, 9., i, 13.);
+                        crate::icon_raster::push_line(&mut pb, i, 16., i, 19.);
+                    }
+                }
+                Symbol::Gpu => {
+                    crate::icon_raster::push_rect(&mut pb, 3., 5., 19., 13.);
+                    pb.push_circle(10., 11.5, 4.);
+                    crate::icon_raster::push_line(&mut pb, 16., 10., 20., 10.);
+                    crate::icon_raster::push_line(&mut pb, 16., 13., 20., 13.);
+                    crate::icon_raster::push_line(&mut pb, 1., 2., 3., 5.);
+                    crate::icon_raster::push_line(&mut pb, 6., 20., 15., 20.);
+                }
+                Symbol::Network => {
+                    crate::icon_raster::push_polygon(
+                        &mut pb,
+                        &[
+                            (2., 4.),
+                            (22., 4.),
+                            (22., 16.),
+                            (18., 16.),
+                            (18., 20.),
+                            (6., 20.),
+                            (6., 16.),
+                            (2., 16.),
+                        ],
+                    );
+                    for i in [6., 10., 14., 18.] {
+                        crate::icon_raster::push_line(&mut pb, i, 7., i, 11.);
+                    }
+                }
+                Symbol::Wifi => {
+                    pb.push_circle(12., 19.5, 1.0);
+                    for radius in [5., 9.5, 14.] {
+                        crate::icon_raster::push_arc(&mut pb, 12., 19.5, radius, -2.356, -0.785);
+                    }
+                }
+                Symbol::WifiOff => {
+                    pb.push_circle(12., 19.5, 1.0);
+                    for radius in [5., 9.5] {
+                        crate::icon_raster::push_arc(&mut pb, 12., 19.5, radius, -2.356, -0.785);
+                    }
+                    crate::icon_raster::push_line(&mut pb, 3., 3., 21., 21.);
+                }
+                Symbol::Volume => {
+                    crate::icon_raster::push_polygon(
+                        &mut pb,
+                        &[
+                            (2., 9.),
+                            (6., 9.),
+                            (11., 5.),
+                            (11., 19.),
+                            (6., 15.),
+                            (2., 15.),
+                        ],
+                    );
+                    for radius in [6., 10.] {
+                        crate::icon_raster::push_arc(&mut pb, 11., 12., radius, -0.644, 0.644);
+                    }
+                }
+                Symbol::VolumeMuted => {
+                    crate::icon_raster::push_polygon(
+                        &mut pb,
+                        &[
+                            (2., 9.),
+                            (6., 9.),
+                            (11., 5.),
+                            (11., 19.),
+                            (6., 15.),
+                            (2., 15.),
+                        ],
+                    );
+                    crate::icon_raster::push_line(&mut pb, 16., 9., 22., 15.);
+                    crate::icon_raster::push_line(&mut pb, 22., 9., 16., 15.);
+                }
+                Symbol::Lock => {
+                    crate::icon_raster::push_rect(&mut pb, 4., 11., 16., 10.);
+                    crate::icon_raster::push_line(&mut pb, 7., 11., 7., 7.);
+                    crate::icon_raster::push_arc(
+                        &mut pb,
+                        12.,
+                        7.,
+                        5.,
+                        std::f32::consts::PI,
+                        std::f32::consts::TAU,
+                    );
+                    crate::icon_raster::push_line(&mut pb, 17., 7., 17., 11.);
+                }
+                Symbol::Reboot => {
+                    crate::icon_raster::push_arc(&mut pb, 12., 12., 8., -1.2, 4.2);
+                    crate::icon_raster::push_line(&mut pb, 15., 3., 16.5, 7.5);
+                    crate::icon_raster::push_line(&mut pb, 16.5, 7.5, 11.5, 7.8);
+                }
+            }
+            if let Some(path) = pb.finish() {
+                crate::icon_raster::stroke_path(
+                    pm,
+                    &path,
+                    2.0,
+                    LineCap::Round,
+                    LineJoin::Round,
+                    transform,
+                );
+            }
+        });
+    }
+    Canvas::new(SystemIcon(kind, color, progress))
         .width(side)
         .height(side)
+        .into()
+}
+
+fn power_icon_widget(color: Color, side: f32, gpu_aa: bool) -> View<'static> {
+    if gpu_aa {
+        let key = 0x504F_5752_0000_0001_u64;
+        return crate::icon_raster::icon_widget(key, side, color, |pm, px| {
+            use tiny_skia::{LineCap, LineJoin, PathBuilder, Transform};
+            let mut pb = PathBuilder::new();
+            crate::icon_raster::push_arc(&mut pb, px * 0.5, px * 0.56, px * 0.39, -0.88, 4.02);
+            crate::icon_raster::push_line(&mut pb, px * 0.5, 0., px * 0.5, px * 0.52);
+            if let Some(path) = pb.finish() {
+                crate::icon_raster::stroke_path(
+                    pm,
+                    &path,
+                    px * 0.08,
+                    LineCap::Butt,
+                    LineJoin::Miter,
+                    Transform::identity(),
+                );
+            }
+        });
+    }
+    Canvas::new(PowerIcon(color))
+        .width(side)
+        .height(side)
+        .into()
+}
+
+fn transport_glyph_widget(
+    action: Transport,
+    playing: bool,
+    color: Color,
+    side: f32,
+) -> View<'static> {
+    let variant: u64 = match (action, playing) {
+        (Transport::Previous, _) => 1,
+        (Transport::Next, _) => 2,
+        (Transport::Toggle, true) => 3,
+        (Transport::Toggle, false) => 4,
+        (Transport::Seek(_), _) => 0,
+    };
+    let key = 0x5452_4E53_0000_0000_u64 | variant;
+    crate::icon_raster::icon_widget(key, side, color, |pm, px| {
+        use tiny_skia::{PathBuilder, Transform};
+        let mut pb = PathBuilder::new();
+        match action {
+            Transport::Previous => {
+                crate::icon_raster::push_polygon(
+                    &mut pb,
+                    &[(3., 5.), (7., 5.), (7., 27.), (3., 27.)],
+                );
+                crate::icon_raster::push_polygon(&mut pb, &[(18., 5.), (18., 27.), (7., 16.)]);
+                crate::icon_raster::push_polygon(&mut pb, &[(30., 5.), (30., 27.), (19., 16.)]);
+            }
+            Transport::Next => {
+                crate::icon_raster::push_polygon(
+                    &mut pb,
+                    &[(25., 5.), (29., 5.), (29., 27.), (25., 27.)],
+                );
+                crate::icon_raster::push_polygon(&mut pb, &[(2., 5.), (2., 27.), (13., 16.)]);
+                crate::icon_raster::push_polygon(&mut pb, &[(14., 5.), (14., 27.), (25., 16.)]);
+            }
+            Transport::Toggle if playing => {
+                for x in [6., 19.] {
+                    crate::icon_raster::push_polygon(
+                        &mut pb,
+                        &[(x, 4.), (x + 8., 4.), (x + 6., 28.), (x - 2., 28.)],
+                    );
+                }
+            }
+            Transport::Toggle => {
+                crate::icon_raster::push_polygon(&mut pb, &[(6., 3.), (29., 16.), (6., 29.)]);
+            }
+            Transport::Seek(_) => {}
+        }
+        if let Some(path) = pb.finish() {
+            crate::icon_raster::fill_path(pm, &path, Transform::from_scale(px / 32., px / 32.));
+        }
+    })
 }
 
 struct SystemIcon(Symbol, Color, f32);
@@ -3378,30 +3657,75 @@ fn player_card(
         };
         let tone = if main { fg } else { accent };
         let zoom = if main { 1. + 0.08 * lit } else { 1. };
-        let face = Canvas::new(TransportIcon {
-            action,
-            playing: p.playing,
-            tick: if main {
-                motion.tick_progress(Action::MediaToggle)
-            } else {
-                1.
-            },
-            lit,
-            ink: if main {
-                ink.scale_alpha(alpha)
-            } else {
-                mix(color, ink.scale_alpha(alpha), lit)
-            },
-            base: if main {
-                accent
-            } else {
-                iced::color!(0x10273a).scale_alpha(alpha)
-            },
-            edge: if main { accent } else { steel },
-            tone,
-        })
-        .width(if main { 80. * s } else { 63. * s })
-        .height(49. * s);
+        let face_w = if main { 80. * s } else { 63. * s };
+        let face_h = 49. * s;
+        let tick = if main {
+            motion.tick_progress(Action::MediaToggle)
+        } else {
+            1.
+        };
+        let glyph_ink = if main {
+            ink.scale_alpha(alpha)
+        } else {
+            mix(color, ink.scale_alpha(alpha), lit)
+        };
+        let base_col = if main {
+            accent
+        } else {
+            iced::color!(0x10273a).scale_alpha(alpha)
+        };
+        let edge_col = if main { accent } else { steel };
+        let face: View<'static> = if d.gpu_aa {
+            let direction = match action {
+                Transport::Previous => -1.,
+                Transport::Next => 1.,
+                Transport::Toggle | Transport::Seek(_) => 0.,
+            };
+            let glyph_side =
+                32. * pulse_scale(tick) * s * if direction == 0. { 1.02 } else { 0.93 };
+            let glyph_color = glyph_ink.scale_alpha(0.5 + 0.5 * cubic(CURVE, tick));
+            let plate_bg = iced::widget::shader(crate::plate_shader::PlateProgram {
+                color: tone,
+                s,
+                inset: 1.5 * s,
+                line: 3. * s,
+                alpha: tone.a,
+                border: 0.,
+                slice: 0.,
+                edge: 0.,
+                brightness: 0.,
+                active: false,
+                mode: crate::plate_shader::Mode::TransportPlate {
+                    direction,
+                    lit,
+                    base: base_col,
+                    edge: edge_col,
+                },
+            })
+            .width(Fill)
+            .height(Fill);
+            let glyph = container(shifted(
+                transport_glyph_widget(action, p.playing, glyph_color, glyph_side),
+                direction * 5. * s * lit,
+                0.,
+            ))
+            .center(Fill);
+            stack![plate_bg, glyph].width(face_w).height(face_h).into()
+        } else {
+            Canvas::new(TransportIcon {
+                action,
+                playing: p.playing,
+                tick,
+                lit,
+                ink: glyph_ink,
+                base: base_col,
+                edge: edge_col,
+                tone,
+            })
+            .width(face_w)
+            .height(face_h)
+            .into()
+        };
         let face = iced::widget::float(face).scale(zoom);
         controls = controls.push(hover(
             target(
@@ -3425,14 +3749,35 @@ fn player_card(
         }
         controls = controls.push(label(stamp(duration), d.mono_font, 18. * s, fg));
     }
-    let bars = Canvas::new(Playhead {
-        elapsed: p.progress().unwrap_or_default(),
-        accent,
-        steel,
-        s,
-    })
-    .height(22. * s)
-    .width(Fill);
+    let elapsed = p.progress().unwrap_or_default();
+    let bars: View<'static> = if d.gpu_aa {
+        iced::widget::shader(crate::plate_shader::PlateProgram {
+            color: accent,
+            s,
+            inset: 0.,
+            line: 0.,
+            alpha: accent.a,
+            border: 0.,
+            slice: 0.,
+            edge: 0.,
+            brightness: 0.,
+            active: false,
+            mode: crate::plate_shader::Mode::Playhead { elapsed, steel },
+        })
+        .height(22. * s)
+        .width(Fill)
+        .into()
+    } else {
+        Canvas::new(Playhead {
+            elapsed,
+            accent,
+            steel,
+            s,
+        })
+        .height(22. * s)
+        .width(Fill)
+        .into()
+    };
     let mut progress = stack![bars].width(Fill).height(22. * s);
     if let Some(percent) = p.progress() {
         let seek = slider(0..=100, percent, |n| Message::Transport(Transport::Seek(n)))

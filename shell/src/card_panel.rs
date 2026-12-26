@@ -1249,7 +1249,7 @@ fn render_panel<'a>(
 
     // Header (eyebrow + display title)
     let eyebrow_row = row![
-        icon_widget(PanelIcon::Command, d.accent, 16.0 * s),
+        icon_widget(PanelIcon::Command, d.accent, 16.0 * s, d.gpu_aa),
         text(state.spec.host_label.to_uppercase())
             .font(d.control_font)
             .size(14.0 * s)
@@ -1495,7 +1495,8 @@ fn render_search_bar<'a>(
         container(icon_widget(
             PanelIcon::Search,
             d.accent,
-            24.0 * s * icon_scale
+            24.0 * s * icon_scale,
+            d.gpu_aa,
         ))
         .width(26.0 * s)
         .height(26.0 * s)
@@ -1521,7 +1522,7 @@ fn render_search_bar<'a>(
                 clear_w,
                 clear_h,
             ),
-            container(icon_widget(PanelIcon::Close, d.muted, 16.0 * s))
+            container(icon_widget(PanelIcon::Close, d.muted, 16.0 * s, d.gpu_aa))
                 .width(clear_w)
                 .height(clear_h)
                 .center_x(clear_w)
@@ -1818,7 +1819,8 @@ fn render_card<'a>(
             container(icon_widget(
                 item.icon,
                 tile_icon_color.scale_alpha(card_alpha),
-                23.0 * s * tile_punch
+                23.0 * s * tile_punch,
+                d.gpu_aa,
             ))
             .width(drawn_tile)
             .height(drawn_tile)
@@ -1996,7 +1998,7 @@ fn render_card<'a>(
                         .font(d.control_font)
                         .size(13.0 * s)
                         .color(cta_fg),
-                    icon_widget(PanelIcon::CornerDownLeft, cta_fg, 14.0 * s),
+                    icon_widget(PanelIcon::CornerDownLeft, cta_fg, 14.0 * s, d.gpu_aa),
                 ]
                 .spacing(7.0 * s)
                 .align_y(Alignment::Center)
@@ -2231,12 +2233,7 @@ pub(crate) fn open_empty_state<'a, M: Clone + 'static>(
             ),
             container(
                 row![
-                    Canvas::new(VectorIcon {
-                        kind: PanelIcon::RotateCcw,
-                        color: d.text,
-                    })
-                    .width(16.0 * s)
-                    .height(16.0 * s),
+                    icon_widget(PanelIcon::RotateCcw, d.text, 16.0 * s, d.gpu_aa),
                     text("EFFACER LA RECHERCHE")
                         .font(d.control_font)
                         .size(14.5 * s)
@@ -3027,11 +3024,252 @@ struct VectorIcon {
     color: Color,
 }
 
-fn icon_widget<'a>(kind: PanelIcon, color: Color, side: f32) -> Element<'a, Message> {
+fn icon_widget<'a, M: 'a>(
+    kind: PanelIcon,
+    color: Color,
+    side: f32,
+    gpu_aa: bool,
+) -> Element<'a, M> {
+    if gpu_aa {
+        let key = 0x504E_4C49_0000_0000_u64 | (kind as u64);
+        return crate::icon_raster::icon_widget(key, side, color, |pm, px| {
+            draw_panel_icon_tiny_skia(pm, kind, px);
+        });
+    }
     Canvas::new(VectorIcon { kind, color })
         .width(side)
         .height(side)
         .into()
+}
+
+fn draw_panel_icon_tiny_skia(pm: &mut tiny_skia::Pixmap, kind: PanelIcon, px: f32) {
+    use tiny_skia::{LineCap, LineJoin, PathBuilder, Transform};
+
+    match kind {
+        PanelIcon::Globe => return crate::motif::draw_tiny_skia(pm, crate::motif::Icon::Globe, px),
+        PanelIcon::CodeXml => {
+            return crate::motif::draw_tiny_skia(pm, crate::motif::Icon::Code, px);
+        }
+        PanelIcon::FlaskConical => {
+            return crate::motif::draw_tiny_skia(pm, crate::motif::Icon::Flask, px);
+        }
+        PanelIcon::MessagesSquare => {
+            return crate::motif::draw_tiny_skia(pm, crate::motif::Icon::Messages, px);
+        }
+        PanelIcon::SquareTerminal => {
+            return crate::motif::draw_tiny_skia(pm, crate::motif::Icon::Terminal, px);
+        }
+        _ => {}
+    }
+
+    let u = px / 24.0;
+    let mut pb = PathBuilder::new();
+    match kind {
+        PanelIcon::Terminal => {
+            pb.move_to(4.0 * u, 17.0 * u);
+            pb.line_to(10.0 * u, 11.0 * u);
+            pb.line_to(4.0 * u, 5.0 * u);
+            crate::icon_raster::push_line(&mut pb, 12.0 * u, 19.0 * u, 20.0 * u, 19.0 * u);
+        }
+        PanelIcon::Folder => {
+            crate::icon_raster::push_polygon(
+                &mut pb,
+                &[
+                    (2.0 * u, 5.0 * u),
+                    (9.0 * u, 5.0 * u),
+                    (11.0 * u, 7.5 * u),
+                    (22.0 * u, 7.5 * u),
+                    (22.0 * u, 19.5 * u),
+                    (2.0 * u, 19.5 * u),
+                ],
+            );
+        }
+        PanelIcon::SlidersHorizontal => {
+            for (x0, y0, x1, y1) in [
+                (3.0, 5.0, 10.0, 5.0),
+                (14.0, 5.0, 21.0, 5.0),
+                (14.0, 3.0, 14.0, 7.0),
+                (3.0, 12.0, 8.0, 12.0),
+                (12.0, 12.0, 21.0, 12.0),
+                (8.0, 10.0, 8.0, 14.0),
+                (3.0, 19.0, 12.0, 19.0),
+                (16.0, 19.0, 21.0, 19.0),
+                (16.0, 17.0, 16.0, 21.0),
+            ] {
+                crate::icon_raster::push_line(&mut pb, x0 * u, y0 * u, x1 * u, y1 * u);
+            }
+        }
+        PanelIcon::Music => {
+            pb.move_to(9.0 * u, 18.0 * u);
+            pb.line_to(9.0 * u, 6.0 * u);
+            pb.line_to(21.0 * u, 3.0 * u);
+            pb.line_to(21.0 * u, 15.0 * u);
+            pb.push_circle(6.5 * u, 18.5 * u, 2.5 * u);
+            pb.push_circle(18.5 * u, 15.5 * u, 2.5 * u);
+        }
+        PanelIcon::Image => {
+            crate::icon_raster::push_rect(&mut pb, 3.0 * u, 3.0 * u, 18.0 * u, 18.0 * u);
+            pb.push_circle(9.0 * u, 9.0 * u, 2.0 * u);
+            pb.move_to(21.0 * u, 15.0 * u);
+            pb.line_to(16.0 * u, 10.0 * u);
+            pb.line_to(6.0 * u, 21.0 * u);
+        }
+        PanelIcon::BookOpen => {
+            crate::icon_raster::push_line(&mut pb, 12.0 * u, 5.0 * u, 12.0 * u, 20.0 * u);
+            crate::icon_raster::push_polygon(
+                &mut pb,
+                &[
+                    (2.0 * u, 4.0 * u),
+                    (9.0 * u, 4.0 * u),
+                    (12.0 * u, 6.0 * u),
+                    (15.0 * u, 4.0 * u),
+                    (22.0 * u, 4.0 * u),
+                    (22.0 * u, 18.0 * u),
+                    (15.0 * u, 18.0 * u),
+                    (12.0 * u, 20.0 * u),
+                    (9.0 * u, 18.0 * u),
+                    (2.0 * u, 18.0 * u),
+                ],
+            );
+        }
+        PanelIcon::Cpu => {
+            crate::icon_raster::push_rect(&mut pb, 5.0 * u, 5.0 * u, 14.0 * u, 14.0 * u);
+            crate::icon_raster::push_rect(&mut pb, 9.0 * u, 9.0 * u, 6.0 * u, 6.0 * u);
+            for v in [8.0, 12.0, 16.0] {
+                crate::icon_raster::push_line(&mut pb, v * u, 2.0 * u, v * u, 5.0 * u);
+                crate::icon_raster::push_line(&mut pb, v * u, 19.0 * u, v * u, 22.0 * u);
+                crate::icon_raster::push_line(&mut pb, 2.0 * u, v * u, 5.0 * u, v * u);
+                crate::icon_raster::push_line(&mut pb, 19.0 * u, v * u, 22.0 * u, v * u);
+            }
+        }
+        PanelIcon::GitBranch => {
+            crate::icon_raster::push_line(&mut pb, 6.0 * u, 3.0 * u, 6.0 * u, 15.0 * u);
+            pb.push_circle(18.0 * u, 6.0 * u, 3.0 * u);
+            pb.push_circle(6.0 * u, 18.0 * u, 3.0 * u);
+            pb.move_to(18.0 * u, 9.0 * u);
+            pb.quad_to(18.0 * u, 15.0 * u, 9.0 * u, 18.0 * u);
+        }
+        PanelIcon::Layers => {
+            crate::icon_raster::push_polygon(
+                &mut pb,
+                &[
+                    (12.0 * u, 3.0 * u),
+                    (21.0 * u, 7.5 * u),
+                    (12.0 * u, 12.0 * u),
+                    (3.0 * u, 7.5 * u),
+                ],
+            );
+            pb.move_to(3.0 * u, 12.5 * u);
+            pb.line_to(12.0 * u, 17.0 * u);
+            pb.line_to(21.0 * u, 12.5 * u);
+            pb.move_to(3.0 * u, 17.0 * u);
+            pb.line_to(12.0 * u, 21.5 * u);
+            pb.line_to(21.0 * u, 17.0 * u);
+        }
+        PanelIcon::FolderGit2 => {
+            pb.move_to(9.0 * u, 20.0 * u);
+            pb.line_to(3.0 * u, 20.0 * u);
+            pb.line_to(3.0 * u, 5.0 * u);
+            pb.line_to(9.0 * u, 5.0 * u);
+            pb.line_to(11.0 * u, 7.5 * u);
+            pb.line_to(21.0 * u, 7.5 * u);
+            pb.line_to(21.0 * u, 13.0 * u);
+            pb.push_circle(13.0 * u, 13.0 * u, 2.0 * u);
+            pb.push_circle(19.0 * u, 19.0 * u, 2.0 * u);
+            crate::icon_raster::push_line(&mut pb, 13.0 * u, 15.0 * u, 13.0 * u, 21.0 * u);
+            pb.move_to(13.0 * u, 15.0 * u);
+            pb.quad_to(13.0 * u, 19.0 * u, 17.0 * u, 19.0 * u);
+        }
+        PanelIcon::Command => {
+            crate::icon_raster::push_rect(&mut pb, 9.0 * u, 9.0 * u, 6.0 * u, 6.0 * u);
+            pb.push_circle(6.5 * u, 6.5 * u, 2.5 * u);
+            pb.push_circle(17.5 * u, 6.5 * u, 2.5 * u);
+            pb.push_circle(6.5 * u, 17.5 * u, 2.5 * u);
+            pb.push_circle(17.5 * u, 17.5 * u, 2.5 * u);
+        }
+        PanelIcon::Search => {
+            pb.push_circle(11.0 * u, 11.0 * u, 7.5 * u);
+            crate::icon_raster::push_line(&mut pb, 16.5 * u, 16.5 * u, 21.0 * u, 21.0 * u);
+        }
+        PanelIcon::SearchX => {
+            pb.push_circle(11.0 * u, 11.0 * u, 7.5 * u);
+            crate::icon_raster::push_line(&mut pb, 16.5 * u, 16.5 * u, 21.0 * u, 21.0 * u);
+            crate::icon_raster::push_line(&mut pb, 8.5 * u, 8.5 * u, 13.5 * u, 13.5 * u);
+            crate::icon_raster::push_line(&mut pb, 13.5 * u, 8.5 * u, 8.5 * u, 13.5 * u);
+        }
+        PanelIcon::RotateCcw => {
+            pb.move_to(3.0 * u, 4.0 * u);
+            pb.line_to(3.0 * u, 9.0 * u);
+            pb.line_to(8.0 * u, 9.0 * u);
+            pb.move_to(3.5 * u, 9.0 * u);
+            pb.quad_to(7.0 * u, 3.0 * u, 14.0 * u, 4.0 * u);
+            pb.quad_to(21.0 * u, 6.0 * u, 20.0 * u, 14.0 * u);
+            pb.quad_to(18.0 * u, 21.0 * u, 11.0 * u, 20.5 * u);
+            pb.quad_to(5.0 * u, 20.0 * u, 4.0 * u, 14.5 * u);
+        }
+        PanelIcon::Close => {
+            crate::icon_raster::push_line(&mut pb, 6.0 * u, 6.0 * u, 18.0 * u, 18.0 * u);
+            crate::icon_raster::push_line(&mut pb, 18.0 * u, 6.0 * u, 6.0 * u, 18.0 * u);
+        }
+        PanelIcon::CornerDownLeft => {
+            pb.move_to(20.0 * u, 4.0 * u);
+            pb.line_to(20.0 * u, 13.0 * u);
+            pb.line_to(5.0 * u, 13.0 * u);
+            pb.move_to(10.0 * u, 8.0 * u);
+            pb.line_to(5.0 * u, 13.0 * u);
+            pb.line_to(10.0 * u, 18.0 * u);
+        }
+        PanelIcon::ArrowUp => {
+            crate::icon_raster::push_line(&mut pb, 12.0 * u, 19.0 * u, 12.0 * u, 5.0 * u);
+            pb.move_to(6.0 * u, 11.0 * u);
+            pb.line_to(12.0 * u, 5.0 * u);
+            pb.line_to(18.0 * u, 11.0 * u);
+        }
+        PanelIcon::ArrowDown => {
+            crate::icon_raster::push_line(&mut pb, 12.0 * u, 5.0 * u, 12.0 * u, 19.0 * u);
+            pb.move_to(6.0 * u, 13.0 * u);
+            pb.line_to(12.0 * u, 19.0 * u);
+            pb.line_to(18.0 * u, 13.0 * u);
+        }
+        PanelIcon::AppWindow => {
+            crate::icon_raster::push_rect(&mut pb, 2.0 * u, 4.0 * u, 20.0 * u, 16.0 * u);
+            crate::icon_raster::push_line(&mut pb, 2.0 * u, 9.0 * u, 22.0 * u, 9.0 * u);
+            crate::icon_raster::push_line(&mut pb, 6.0 * u, 6.5 * u, 7.0 * u, 6.5 * u);
+            crate::icon_raster::push_line(&mut pb, 10.0 * u, 6.5 * u, 11.0 * u, 6.5 * u);
+        }
+        PanelIcon::Box => {
+            crate::icon_raster::push_polygon(
+                &mut pb,
+                &[
+                    (12.0 * u, 2.5 * u),
+                    (21.0 * u, 7.0 * u),
+                    (21.0 * u, 17.0 * u),
+                    (12.0 * u, 21.5 * u),
+                    (3.0 * u, 17.0 * u),
+                    (3.0 * u, 7.0 * u),
+                ],
+            );
+            pb.move_to(3.0 * u, 7.0 * u);
+            pb.line_to(12.0 * u, 12.0 * u);
+            pb.line_to(21.0 * u, 7.0 * u);
+            crate::icon_raster::push_line(&mut pb, 12.0 * u, 12.0 * u, 12.0 * u, 21.5 * u);
+        }
+        PanelIcon::Globe
+        | PanelIcon::CodeXml
+        | PanelIcon::FlaskConical
+        | PanelIcon::MessagesSquare
+        | PanelIcon::SquareTerminal => {}
+    }
+    if let Some(path) = pb.finish() {
+        crate::icon_raster::stroke_path(
+            pm,
+            &path,
+            2.0 * u,
+            LineCap::Butt,
+            LineJoin::Miter,
+            Transform::identity(),
+        );
+    }
 }
 
 impl<M> canvas::Program<M> for VectorIcon {
@@ -3401,14 +3639,12 @@ pub(crate) fn open_search_bar<'a, M: Clone + 'static>(
     };
 
     let mut bar_row = row![
-        container(
-            Canvas::new(VectorIcon {
-                kind: PanelIcon::Search,
-                color: d.accent,
-            })
-            .width(22.0 * s * icon_scale)
-            .height(22.0 * s * icon_scale)
-        )
+        container(icon_widget(
+            PanelIcon::Search,
+            d.accent,
+            22.0 * s * icon_scale,
+            d.gpu_aa,
+        ))
         .width(24.0 * s)
         .height(24.0 * s)
         .center_x(24.0 * s)
@@ -3433,18 +3669,11 @@ pub(crate) fn open_search_bar<'a, M: Clone + 'static>(
                 clear_w,
                 clear_h,
             ),
-            container(
-                Canvas::new(VectorIcon {
-                    kind: PanelIcon::Close,
-                    color: d.muted,
-                })
-                .width(15.0 * s)
-                .height(15.0 * s)
-            )
-            .width(clear_w)
-            .height(clear_h)
-            .center_x(clear_w)
-            .center_y(clear_h),
+            container(icon_widget(PanelIcon::Close, d.muted, 15.0 * s, d.gpu_aa))
+                .width(clear_w)
+                .height(clear_h)
+                .center_x(clear_w)
+                .center_y(clear_h),
         ];
         bar_row = bar_row.push(
             mouse_area(clear_box)

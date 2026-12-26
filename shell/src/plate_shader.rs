@@ -74,6 +74,19 @@ pub enum Mode {
     Veil {
         variant: u8,
     },
+    ActionFill {
+        level: f32,
+    },
+    Playhead {
+        elapsed: u8,
+        steel: Color,
+    },
+    TransportPlate {
+        direction: f32,
+        lit: f32,
+        base: Color,
+        edge: Color,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -346,6 +359,23 @@ impl shader::Primitive for PlatePrimitive {
             ),
             Mode::DndBanner => (13.0, 0.0, 0.0, [0.0; 4]),
             Mode::Veil { variant } => (14.0, f32::from(variant), 0.0, [0.0; 4]),
+            Mode::ActionFill { level } => (15.0, level, 0.0, [0.0; 4]),
+            Mode::Playhead { elapsed, steel } => (
+                16.0,
+                f32::from(elapsed),
+                0.0,
+                [steel.r, steel.g, steel.b, steel.a],
+            ),
+            Mode::TransportPlate {
+                direction,
+                lit,
+                base,
+                edge,
+            } => (17.0, lit, direction, [edge.r, edge.g, edge.b, base.a]),
+        };
+        let (pose_x, pose_y, pose_z, pose_w) = match p.mode {
+            Mode::TransportPlate { base, .. } => (base.r, base.g, base.b, base.a),
+            _ => (p.border, p.slice, p.edge, p.brightness),
         };
         let values: [f32; 24] = [
             bounds.x * scale,
@@ -360,10 +390,10 @@ impl shader::Primitive for PlatePrimitive {
             p.color.g,
             p.color.b,
             scale,
-            p.border,
-            p.slice,
-            p.edge,
-            p.brightness,
+            pose_x,
+            pose_y,
+            pose_z,
+            pose_w,
             kind,
             lit,
             f32::from(pipeline.is_srgb),

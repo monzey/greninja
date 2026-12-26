@@ -1355,6 +1355,7 @@ dependencies = [
  "png",
  "serde_json",
  "sysinfo",
+ "tiny-skia",
  "tokio",
  "wayland-client",
  "zbus",

@@ -462,14 +462,12 @@ pub fn card_view<'a, M: 'a>(state: &OsdState, design: &Design) -> Element<'a, M>
         (OsdKind::Volume, false, _) => OsdIconKind::VolumeHigh,
     };
 
-    let tile_icon = container(
-        Canvas::new(OsdIconCanvas {
-            kind: icon_kind,
-            color: with_alpha(tone, alpha),
-        })
-        .width(Length::Fixed(24.0))
-        .height(Length::Fixed(24.0)),
-    )
+    let tile_icon = container(osd_icon_widget(
+        icon_kind,
+        with_alpha(tone, alpha),
+        24.0,
+        design.gpu_aa,
+    ))
     .width(Length::Fixed(tile_w))
     .height(Length::Fixed(tile_h))
     .align_x(Alignment::Center)
@@ -687,6 +685,95 @@ enum OsdIconKind {
     VolumeLow,
     VolumeMute,
     Sun,
+}
+
+fn osd_icon_widget<'a, M: 'a>(
+    kind: OsdIconKind,
+    color: Color,
+    side: f32,
+    gpu_aa: bool,
+) -> Element<'a, M> {
+    if gpu_aa {
+        let key = 0x4F53_4449_0000_0000_u64 | (kind as u64);
+        return crate::icon_raster::icon_widget(key, side, color, |pm, px| {
+            use tiny_skia::{LineCap, LineJoin, PathBuilder, Transform};
+            let s = px / 24.0;
+            let mut pb = PathBuilder::new();
+            match kind {
+                OsdIconKind::VolumeHigh | OsdIconKind::VolumeLow | OsdIconKind::VolumeMute => {
+                    crate::icon_raster::push_polygon(
+                        &mut pb,
+                        &[
+                            (11.0 * s, 5.0 * s),
+                            (6.0 * s, 9.0 * s),
+                            (2.5 * s, 9.0 * s),
+                            (2.5 * s, 15.0 * s),
+                            (6.0 * s, 15.0 * s),
+                            (11.0 * s, 19.0 * s),
+                        ],
+                    );
+                    match kind {
+                        OsdIconKind::VolumeHigh => {
+                            pb.move_to(15.5 * s, 8.8 * s);
+                            pb.quad_to(18.0 * s, 12.0 * s, 15.5 * s, 15.2 * s);
+                            pb.move_to(19.0 * s, 5.8 * s);
+                            pb.quad_to(22.8 * s, 12.0 * s, 19.0 * s, 18.2 * s);
+                        }
+                        OsdIconKind::VolumeLow => {
+                            pb.move_to(15.5 * s, 8.8 * s);
+                            pb.quad_to(18.0 * s, 12.0 * s, 15.5 * s, 15.2 * s);
+                        }
+                        OsdIconKind::VolumeMute => {
+                            crate::icon_raster::push_line(
+                                &mut pb,
+                                16.0 * s,
+                                9.0 * s,
+                                21.5 * s,
+                                14.5 * s,
+                            );
+                            crate::icon_raster::push_line(
+                                &mut pb,
+                                21.5 * s,
+                                9.0 * s,
+                                16.0 * s,
+                                14.5 * s,
+                            );
+                        }
+                        OsdIconKind::Sun => {}
+                    }
+                }
+                OsdIconKind::Sun => {
+                    pb.push_circle(12.0 * s, 12.0 * s, 4.0 * s);
+                    for (x1, y1, x2, y2) in [
+                        (12.0, 2.5, 12.0, 4.8),
+                        (12.0, 19.2, 12.0, 21.5),
+                        (2.5, 12.0, 4.8, 12.0),
+                        (19.2, 12.0, 21.5, 12.0),
+                        (5.2, 5.2, 6.8, 6.8),
+                        (17.2, 17.2, 18.8, 18.8),
+                        (5.2, 18.8, 6.8, 17.2),
+                        (17.2, 6.8, 18.8, 5.2),
+                    ] {
+                        crate::icon_raster::push_line(&mut pb, x1 * s, y1 * s, x2 * s, y2 * s);
+                    }
+                }
+            }
+            if let Some(path) = pb.finish() {
+                crate::icon_raster::stroke_path(
+                    pm,
+                    &path,
+                    2.0 * s,
+                    LineCap::Square,
+                    LineJoin::Miter,
+                    Transform::identity(),
+                );
+            }
+        });
+    }
+    Canvas::new(OsdIconCanvas { kind, color })
+        .width(Length::Fixed(side))
+        .height(Length::Fixed(side))
+        .into()
 }
 
 struct OsdIconCanvas {
