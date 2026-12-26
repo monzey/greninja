@@ -1169,7 +1169,11 @@ fn render_panel<'a>(
 ) -> Element<'a, Message> {
     let s = (size.width / 1920.0).min(size.height / 1080.0).max(0.5);
     let raw_rise = state.motion.rise_progress(d.reduced);
-    let backdrop_vis = (raw_rise * fade.powf(0.75)).clamp(0.0, 1.0);
+    let backdrop_vis = if fade < 1.0 {
+        fade.powf(0.75).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
     if backdrop_vis <= 0.01 {
         return crate::panel::idle_layer();
     }

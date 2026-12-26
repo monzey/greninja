@@ -19,8 +19,28 @@ pub fn background_settings() -> LayerShellSettings {
 
 /// Four physical pixels, expressed in logical pixels at the output scale.
 pub fn strip_px(scale: i32) -> u32 {
-    let scale = scale.max(1) as f32;
-    (4.0 / scale).ceil().max(1.0) as u32
+    strip_px_for(4, scale)
+}
+
+/// Convert a desired physical pixel thickness into logical pixels for the output scale.
+pub fn strip_px_for(physical_px: u32, scale: i32) -> u32 {
+    (physical_px.max(1) as f32 / scale.max(1) as f32)
+        .ceil()
+        .max(1.0) as u32
+}
+
+pub fn strip_for_edge(
+    output: String,
+    edge: crate::TriggerEdge,
+    px: u32,
+) -> Option<NewLayerShellSettings> {
+    match edge {
+        crate::TriggerEdge::Top => Some(top_strip(output, px)),
+        crate::TriggerEdge::Bottom => Some(bottom_strip(output, px)),
+        crate::TriggerEdge::Left => Some(left_strip(output, px)),
+        crate::TriggerEdge::Right => Some(right_strip(output, px)),
+        crate::TriggerEdge::None => None,
+    }
 }
 
 pub fn fullscreen_panel(output: String) -> NewLayerShellSettings {

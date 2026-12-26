@@ -68,6 +68,23 @@ visible dans les deux modes.
 | Saisie | Titre et indication facultatifs, champ natif, sélection, accents, validation et annulation. |
 | Mouvement | Ouverture décalée, commandes au survol, changement de piste, confirmation et frappe. Le mouvement réduit conserve le délai de sécurité. |
 
+### Déclencheurs de bord (`~/.config/greninja/config.json`)
+
+Les zones de déclenchement à la souris sont configurables dans `~/.config/greninja/config.json` (tous les champs sont optionnels) :
+
+```json
+{
+  "triggers": {
+    "delay_ms": 280,
+    "strip_px": 1,
+    "system_edge": "top",
+    "spaces_edge": "bottom"
+  }
+}
+```
+
+Valeurs acceptées pour `system_edge` et `spaces_edge` : `"top"`, `"bottom"`, `"left"`, `"right"`, `"none"` (désactive le déclencheur souris pour ce panneau).
+
 ### Saisie
 
 `greninja input [--title TITRE] [--placeholder EXEMPLE] [--output NOM]` ouvre un champ centré sur une surface plein écran. Le champ reçoit le focus dès l’ouverture. Tu peux saisir du texte sans cliquer, puis valider avec Entrée. Le titre et le texte indicatif sont facultatifs. Les réglages du lanceur sont indépendants. Sur le socket, la commande `input` accepte les champs `title`, `placeholder` et éventuellement `output`.

@@ -82,7 +82,7 @@ pub struct Snapshot {
 /// Bottom owns the application/workspace launcher.
 /// Right owns the generic external panel (`panels.json` / `picker`).
 /// The top-left corner belongs to the top edge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Edge {
     Top,
     Left,
@@ -108,6 +108,106 @@ pub enum Gesture {
     Select { output: u32, workspace: WorkspaceId },
 }
 pub const EDGE_DELAY_MS: u64 = 120;
+pub const DEFAULT_TRIGGER_DELAY_MS: u64 = 280;
+pub const DEFAULT_TRIGGER_STRIP_PX: u32 = 1;
+
+/// Physical monitor edge used for a mouse-hover panel trigger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TriggerEdge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+    None,
+}
+
+impl TriggerEdge {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "top" | "haut" => Some(Self::Top),
+            "bottom" | "bas" => Some(Self::Bottom),
+            "left" | "gauche" => Some(Self::Left),
+            "right" | "droite" => Some(Self::Right),
+            "none" | "off" | "disabled" | "aucun" => Some(Self::None),
+            _ => None,
+        }
+    }
+}
+
+/// Configurable mouse-edge triggers loaded from `~/.config/greninja/config.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TriggerConfig {
+    pub delay_ms: u64,
+    pub strip_px: u32,
+    pub system_edge: TriggerEdge,
+    pub spaces_edge: TriggerEdge,
+}
+
+impl Default for TriggerConfig {
+    fn default() -> Self {
+        Self {
+            delay_ms: DEFAULT_TRIGGER_DELAY_MS,
+            strip_px: DEFAULT_TRIGGER_STRIP_PX,
+            system_edge: TriggerEdge::Top,
+            spaces_edge: TriggerEdge::Bottom,
+        }
+    }
+}
+
+impl TriggerConfig {
+    pub fn default_config_path() -> Option<std::path::PathBuf> {
+        if let Some(cfg) = std::env::var_os("XDG_CONFIG_HOME").filter(|s| !s.is_empty()) {
+            return Some(std::path::PathBuf::from(cfg).join("greninja/config.json"));
+        }
+        std::env::var_os("HOME")
+            .filter(|s| !s.is_empty())
+            .map(|home| std::path::PathBuf::from(home).join(".config/greninja/config.json"))
+    }
+
+    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+        let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        let obj = value
+            .get("triggers")
+            .and_then(serde_json::Value::as_object)
+            .or_else(|| value.as_object())
+            .ok_or_else(|| "Objet JSON attendu pour config.json".to_string())?;
+        let mut cfg = Self::default();
+        if let Some(ms) = obj.get("delay_ms").and_then(serde_json::Value::as_u64) {
+            cfg.delay_ms = ms.min(5000);
+        }
+        if let Some(px) = obj.get("strip_px").and_then(serde_json::Value::as_u64) {
+            cfg.strip_px = (px as u32).clamp(1, 32);
+        }
+        if let Some(raw) = obj.get("system_edge").and_then(serde_json::Value::as_str) {
+            cfg.system_edge = TriggerEdge::parse(raw)
+                .ok_or_else(|| format!("Bord system_edge invalide : {raw}"))?;
+        }
+        if let Some(raw) = obj.get("spaces_edge").and_then(serde_json::Value::as_str) {
+            cfg.spaces_edge = TriggerEdge::parse(raw)
+                .ok_or_else(|| format!("Bord spaces_edge invalide : {raw}"))?;
+        }
+        Ok(cfg)
+    }
+
+    pub fn load() -> Self {
+        let Some(path) = Self::default_config_path() else {
+            return Self::default();
+        };
+        let Ok(bytes) = std::fs::read(&path) else {
+            return Self::default();
+        };
+        match Self::parse(&bytes) {
+            Ok(cfg) => cfg,
+            Err(err) => {
+                eprintln!(
+                    "greninja: {} invalide ({err}), défauts appliqués",
+                    path.display()
+                );
+                Self::default()
+            }
+        }
+    }
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     Create(Output),
@@ -635,3 +735,29 @@ pub mod plate_shader;
 pub mod system;
 
 pub mod media;
+
+#[cfg(test)]
+mod trigger_config_tests {
+    use super::*;
+
+    #[test]
+    fn defaults_use_tight_edge_and_longer_dwell() {
+        let cfg = TriggerConfig::default();
+        assert_eq!(cfg.delay_ms, 280);
+        assert_eq!(cfg.strip_px, 1);
+        assert_eq!(cfg.system_edge, TriggerEdge::Top);
+        assert_eq!(cfg.spaces_edge, TriggerEdge::Bottom);
+    }
+
+    #[test]
+    fn parses_nested_triggers_and_clamps_values() {
+        let cfg = TriggerConfig::parse(
+            br#"{"triggers":{"delay_ms":450,"strip_px":0,"system_edge":"right","spaces_edge":"none"}}"#,
+        )
+        .unwrap();
+        assert_eq!(cfg.delay_ms, 450);
+        assert_eq!(cfg.strip_px, 1);
+        assert_eq!(cfg.system_edge, TriggerEdge::Right);
+        assert_eq!(cfg.spaces_edge, TriggerEdge::None);
+    }
+}

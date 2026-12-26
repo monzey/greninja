@@ -49,8 +49,8 @@ struct App {
     state: ShellState,
     design: Design,
     clock: Clock,
-    top_strips: BTreeMap<u32, window::Id>,
-    bottom_strips: BTreeMap<u32, window::Id>,
+    triggers: greninja::TriggerConfig,
+    strips: BTreeMap<(u32, Edge), window::Id>,
     active_panel: Option<ActivePanel>,
     arm_serial: u64,
     motion: panel::Motion,
@@ -230,27 +230,39 @@ impl App {
             match effect {
                 Effect::Create(output) => {
                     let key = output.key;
-                    let px = wayland::strip_px(output.scale);
-                    let top_id = window::Id::unique();
-                    let bottom_id = window::Id::unique();
-                    self.top_strips.insert(key, top_id);
-                    self.bottom_strips.insert(key, bottom_id);
-                    let mut top = wayland::top_strip(output.name.clone(), px);
-                    let mut bottom = wayland::bottom_strip(output.name.clone(), px);
-                    if let Some(handle) = self.output_handles.get(&key) {
-                        top.output_option =
-                            iced_layershell::reexport::OutputOption::Output(handle.clone());
-                        bottom.output_option =
-                            iced_layershell::reexport::OutputOption::Output(handle.clone());
+                    let px = wayland::strip_px_for(self.triggers.strip_px, output.scale);
+                    let mut used_edges = Vec::new();
+                    let mut created_strip = false;
+                    for (panel_edge, physical_edge) in [
+                        (Edge::Top, self.triggers.system_edge),
+                        (Edge::Left, self.triggers.spaces_edge),
+                    ] {
+                        if physical_edge == greninja::TriggerEdge::None
+                            || used_edges.contains(&physical_edge)
+                        {
+                            continue;
+                        }
+                        if let Some(mut strip_cfg) =
+                            wayland::strip_for_edge(output.name.clone(), physical_edge, px)
+                        {
+                            used_edges.push(physical_edge);
+                            let strip_id = window::Id::unique();
+                            self.strips.insert((key, panel_edge), strip_id);
+                            if let Some(handle) = self.output_handles.get(&key) {
+                                strip_cfg.output_option =
+                                    iced_layershell::reexport::OutputOption::Output(handle.clone());
+                            }
+                            tasks.push(Task::done(Message::NewLayerShell {
+                                id: strip_id,
+                                settings: strip_cfg,
+                            }));
+                            created_strip = true;
+                        }
                     }
-                    tasks.push(Task::done(Message::NewLayerShell {
-                        id: top_id,
-                        settings: top,
-                    }));
-                    tasks.push(Task::done(Message::NewLayerShell {
-                        id: bottom_id,
-                        settings: bottom,
-                    }));
+                    if !created_strip {
+                        self.state
+                            .apply(Event::SurfaceReady(key), bar::height(&self.design));
+                    }
                     // Surfaces persistantes OSD & Notifications (créées une seule fois pour éviter
                     // le délai de création Wayland et les animations de couche Hyprland).
                     if self.osd_surface.is_none() {
@@ -284,11 +296,16 @@ impl App {
                     }
                 }
                 Effect::Remove(key) => {
-                    if let Some(id) = self.top_strips.remove(&key) {
-                        tasks.push(Task::done(Message::RemoveWindow(id)));
-                    }
-                    if let Some(id) = self.bottom_strips.remove(&key) {
-                        tasks.push(Task::done(Message::RemoveWindow(id)));
+                    let strip_keys: Vec<_> = self
+                        .strips
+                        .keys()
+                        .filter(|(k, _)| *k == key)
+                        .copied()
+                        .collect();
+                    for strip_key in strip_keys {
+                        if let Some(id) = self.strips.remove(&strip_key) {
+                            tasks.push(Task::done(Message::RemoveWindow(id)));
+                        }
                     }
                     if self.active_panel.as_ref().is_some_and(|p| p.output == key)
                         && let Some(panel) = self.active_panel.take()
@@ -700,17 +717,13 @@ impl App {
         {
             return Some((panel.output, panel.edge));
         }
-        if let Some((key, _)) = self.top_strips.iter().find(|(_, wid)| **wid == id) {
-            return Some((*key, Edge::Top));
-        }
-        if let Some((key, _)) = self.bottom_strips.iter().find(|(_, wid)| **wid == id) {
-            return Some((*key, Edge::Left));
-        }
-        None
+        self.strips
+            .iter()
+            .find(|(_, wid)| **wid == id)
+            .map(|((key, edge), _)| (*key, *edge))
     }
     fn is_strip_window(&self, id: window::Id) -> bool {
-        self.top_strips.values().any(|wid| *wid == id)
-            || self.bottom_strips.values().any(|wid| *wid == id)
+        self.strips.values().any(|wid| *wid == id)
     }
     fn panel_focused(&self, output: u32) -> bool {
         self.active_panel
@@ -768,7 +781,7 @@ impl App {
                 let task = self.act(Gesture::Enter { output, edge, at });
                 if self.state.arm.is_some_and(|arm| arm.at == at) {
                     task.chain(Task::perform(
-                        tokio::time::sleep(Duration::from_millis(greninja::EDGE_DELAY_MS)),
+                        tokio::time::sleep(Duration::from_millis(self.triggers.delay_ms)),
                         move |_| Message::EdgeDue(at),
                     ))
                 } else {
@@ -1336,7 +1349,7 @@ impl App {
                     window::Event::Opened { size, .. } => {
                         if let Some(panel) = self.active_panel.as_mut().filter(|p| p.id == id) {
                             panel.size = (size.width.ceil() as i32, size.height.ceil() as i32);
-                        } else if edge == Edge::Left {
+                        } else if self.is_strip_window(id) {
                             self.state
                                 .apply(Event::SurfaceReady(key), bar::height(&self.design));
                         }
@@ -2191,8 +2204,8 @@ fn run() -> Result<(), (u8, String)> {
         state: ShellState::default(),
         design,
         clock,
-        top_strips: BTreeMap::new(),
-        bottom_strips: BTreeMap::new(),
+        triggers: greninja::TriggerConfig::load(),
+        strips: BTreeMap::new(),
         active_panel: None,
         arm_serial: 0,
         motion: panel::Motion::default(),
