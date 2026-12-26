@@ -422,10 +422,12 @@ fn panels_show_real_clock_active_badge_and_window_titles() {
         1280.,
         720.,
     );
-    confirm.click(selector::id("session-confirm")).unwrap();
+    confirm.click(selector::id("session-poweroff")).unwrap();
     assert_eq!(
         confirm.into_messages().collect::<Vec<_>>(),
-        vec![panel::Message::SessionConfirm]
+        vec![panel::Message::Session(
+            greninja::system::SessionAction::PowerOff
+        )]
     );
     let mut error_view = support::ui(
         panel::system(

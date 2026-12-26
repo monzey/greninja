@@ -9,6 +9,7 @@ use greninja::{
         LiveAppRunner, LiveExternalPanelRunner,
     },
     ligne,
+    media::Player,
     notifications::{
         self, CloseReason, DbusEvent, IncomingNotification, NotifAction, NotificationService,
         NotificationStore,
@@ -60,6 +61,11 @@ struct App {
     external_panels: Vec<ExternalPanelConfig>,
     active_external_panel: Option<ExternalPanelConfig>,
     external_runner: Arc<dyn ExternalPanelRunner>,
+    input: Option<(Arc<control::Request>, String)>,
+    player: Option<Player>,
+    session_busy: bool,
+    composing: bool,
+    armed_at: std::time::Instant,
     pending_picker: Option<Arc<control::Request>>,
     card_activate_serial: u64,
     force_reduced: bool,
@@ -93,8 +99,10 @@ enum Message {
     OsdExpire(u64),
     Notif(notifications::Message),
     NotifDbus(DbusEvent),
+    Player(Option<Player>),
     MetricsSample(system::MetricsSample),
     SessionResult(Result<SessionAction, String>),
+    MediaResult(Result<(), String>),
     AudioResult(Result<(), String>),
     EdgeDue(u64),
     Frame(std::time::Instant),
@@ -133,6 +141,39 @@ fn metrics_stream(sub: &MetricsSub) -> iced::futures::stream::BoxStream<'static,
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }))
+}
+fn player_stream() -> impl iced::futures::Stream<Item = Message> {
+    iced::stream::channel(1, async move |mut out| {
+        let Ok(conn) = zbus::Connection::session().await else {
+            return;
+        };
+        let mut previous: Option<Player> = None;
+        loop {
+            let mut current = tokio::time::timeout(Duration::from_secs(3), Player::current(&conn))
+                .await
+                .ok()
+                .flatten();
+            if let Some(p) = current.as_mut()
+                && let Some(path) = p.cover.clone()
+            {
+                p.art = if let Some(old) = previous.as_ref().filter(|old| old.cover == p.cover) {
+                    old.art.clone()
+                } else {
+                    tokio::task::spawn_blocking(move || greninja::media::load_cover(&path))
+                        .await
+                        .ok()
+                        .flatten()
+                };
+            }
+            if previous != current {
+                previous = current.clone();
+                if out.send(Message::Player(current)).await.is_err() {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    })
 }
 // Subscribe before reading so a change during the initial read is not lost.
 fn appearance() -> impl iced::futures::Stream<Item = Message> {
@@ -686,6 +727,11 @@ impl App {
             if let Some(request) = self.pending_focus.take() {
                 request.respond(None);
             }
+            if self.input.is_some() {
+                return task.chain(
+                    iced::widget::operation::focus("generic-input").map(|()| Message::Noop),
+                );
+            }
             return task.chain(self.focus_widget(output, None));
         }
         task
@@ -817,7 +863,6 @@ impl App {
                 self.motion.hover(action, over, self.design.reduced);
                 Task::none()
             }
-            panel::Message::Back => self.act(Gesture::Dismiss).chain(self.accessible()),
             panel::Message::SetVolume(volume) => {
                 self.metrics.audio.volume = volume.min(100);
                 let exec = Arc::clone(&self.executor);
@@ -831,6 +876,9 @@ impl App {
                 )
             }
             panel::Message::ToggleMute => {
+                if !self.design.reduced {
+                    self.motion.tick_icon(panel::Action::Mute);
+                }
                 self.metrics.audio.muted = !self.metrics.audio.muted;
                 let exec = Arc::clone(&self.executor);
                 Task::perform(
@@ -844,37 +892,64 @@ impl App {
                 .chain(self.accessible())
             }
             panel::Message::Session(action) => {
-                if action.requires_confirmation() {
-                    if let Some((output, _)) = self.state.panel {
-                        self.state.pending_session = Some((output, action));
-                        self.state.session_error = None;
-                    }
-                    self.accessible()
-                } else {
-                    self.run_session_action(action)
+                if self.session_busy || self.input.is_some() {
+                    return Task::none();
                 }
+                let Some((output, Edge::Top)) = self.state.panel else {
+                    return Task::none();
+                };
+                if self
+                    .state
+                    .activate_session(output, action, self.armed_at.elapsed())
+                {
+                    return self.run_session_action(action);
+                }
+                self.armed_at = std::time::Instant::now();
+
+                let id = action.control_id();
+                iced::widget::operation::focus(id)
+                    .map(|()| Message::Noop)
+                    .chain(self.accessible())
             }
             panel::Message::SessionCancel => {
                 self.state.pending_session = None;
                 self.state.session_error = None;
                 self.accessible()
             }
-            panel::Message::SessionConfirm => {
-                if let Some((_, action)) = self.state.pending_session.take() {
-                    self.run_session_action(action)
-                } else {
-                    self.accessible()
+            panel::Message::Transport(action) => {
+                self.motion.transport_requested(action);
+                self.state.pending_session = None;
+                let Some(player) = self.player.clone() else {
+                    return Task::none();
+                };
+                Task::perform(
+                    async move { player.send(action).await.map_err(|e| e.to_string()) },
+                    Message::MediaResult,
+                )
+            }
+            panel::Message::InputChanged(value) => {
+                if let Some((_, text)) = &mut self.input {
+                    if !self.design.reduced {
+                        self.motion.mark_input(text, &value);
+                    }
+                    *text = value
                 }
+                Task::none()
+            }
+            panel::Message::Submit if self.composing => Task::none(),
+            panel::Message::Submit => {
+                if let Some((request, value)) = self.input.take() {
+                    request.respond_value(serde_json::json!({"value":value}));
+                    return self.act(Gesture::Dismiss);
+                }
+                Task::none()
             }
         }
     }
     fn run_session_action(&mut self, action: SessionAction) -> Task<Message> {
+        self.session_busy = true;
         let exec = Arc::clone(&self.executor);
-        let dismiss = if matches!(action, SessionAction::Lock) {
-            self.act(Gesture::Dismiss)
-        } else {
-            Task::none()
-        };
+
         let run = Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || exec.run_session(action).map(|()| action))
@@ -883,7 +958,7 @@ impl App {
             },
             Message::SessionResult,
         );
-        Task::batch([dismiss, run]).chain(self.accessible())
+        run.chain(self.accessible())
     }
     fn is_overlay_window(&self, id: window::Id) -> bool {
         self.osd_surface.is_some_and(|(_, win)| win == id)
@@ -907,16 +982,52 @@ impl App {
         Task::done(Message::SetInputRegion { id, callback })
     }
     fn update(&mut self, message: Message) -> Task<Message> {
+        if matches!(message, Message::SessionResult(_)) {
+            self.session_busy = false;
+        }
+        if matches!(
+            &message,
+            Message::Panel(panel::Message::ToggleMute | panel::Message::SetVolume(_))
+        ) {
+            self.state.pending_session = None;
+        }
         let now = match &message {
             Message::Frame(instant) => *instant,
             _ => std::time::Instant::now(),
         };
         // Frame timestamps can belong to a different surface and arrive
         // after a newer input event. Sample hover at its actual event time.
-        if matches!(message, Message::Panel(panel::Message::Hover { .. })) {
+        if matches!(
+            message,
+            Message::Panel(
+                panel::Message::Hover { .. }
+                    | panel::Message::InputChanged(_)
+                    | panel::Message::ToggleMute
+            ) | Message::Player(_)
+                | Message::Buttons(_)
+        ) {
             self.motion.sync(&self.state, self.design.reduced, now);
         }
+        let inspect_focus = self.state.pending_session.is_some()
+            && matches!(
+                message,
+                Message::Native(_, iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)))
+            );
         let task = self.dispatch(message);
+        let task = if inspect_focus {
+            task.chain(self.accessible())
+        } else {
+            task
+        };
+        if !matches!(self.state.panel, Some((_, Edge::Top))) {
+            self.player = None;
+            if let Some((request, _)) = self.input.take() {
+                request.respond_value(serde_json::json!({"cancelled":true}));
+            }
+        }
+        if self.state.expire_session(self.armed_at.elapsed()) {
+            return task.chain(self.accessible());
+        }
         self.motion.sync(&self.state, self.design.reduced, now);
         let mut extra = vec![task];
         if self.state.panel.is_none()
@@ -1023,6 +1134,27 @@ impl App {
                             edge: Edge::Right,
                         });
                         return self.chase(output_key, task);
+                    }
+                    Command::Input { ref output, .. } => {
+                        let Some(output) = self.resolve_output(output.as_deref()) else {
+                            request.respond(Some("output-unavailable"));
+                            return Task::none();
+                        };
+                        if self.state.panel.is_some_and(|(key, _)| key != output) {
+                            self.cancel_pending_picker();
+                        }
+
+                        self.composing = false;
+                        if let Some((old, _)) = self.input.replace((request, String::new())) {
+                            old.respond_value(serde_json::json!({"cancelled":true}));
+                        }
+                        self.state.pending_session = None;
+                        self.state.session_error = None;
+                        let task = self.act(Gesture::Open {
+                            output,
+                            edge: Edge::Top,
+                        });
+                        return self.chase(output, task);
                     }
                     Command::Picker {
                         ref output,
@@ -1179,6 +1311,12 @@ impl App {
             Message::Control(ControlEvent::Stopped) | Message::Quit => {
                 self.effects(Event::Quit).chain(iced::exit())
             }
+            Message::Native(id, iced::Event::InputMethod(event)) => {
+                if self.input.is_some() && self.active_panel.as_ref().is_some_and(|p| p.id == id) {
+                    self.composing = matches!(event,iced::advanced::input_method::Event::Preedit(ref value,_) if !value.is_empty());
+                }
+                Task::none()
+            }
             Message::Native(id, iced::Event::Window(event)) => {
                 if self.is_overlay_window(id) {
                     if matches!(event, window::Event::Opened { .. })
@@ -1232,6 +1370,10 @@ impl App {
                             if let Some(request) = self.pending_focus.take() {
                                 request.respond(None);
                             }
+                            if edge == Edge::Top && self.input.is_some() {
+                                return iced::widget::operation::focus("generic-input")
+                                    .map(|()| Message::Noop);
+                            }
                             if edge == Edge::Left {
                                 return self.focus_widget(key, None);
                             }
@@ -1254,6 +1396,35 @@ impl App {
                 self.accessible()
             }
             Message::Buttons(buttons) => {
+                let focused = |id: &str| {
+                    buttons.iter().any(|b| {
+                        b.focused && b.id == iced::advanced::widget::Id::from(id.to_string())
+                    })
+                };
+                if matches!(self.state.panel, Some((_, Edge::Top))) {
+                    self.motion.focus_control(
+                        [
+                            (panel::Action::Mute, "audio-mute"),
+                            (panel::Action::Lock, "session-lock"),
+                            (panel::Action::Reboot, "session-reboot"),
+                            (panel::Action::PowerOff, "session-poweroff"),
+                            (panel::Action::MediaPrevious, "media-prev"),
+                            (panel::Action::MediaToggle, "media-toggle"),
+                            (panel::Action::MediaNext, "media-next"),
+                        ]
+                        .into_iter()
+                        .find(|(_, id)| focused(id))
+                        .map(|(action, _)| action),
+                        self.design.reduced,
+                    );
+                    if self
+                        .state
+                        .pending_session
+                        .is_some_and(|(_, pending)| !focused(pending.control_id()))
+                    {
+                        self.state.pending_session = None;
+                    }
+                }
                 if let Some(panel) = self.active_panel.as_ref()
                     && let Some(surface) = self.state.surfaces.get(&panel.output)
                 {
@@ -1305,15 +1476,29 @@ impl App {
                                 "session-reboot",
                                 "session-poweroff",
                                 "session-cancel",
-                                "session-confirm",
+                                "media-prev",
+                                "media-next",
+                                "media-toggle",
                             ]
                             .into_iter()
                             .map(iced::advanced::widget::Id::from)
                             .collect::<Vec<_>>();
-                            panel.bridge.describe(
-                                format!("Système — {name}"),
-                                vec![self.clock.label.clone(), self.clock.date.clone()],
-                            );
+                            let description = if let Some((request, _)) = &self.input
+                                && let Command::Input {
+                                    title, placeholder, ..
+                                } = &request.command
+                            {
+                                (
+                                    format!("Saisie — {name}"),
+                                    vec![title.clone(), placeholder.clone()],
+                                )
+                            } else {
+                                (
+                                    format!("Système — {name}"),
+                                    vec![self.clock.label.clone(), self.clock.date.clone()],
+                                )
+                            };
+                            panel.bridge.describe(description.0, description.1);
                             panel.bridge.update(
                                 buttons
                                     .iter()
@@ -1352,15 +1537,27 @@ impl App {
                     .chain(self.accessible())
             }
             Message::Accessible(output, request) => {
-                if !self.state.available(output) {
-                    return Task::none();
-                }
                 let Some(panel) = self.active_panel.as_ref().filter(|p| p.output == output) else {
                     return Task::none();
                 };
                 let Some(target) = panel.bridge.target(&request) else {
                     return Task::none();
                 };
+                if panel.edge == Edge::Top {
+                    return greninja::accessibility::request(
+                        target,
+                        match request.action {
+                            NativeAction::Click => greninja::accessibility::Action::Activate,
+                            NativeAction::Focus => greninja::accessibility::Action::Focus,
+                            _ => return Task::none(),
+                        },
+                    )
+                    .map(|()| Message::Noop)
+                    .chain(self.accessible());
+                }
+                if !self.state.available(output) {
+                    return Task::none();
+                }
                 let Some(workspace) = self
                     .state
                     .snapshot
@@ -1435,6 +1632,23 @@ impl App {
                 let Some((output, edge)) = self.state.panel else {
                     return Task::none();
                 };
+                if edge == Edge::Top && self.input.is_some() && self.composing {
+                    return Task::none();
+                }
+                if edge == Edge::Top && !is_escape {
+                    if self.input.is_some() {
+                        return Task::none();
+                    }
+                    if key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab) {
+                        self.state.pending_session = None;
+                        let task = if modifiers.shift() {
+                            iced::widget::operation::focus_previous()
+                        } else {
+                            iced::widget::operation::focus_next()
+                        };
+                        return task.map(|()| Message::Noop).chain(self.accessible());
+                    }
+                }
                 if matches!(edge, Edge::Bottom | Edge::Right) {
                     if let Some(card) = &mut self.card_panel {
                         let outcome =
@@ -1583,6 +1797,36 @@ impl App {
                 }
                 Task::none()
             }
+            Message::MediaResult(result) => {
+                if let Err(e) = result {
+                    eprintln!("MPRIS : {e}");
+                }
+                Task::none()
+            }
+            Message::Player(player) => {
+                if matches!(self.state.panel, Some((_, Edge::Top))) && self.input.is_none() {
+                    if !self.design.reduced
+                        && self
+                            .player
+                            .as_ref()
+                            .zip(player.as_ref())
+                            .is_some_and(|(a, b)| a.track != b.track || a.title != b.title)
+                    {
+                        self.motion.track_changed();
+                    }
+                    if !self.design.reduced
+                        && self
+                            .player
+                            .as_ref()
+                            .zip(player.as_ref())
+                            .is_some_and(|(a, b)| a.playing != b.playing)
+                    {
+                        self.motion.tick_icon(panel::Action::MediaToggle);
+                    }
+                    self.player = player;
+                }
+                self.accessible()
+            }
             Message::MetricsSample(sample) => {
                 if matches!(self.state.panel, Some((_, Edge::Top))) {
                     self.metrics.push(sample);
@@ -1590,8 +1834,14 @@ impl App {
                 Task::none()
             }
             Message::SessionResult(Err(error)) => {
+                eprintln!("Session : {error}");
                 self.state.session_error = Some(error);
                 self.accessible()
+            }
+            Message::SessionResult(Ok(_))
+                if self.input.is_none() && matches!(self.state.panel, Some((_, Edge::Top))) =>
+            {
+                self.act(Gesture::Dismiss)
             }
             Message::SessionResult(Ok(_)) => Task::none(),
             Message::AudioResult(Err(error)) => {
@@ -1716,7 +1966,15 @@ impl App {
             .unwrap_or(1.);
         design.set_device_scale(scale);
         match edge {
-            Edge::Top => panel::animated_system(
+            Edge::Top
+                if let Some((request, value)) = &self.input
+                    && let Command::Input {
+                        title, placeholder, ..
+                    } = &request.command =>
+            {
+                panel::input(title, placeholder, value, &design, &self.motion).map(Message::Panel)
+            }
+            Edge::Top => panel::system_view(
                 &self.state.surfaces[&key].output.name,
                 &self.clock,
                 &design,
@@ -1727,6 +1985,8 @@ impl App {
                     .map(|(_, action)| action),
                 self.state.session_error.as_deref(),
                 &self.motion,
+                self.player.as_ref(),
+                1. - self.armed_at.elapsed().as_secs_f32() / 4.,
             )
             .map(Message::Panel),
             Edge::Left => {
@@ -1763,13 +2023,15 @@ impl App {
                 .as_ref()
                 .is_some_and(|c| c.motion.needs_frames(self.design.reduced, true));
         if self.motion.needs_frames(self.design.reduced)
+            || (self.state.pending_session.is_some() && !self.design.reduced)
             || card_animating
             || self.osd.needs_frames(self.design.reduced)
             || self.notifications.needs_frames(self.design.reduced)
         {
             subscriptions.push(window::frames().map(Message::Frame));
         }
-        if matches!(self.state.panel, Some((_, Edge::Top))) {
+        if self.input.is_none() && matches!(self.state.panel, Some((_, Edge::Top))) {
+            subscriptions.push(Subscription::run(player_stream));
             subscriptions.push(Subscription::run_with(
                 MetricsSub(Arc::clone(&self.metrics_source)),
                 metrics_stream,
@@ -1827,7 +2089,7 @@ fn run() -> Result<(), (u8, String)> {
     match command {
         Command::Help => {
             println!(
-                "greninja [--reduced-motion|--no-notifications-dbus|--help|--version|spaces [--output NOM]|system [--output NOM]|launcher [--output NOM]|panel [ID] [--output NOM]|picker [--output NOM] [--spec JSON]|osd --kind volume|brightness --value <0..100> [--muted] [--subtitle TEXT] [--output NOM]|notify --title TITRE [--body CORPS] [--app NOM] [--urgency low|normal|critical] [--action CLE:LIBELLE] [--timeout MS]|dnd [on|off|toggle]|focus --output NOM|quit]\nLancement volontaire ; aucun autostart ni réglage Hyprland installé."
+                "greninja [--reduced-motion|--no-notifications-dbus|--help|--version|spaces [--output NOM]|system [--output NOM]|input [--title TITRE] [--placeholder EXEMPLE] [--output NOM]|launcher [--output NOM]|panel [ID] [--output NOM]|picker [--output NOM] [--spec JSON]|osd --kind volume|brightness --value <0..100> [--muted] [--subtitle TEXT] [--output NOM]|notify --title TITRE [--body CORPS] [--app NOM] [--urgency low|normal|critical] [--action CLE:LIBELLE] [--timeout MS]|dnd [on|off|toggle]|focus --output NOM|quit]\nLancement volontaire ; aucun autostart ni réglage Hyprland installé."
             );
             return Ok(());
         }
@@ -1853,6 +2115,21 @@ fn run() -> Result<(), (u8, String)> {
                 .block_on(control::client(&path, &command))
                 .map_err(|e| (3, e))?;
             if response["ok"] == true {
+                return Ok(());
+            }
+            return Err((3, response.to_string()));
+        }
+        Command::Input { .. } => {
+            let path = control::socket_path().map_err(|e| (3, e))?;
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| (1, e.to_string()))?;
+            let response = rt
+                .block_on(control::client(&path, &command))
+                .map_err(|e| (3, e))?;
+            if response.get("value").is_some() || response["cancelled"] == true {
+                println!("{response}");
                 return Ok(());
             }
             return Err((3, response.to_string()));
@@ -1926,6 +2203,11 @@ fn run() -> Result<(), (u8, String)> {
         external_panels,
         active_external_panel: None,
         external_runner: Arc::new(LiveExternalPanelRunner),
+        input: None,
+        player: None,
+        session_busy: false,
+        composing: false,
+        armed_at: std::time::Instant::now(),
         pending_picker: None,
         card_activate_serial: 0,
         force_reduced,

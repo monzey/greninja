@@ -2672,7 +2672,7 @@ impl canvas::Program<Message> for LauncherVeil {
     }
 }
 
-fn search_rule_widget<'a, M: 'static>(
+pub(crate) fn search_rule_widget<'a, M: 'static>(
     accent: Color,
     typing: Option<f32>,
     s: f32,

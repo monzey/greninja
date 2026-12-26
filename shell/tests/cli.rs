@@ -178,3 +178,75 @@ fn shutdown_signals_are_received_only_by_the_isolated_worker() {
         }
     }
 }
+
+#[test]
+fn input_cli_preserves_accents_and_empty_labels() {
+    let parsed = parse(&args(&[
+        "input",
+        "--title",
+        "Été à Montréal",
+        "--output",
+        "DP-1",
+        "--placeholder",
+        "",
+    ]))
+    .unwrap();
+    assert_eq!(parsed,greninja::control::decode(r#"{"version":1,"command":"input","output":"DP-1","title":"Été à Montréal","placeholder":""}"#.as_bytes()).unwrap());
+    assert!(parse(&args(&["input", "--title"])).is_err());
+    assert!(parse(&args(&["input", "--output", ""])).is_err());
+    assert!(parse(&args(&["input", "--title", "a", "--title", "b"])).is_err());
+    assert!(
+        greninja::control::decode(
+            br#"{"version":1,"command":"input","title":"Test","placeholder":"","output":""}"#
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn input_socket_returns_value_or_cancellation() {
+    use greninja::control::{ControlEvent, Server, Service, client};
+    use iced::futures::StreamExt;
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::env::temp_dir().join(format!("system-input-{}", std::process::id()));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let path = dir.join("greninja/control.sock");
+    let service = Service::new(Server::bind(&path).unwrap());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let recipe = iced::advanced::subscription::into_recipes(service.subscription())
+            .pop()
+            .unwrap();
+        let mut events = recipe.stream(Box::pin(iced::futures::stream::pending()));
+        let command = parse(&args(&[
+            "input",
+            "--title",
+            "Renommer l’espace",
+            "--placeholder",
+            "Été…",
+            "--output",
+            "DP-1",
+        ]))
+        .unwrap();
+        for answer in [
+            serde_json::json!({"value":" Étage inférieur "}),
+            serde_json::json!({"value":""}),
+            serde_json::json!({"cancelled":true}),
+        ] {
+            let app = async {
+                let Some(ControlEvent::Request(request)) = events.next().await else {
+                    panic!("Requête de saisie absente")
+                };
+                assert_eq!(request.command, command);
+                request.respond_value(answer.clone());
+            };
+            let (response, ()) = tokio::join!(client(&path, &command), app);
+            assert_eq!(response.unwrap(), answer);
+        }
+    });
+    drop(service);
+    std::fs::remove_dir_all(dir).unwrap();
+}

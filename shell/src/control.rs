@@ -16,6 +16,11 @@ pub enum Command {
         id: Option<String>,
         output: Option<String>,
     },
+    Input {
+        output: Option<String>,
+        title: String,
+        placeholder: String,
+    },
     Picker {
         output: Option<String>,
         spec: Option<String>,
@@ -214,6 +219,30 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 output: Some((*name).into()),
             })
         }
+        ["input", args @ ..] => {
+            let mut output = None;
+            let mut title = None;
+            let mut placeholder = None;
+            for pair in args.chunks(2) {
+                let [flag, value] = pair else {
+                    return Err("Option de saisie incomplète".into());
+                };
+                let field = match *flag {
+                    "--output" if !value.is_empty() => &mut output,
+                    "--title" => &mut title,
+                    "--placeholder" => &mut placeholder,
+                    _ => return Err("Option de saisie invalide".into()),
+                };
+                if field.replace((*value).to_owned()).is_some() {
+                    return Err("Option répétée".into());
+                }
+            }
+            Ok(Command::Input {
+                output,
+                title: title.unwrap_or_default(),
+                placeholder: placeholder.unwrap_or_default(),
+            })
+        }
         ["picker"] => Ok(Command::Picker {
             output: None,
             spec: None,
@@ -327,6 +356,18 @@ fn decode_with_limit(bytes: &[u8], max_len: u64) -> Result<Command, &'static str
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned),
+        }),
+        Some("input") => Ok(Command::Input {
+            output: match &value["output"] {
+                Value::Null => None,
+                Value::String(name) if !name.is_empty() => Some(name.clone()),
+                _ => return Err("invalid-request"),
+            },
+            title: value["title"].as_str().ok_or("invalid-request")?.into(),
+            placeholder: value["placeholder"]
+                .as_str()
+                .ok_or("invalid-request")?
+                .into(),
         }),
         Some("picker") => {
             let spec_val = value.get("spec").ok_or("invalid-request")?;
@@ -598,7 +639,8 @@ impl Service {
                                 Err(e) => return write(&mut stream, &response(Some(e))).await,
                             };
                             let focus = matches!(command, Command::Focus(_));
-                            let picker = matches!(command, Command::Picker { .. });
+                            let picker =
+                                matches!(command, Command::Picker { .. } | Command::Input { .. });
                             let quit = matches!(command, Command::Quit);
                             let (tx, rx) = oneshot::channel();
                             let request = Arc::new(Request {
@@ -642,12 +684,19 @@ impl Service {
     }
 }
 pub async fn client(path: &Path, command: &Command) -> Result<Value, String> {
-    let is_picker = matches!(command, Command::Picker { .. });
+    let is_picker = matches!(command, Command::Picker { .. } | Command::Input { .. });
     let io_fut = async {
         let mut stream = UnixStream::connect(path).await.map_err(|e| e.to_string())?;
         let request = match command {
             Command::Quit => json!({"version":1,"command":"quit"}),
             Command::Spaces(output) => json!({"version":1,"command":"spaces","output":output}),
+            Command::Input {
+                output,
+                title,
+                placeholder,
+            } => {
+                json!({"version":1,"command":"input","output":output,"title":title,"placeholder":placeholder})
+            }
             Command::System(output) => json!({"version":1,"command":"system","output":output}),
             Command::Launcher(output) => json!({"version":1,"command":"launcher","output":output}),
             Command::ExternalPanel { id, output } => {

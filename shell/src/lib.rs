@@ -164,6 +164,28 @@ pub struct ShellState {
     pub spaces_scroll: f32,
 }
 impl ShellState {
+    /// A second activation consumes the request, including for the lock action.
+    pub fn activate_session(
+        &mut self,
+        output: u32,
+        action: system::SessionAction,
+        elapsed: std::time::Duration,
+    ) -> bool {
+        if self.panel != Some((output, Edge::Top)) {
+            return false;
+        }
+        self.expire_session(elapsed);
+        self.session_error = None;
+        if self.pending_session.take() == Some((output, action)) {
+            return true;
+        }
+        self.pending_session = Some((output, action));
+        false
+    }
+    pub fn expire_session(&mut self, elapsed: std::time::Duration) -> bool {
+        elapsed >= std::time::Duration::from_secs(4) && self.pending_session.take().is_some()
+    }
+
     pub fn apply(&mut self, event: Event, height: u32) -> Vec<Effect> {
         let mut effects = vec![];
         match event {
@@ -611,3 +633,5 @@ pub mod osd;
 pub mod panel;
 pub mod plate_shader;
 pub mod system;
+
+pub mod media;

@@ -1,4 +1,5 @@
 //! System panel and workspace selector. No live thumbnails.
+use crate::media::{Player, Transport};
 use crate::motion::{Transition, cubic};
 use crate::system::{HISTORY_LEN, SessionAction, SystemMetrics};
 use crate::{Edge, ShellState, WorkspaceId, bar, clock::Clock, ligne};
@@ -23,10 +24,11 @@ pub enum Message {
     Select { output: u32, workspace: WorkspaceId },
     Activate { output: u32, workspace: WorkspaceId },
     ClearSpacesQuery,
-    Back,
     Session(SessionAction),
     SessionCancel,
-    SessionConfirm,
+    Transport(Transport),
+    InputChanged(String),
+    Submit,
     SetVolume(u8),
     ToggleMute,
     Hover { action: Action, over: bool },
@@ -34,12 +36,14 @@ pub enum Message {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Action {
-    Back,
     Lock,
     Reboot,
     PowerOff,
-    Confirm,
+
     Mute,
+    MediaPrevious,
+    MediaToggle,
+    MediaNext,
 }
 
 fn hover<'a>(content: impl Into<View<'a>>, action: Action) -> View<'a> {
@@ -56,6 +60,9 @@ const CURVE: [f32; 4] = [0.15, 0.82, 0.22, 1.];
 const BACKDROP_LEAD: f64 = 0.025;
 const TILE_ENTER: f64 = 0.120;
 const TILE_DELAY: f64 = 0.014;
+const SYSTEM_ENTER: f64 = 0.280;
+const SYSTEM_DELAY: f64 = 0.036;
+const SYSTEM_LAST: usize = 10;
 const LIFT: f64 = 0.190;
 const EASE: [f32; 4] = [0.25, 0.1, 0.25, 1.];
 const EASE_OUT: [f32; 4] = [0., 0., 0.58, 1.];
@@ -92,6 +99,14 @@ pub struct Motion {
     card_vis: BTreeMap<WorkspaceId, Transition>,
     epoch: Option<Instant>,
     rain_time: f32,
+    track_start: Option<f64>,
+    focused_control: Option<Action>,
+    hovered: Option<Action>,
+    icons: BTreeMap<Action, Transition>,
+    previous_track: bool,
+    ticks: BTreeMap<Action, f64>,
+    typed: std::ops::Range<usize>,
+    typing_start: Option<f64>,
     buttons: BTreeMap<Action, Transition>,
 }
 
@@ -113,6 +128,14 @@ impl Default for Motion {
             card_vis: BTreeMap::new(),
             epoch: None,
             rain_time: 0.,
+            focused_control: None,
+            hovered: None,
+            icons: BTreeMap::new(),
+            previous_track: false,
+            ticks: BTreeMap::new(),
+            track_start: None,
+            typed: 0..0,
+            typing_start: None,
             buttons: BTreeMap::new(),
         }
     }
@@ -208,7 +231,7 @@ impl Motion {
                     let count = state.snapshot.workspaces.len();
                     BACKDROP_LEAD + TILE_ENTER + count.saturating_sub(1) as f64 * TILE_DELAY
                 }
-                Edge::Top => BACKDROP_LEAD + TILE_ENTER + 6. * TILE_DELAY,
+                Edge::Top => SYSTEM_ENTER + SYSTEM_LAST as f64 * SYSTEM_DELAY,
                 Edge::Bottom | Edge::Right => BACKDROP_LEAD + TILE_ENTER,
             };
             *self = Self {
@@ -348,19 +371,98 @@ impl Motion {
     }
 
     pub fn hover(&mut self, action: Action, over: bool, reduced: bool) {
-        let t = self
-            .buttons
-            .entry(action)
-            .or_insert_with(|| Transition::new(0.));
-        t.retarget(f32::from(over), self.elapsed, 0.130, EASE, reduced);
+        if over {
+            self.hovered = Some(action);
+        } else if self.hovered == Some(action) {
+            self.hovered = None;
+        }
+        self.update_highlights(reduced);
     }
 
+    pub fn focus_control(&mut self, control: Option<Action>, reduced: bool) {
+        self.focused_control = control;
+        self.update_highlights(reduced);
+    }
+
+    fn update_highlights(&mut self, reduced: bool) {
+        for action in [self.hovered, self.focused_control].into_iter().flatten() {
+            self.buttons
+                .entry(action)
+                .or_insert_with(|| Transition::new(0.));
+        }
+        for (&action, fill) in &mut self.buttons {
+            let on = self.hovered == Some(action) || self.focused_control == Some(action);
+            let goal = f32::from(on);
+            if fill.target() == goal {
+                continue;
+            }
+            fill.retarget(goal, self.elapsed, 0.180, CURVE, reduced);
+            let duration = match action {
+                Action::Lock => 0.280,
+                Action::Reboot | Action::PowerOff => 0.340,
+                _ => continue,
+            };
+            let icon = self
+                .icons
+                .entry(action)
+                .or_insert_with(|| Transition::new(0.));
+            if on && action != Action::Reboot {
+                *icon = Transition::new(0.);
+            }
+            icon.retarget(
+                goal,
+                self.elapsed,
+                duration,
+                CURVE,
+                reduced || (!on && action != Action::Reboot),
+            );
+        }
+    }
+
+    fn icon_progress(&self, action: Action) -> f32 {
+        self.icons
+            .get(&action)
+            .map_or(0., |t| t.value(self.elapsed))
+    }
+
+    pub fn tick_icon(&mut self, action: Action) {
+        self.ticks.insert(action, self.elapsed);
+    }
+
+    fn tick_progress(&self, action: Action) -> f32 {
+        self.ticks.get(&action).map_or(1., |start| {
+            ((self.elapsed - start) / 0.24).clamp(0., 1.) as f32
+        })
+    }
+
+    pub fn transport_requested(&mut self, action: Transport) {
+        self.previous_track = action == Transport::Previous;
+    }
+
+    pub fn track_changed(&mut self) {
+        self.track_start = Some(self.elapsed);
+    }
+    fn track_offset(&self) -> f32 {
+        self.track_start.map_or(0., |start| {
+            1. - cubic(CURVE, ((self.elapsed - start) / 0.24).clamp(0., 1.) as f32)
+        })
+    }
     fn highlight(&self, action: Action) -> f32 {
         self.buttons
             .get(&action)
             .map_or(0., |t| t.value(self.elapsed))
     }
 
+    pub fn mark_input(&mut self, old: &str, new: &str) {
+        self.typed = inserted_graphemes(old, new);
+
+        self.typing_start = Some(self.elapsed);
+    }
+    fn typing(&self) -> Option<f32> {
+        self.typing_start
+            .map(|at| ((self.elapsed - at) / 0.22) as f32)
+            .filter(|t| *t < 1.)
+    }
     pub fn needs_frames(&self, reduced: bool) -> bool {
         !reduced
             && (self.closing.is_some()
@@ -375,6 +477,10 @@ impl Motion {
             || self.spaces_typing_at.is_some()
             || self.card_slot.values().any(|t| t.active(self.elapsed))
             || self.card_vis.values().any(|t| t.active(self.elapsed))
+            || self.track_offset() > 0.
+            || self.ticks.values().any(|at| self.elapsed < at + 0.24)
+            || self.typing().is_some()
+            || self.icons.values().any(|t| t.active(self.elapsed))
             || self.buttons.values().any(|t| t.active(self.elapsed))
             || self
                 .changed
@@ -419,9 +525,26 @@ impl Motion {
             .map_or(if matched { 1.0 } else { 0.0 }, |t| t.value(self.elapsed))
     }
 
+    fn panel_fade(&self) -> f32 {
+        if self.entering_until > 0.
+            && self.closing.is_none()
+            && matches!(self.open, Some((_, Edge::Top)))
+        {
+            cubic(CURVE, (self.elapsed / 0.245).clamp(0., 1.) as f32)
+        } else {
+            1.
+        }
+    }
+
     fn entrance(&self, index: usize) -> f32 {
         if self.entering_until == 0. {
             return 1.;
+        }
+        if matches!(self.open, Some((_, Edge::Top))) {
+            return cubic(
+                CURVE,
+                ((self.elapsed - index as f64 * SYSTEM_DELAY) / SYSTEM_ENTER).clamp(0., 1.) as f32,
+            );
         }
         cubic(
             CURVE,
@@ -567,7 +690,7 @@ fn page<'a>(
     edge: Edge,
     motion: &Motion,
 ) -> View<'a> {
-    let backdrop_vis = motion.backdrop_close_visibility();
+    let backdrop_vis = motion.backdrop_close_visibility() * motion.panel_fade();
     let content_vis = motion.content_close_visibility();
     if backdrop_vis <= 0.01 {
         return idle_layer();
@@ -752,7 +875,7 @@ pub fn animated_spaces<'a>(
         if motion.backdrop_close_visibility() <= 0.01 {
             return idle_layer();
         }
-        let vis = motion.content_close_visibility();
+        let vis = motion.content_close_visibility() * motion.panel_fade();
         let s = (size.width / 1920.).min(size.height / 1080.).max(0.36);
         if !state.available(output) {
             return page(
@@ -1097,12 +1220,14 @@ pub fn animated_spaces<'a>(
 
 fn clock_face(time: &str, d: &Design, s: f32, vis: f32) -> View<'static> {
     let digit = |value: &str, color| {
-        label(value, d.display_font, 278. * s, color).line_height(text::LineHeight::Relative(0.94))
+        label(value, d.display_font, 228. * s, color)
+            .wrapping(text::Wrapping::None)
+            .line_height(text::LineHeight::Relative(0.88))
     };
     if let Some((hours, _)) = time.split_once(':') {
-        // Keep the full clock label available to text operations.
+        // A fill-width line leaves room for the italic overhang of the final digit.
         stack![
-            digit(time, d.text.scale_alpha(vis)),
+            digit(time, d.text.scale_alpha(vis)).width(Fill),
             row![
                 digit(hours, Color::TRANSPARENT),
                 digit(":", d.accent.scale_alpha(vis))
@@ -1143,6 +1268,32 @@ pub fn animated_system<'a>(
     session_error: Option<&str>,
     motion: &Motion,
 ) -> View<'a> {
+    system_view(
+        output_name,
+        clock,
+        design,
+        metrics,
+        pending_session,
+        session_error,
+        motion,
+        None,
+        1.,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn system_view<'a>(
+    output_name: &str,
+    clock: &Clock,
+    design: &Design,
+    metrics: &SystemMetrics,
+    pending_session: Option<SessionAction>,
+    session_error: Option<&str>,
+    motion: &Motion,
+    player: Option<&Player>,
+    remaining: f32,
+) -> View<'a> {
+    let player = player.cloned();
     let motion = motion.clone();
     let d = design.clone();
     let output = output_name.to_owned();
@@ -1157,13 +1308,13 @@ pub fn animated_system<'a>(
         if motion.backdrop_close_visibility() <= 0.01 {
             return idle_layer();
         }
-        let vis = motion.content_close_visibility();
+        let vis = motion.content_close_visibility() * motion.panel_fade();
         let s = (size.width / 1920.).min(size.height / 1080.).max(0.36);
-        let gap = size.width * 0.0085;
+        let gap = 16. * s;
         let sys_pad = (5. * s + 1.).ceil();
-        let m_h = 216. * s;
+        let m_h = 278. * s;
         let m_lean = m_h * LEAN;
-        let m_total = size.width * 0.67;
+        let m_total = (size.width * 0.84).min(1780. * s);
         let m_step = (m_total - m_lean + gap) / 3.;
         let m_w = m_step - gap + m_lean + 2. * sys_pad;
         let mut metric_cards = stack![
@@ -1200,17 +1351,17 @@ pub fn animated_system<'a>(
         for (i, (name, color, kind, percent, history, subtitle)) in
             metric_specs.into_iter().enumerate()
         {
-            let alpha = motion.entrance(1 + i) * vis;
+            let alpha = motion.entrance(2 + i) * vis;
             let readout: View = match percent {
                 Some(pct) => row![
                     label(
                         format!("{}", pct.round().clamp(0., 100.) as u8),
                         d.display_font,
-                        68. * s,
+                        73. * s,
                         d.text.scale_alpha(alpha),
                     )
                     .line_height(text::LineHeight::Relative(0.92)),
-                    label("%", d.display_font, 46. * s, color.scale_alpha(alpha))
+                    label("%", d.display_font, 50. * s, color.scale_alpha(alpha))
                         .line_height(text::LineHeight::Relative(0.92)),
                 ]
                 .spacing(6. * s)
@@ -1218,166 +1369,139 @@ pub fn animated_system<'a>(
                 .into(),
                 None => label("—", d.display_font, 54. * s, d.text.scale_alpha(alpha)).into(),
             };
+            // CSS offsets are measured from the skewed edges, before
+            // counter-skewing text around the centre of its line box.
+            let left = |y: f32| sys_pad + 28.8 * s + (m_h - y) * LEAN;
+            let graph_h = (size.height * 0.097).min(110.4 * s);
+            let graph_y = (25.34 + 44.16 + 40.32) * s;
+            let caption_y = graph_y + graph_h + 16.32 * s;
             let graph = Canvas::new(MetricGraph {
                 values: history,
                 color,
                 s,
                 alpha,
             })
-            .width(Fill)
-            .height(96. * s);
-            let info = column![
-                row![
-                    symbol(kind, color.scale_alpha(alpha), 34. * s),
-                    label(name, d.display_font, 44. * s, color.scale_alpha(alpha)),
-                    Space::new().width(Fill),
-                    readout,
-                ]
-                .spacing(12. * s)
-                .align_y(Center),
-                graph,
-                label(
+            .width(m_w - 2. * sys_pad - m_lean - 57.6 * s + graph_h * LEAN)
+            .height(graph_h);
+            let heading = row![
+                symbol(kind, color.scale_alpha(alpha), 34.56 * s),
+                label(name, d.display_font, 44.16 * s, color.scale_alpha(alpha))
+                    .line_height(text::LineHeight::Relative(1.)),
+            ]
+            .spacing(12.48 * s)
+            .align_y(Center);
+            let info = stack![
+                plate(color, s, PlateKind::Metric, alpha, d.gpu_aa),
+                pin(heading).x(left(47.42 * s)).y(sys_pad + 25.34 * s),
+                container(readout).align_right(Fill).padding(
+                    iced::Padding::default()
+                        .top(sys_pad + 15.74 * s)
+                        .right(sys_pad + 31.1 * s + 52.7 * s * LEAN)
+                ),
+                pin(graph).x(left(graph_y + graph_h)).y(sys_pad + graph_y),
+                pin(label(
                     subtitle,
                     d.mono_font,
-                    18. * s,
+                    19.2 * s,
                     iced::color!(0xc3d6e8).scale_alpha(alpha)
                 )
-                .wrapping(text::Wrapping::None)
+                .wrapping(text::Wrapping::None))
+                .x(left(caption_y + 11. * s))
+                .y(sys_pad + caption_y)
             ]
-            .spacing(6. * s);
-            let block = tile_padded(
-                info.into(),
-                color,
-                s,
-                m_w,
-                m_h + 2. * sys_pad,
-                alpha,
-                size,
-                PlateKind::Metric,
-                d.gpu_aa,
-                [16. * s, 34. * s],
-            );
+            .width(m_w)
+            .height(m_h + 2. * sys_pad);
+            let block = system_entry(info, size, motion.entrance(2 + i));
             metric_cards = metric_cards.push(pin(block).x(i as f32 * m_step).y(0.));
         }
 
-        let s_h = 114. * s;
+        let s_h = 108. * s;
         let s_lean = s_h * LEAN;
-        let s_total = size.width * 0.88;
-        let avail = s_total - 4. * gap - s_lean;
-        let net_w = avail * 0.34;
-        let vol_w = avail * 0.25;
-        let lock_w = avail * 0.13;
-        let reboot_w = avail * 0.145;
-        let power_w = avail * 0.135;
-
-        let net_x = 0.;
-        let vol_x = net_w + gap;
+        let s_total = m_total;
+        let avail = s_total - 5. * gap - s_lean;
+        let net_w = avail * 0.211;
+        let vol_w = avail * 0.34;
+        let session_w = (avail - 2. * net_w - vol_w) / 3.;
+        let vol_x = 2. * (net_w + gap);
         let lock_x = vol_x + vol_w + gap;
-        let reboot_x = lock_x + lock_w + gap;
-        let power_x = reboot_x + reboot_w + gap;
-
         let mut strip = stack![
             Space::new()
                 .width(s_total + 2. * sys_pad)
                 .height(s_h + 2. * sys_pad)
         ];
 
-        // 1. Network tile (Ethernet + Wi-Fi)
-        let net_alpha = motion.entrance(4) * vis;
-        let eth = &metrics.network.ethernet;
-        let wifi = &metrics.network.wifi;
-        let eth_icon_color = if eth.connected {
-            d.accent
-        } else {
-            iced::color!(0x7f9eb5)
-        }
-        .scale_alpha(net_alpha);
-        let eth_title_color = if eth.connected {
-            d.text
-        } else {
-            iced::color!(0xb4cadf)
-        }
-        .scale_alpha(net_alpha);
-        let wifi_icon_color = if wifi.connected {
-            d.accent
-        } else {
-            iced::color!(0x7f9eb5)
-        }
-        .scale_alpha(net_alpha);
-        let wifi_title_color = if wifi.connected {
-            d.text
-        } else {
-            iced::color!(0xb4cadf)
-        }
-        .scale_alpha(net_alpha);
-        let net_body = row![
-            row![
-                symbol(Symbol::Network, eth_icon_color, 34. * s),
-                column![
-                    label("Ethernet", d.control_font, 22. * s, eth_title_color),
-                    label(
-                        eth.detail.clone(),
-                        d.mono_font,
-                        16.5 * s,
-                        iced::color!(0xc3d6e8).scale_alpha(net_alpha)
-                    )
-                    .wrapping(text::Wrapping::None)
-                ]
-                .spacing(6. * s)
-            ]
-            .align_y(Center)
-            .spacing(14. * s)
-            .width(Fill),
-            row![
-                symbol(
-                    if wifi.connected {
-                        Symbol::Wifi
+        for (i, (name, icon, link)) in [
+            ("ETHERNET", Symbol::Network, &metrics.network.ethernet),
+            (
+                "WI-FI",
+                if metrics.network.wifi.connected {
+                    Symbol::Wifi
+                } else {
+                    Symbol::WifiOff
+                },
+                &metrics.network.wifi,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let alpha = motion.entrance(5 + i) * vis;
+            let color = if link.connected {
+                d.accent
+            } else {
+                iced::color!(0x7192ab)
+            };
+            let detail = if link.detail.to_lowercase().contains("connecté") {
+                link.detail.clone()
+            } else {
+                format!(
+                    "{} · {}",
+                    if link.connected {
+                        "Connecté"
                     } else {
-                        Symbol::WifiOff
+                        "Déconnecté"
                     },
-                    wifi_icon_color,
-                    34. * s
+                    link.detail
+                )
+            };
+            let body = row![
+                boxed_icon(
+                    symbol(icon, color.scale_alpha(alpha), 28. * s),
+                    color.scale_alpha(alpha),
+                    s
                 ),
                 column![
-                    label("Wi-Fi", d.control_font, 22. * s, wifi_title_color),
-                    label(
-                        wifi.detail.clone(),
-                        d.mono_font,
-                        16.5 * s,
-                        iced::color!(0xc3d6e8).scale_alpha(net_alpha)
-                    )
-                    .wrapping(text::Wrapping::None)
+                    label(name, d.display_font, 34. * s, d.text.scale_alpha(alpha)),
+                    label(detail, d.mono_font, 17. * s, d.text.scale_alpha(alpha))
+                        .wrapping(text::Wrapping::None)
                 ]
-                .spacing(6. * s)
             ]
             .align_y(Center)
-            .spacing(14. * s)
-            .width(Fill),
-        ]
-        .align_y(Center)
-        .spacing(18. * s);
-        let net_block = tile_padded(
-            container(net_body).center_y(Fill).width(Fill).into(),
-            iced::color!(0x6c94a7),
-            s,
-            net_w + s_lean + 2. * sys_pad,
-            s_h + 2. * sys_pad,
-            net_alpha,
-            size,
-            PlateKind::Strip,
-            d.gpu_aa,
-            [12. * s, 32. * s],
-        );
-        strip = strip.push(pin(net_block).x(net_x).y(0.));
-
+            .spacing(14. * s);
+            let block = tile_padded(
+                container(body).center_y(Fill).width(Fill).into(),
+                color,
+                s,
+                net_w + s_lean + 2. * sys_pad,
+                s_h + 2. * sys_pad,
+                alpha,
+                size,
+                PlateKind::Strip(StripRole::Network),
+                d.gpu_aa,
+                motion.entrance(5 + i),
+                [12. * s, 28. * s],
+            );
+            strip = strip.push(pin(block).x(i as f32 * (net_w + gap)).y(0.));
+        }
         // 2. Audio tile (Mute toggle + Slider)
-        let vol_alpha = motion.entrance(5) * vis;
+        let vol_alpha = motion.entrance(7) * vis;
         let audio = &metrics.audio;
         let mute_lit = motion.highlight(Action::Mute);
+        let mute_tick = motion.tick_progress(Action::Mute);
         let vol_icon_color = if !audio.available {
             d.muted
         } else if audio.muted {
-            iced::color!(0xff948b)
+            iced::color!(0xff887f)
         } else {
             mix(d.accent, Color::WHITE, mute_lit * 0.4)
         }
@@ -1391,16 +1515,16 @@ pub fn animated_system<'a>(
                         Symbol::Volume
                     },
                     vol_icon_color,
-                    34. * s,
+                    (28. + 3.36 * mute_lit) * s * pulse_scale(mute_tick),
                 ))
-                .padding([6. * s, 6. * s]),
+                .center(44. * s),
                 "audio-mute".into(),
                 if audio.muted {
                     "Réactiver le son".into()
                 } else {
                     "Couper le son".into()
                 },
-                audio.available && !motion.is_closing() && pending_session.is_none(),
+                audio.available && !motion.is_closing(),
                 Message::ToggleMute,
             ),
             Action::Mute,
@@ -1408,209 +1532,219 @@ pub fn animated_system<'a>(
         let vol_value_text = if !audio.available {
             "indisponible".to_owned()
         } else if audio.muted {
-            format!("Muet · {} %", audio.volume)
+            "MUET".into()
         } else {
             format!("{} %", audio.volume)
         };
         let vol_value_color = if !audio.available {
             d.muted
         } else if audio.muted {
-            iced::color!(0xff948b)
+            iced::color!(0xff887f)
         } else {
-            d.accent
+            d.text
         }
         .scale_alpha(vol_alpha);
-        let active_bar_color = if audio.muted {
-            iced::color!(0xff948b)
-        } else {
-            d.accent
-        }
-        .scale_alpha(vol_alpha);
+        let active_bar_color = d.accent.scale_alpha(vol_alpha);
         let rail_bg = iced::color!(0x1d384f).scale_alpha(vol_alpha);
-        let handle_border = iced::color!(0x07121f).scale_alpha(vol_alpha);
-        let slider_widget: View = if audio.available {
+        let handle_border = iced::color!(0x7192ab).scale_alpha(vol_alpha);
+        let slider_widget: View = if audio.available && !audio.muted {
             slider(0..=100, audio.volume, Message::SetVolume)
                 .width(Fill)
                 .height(22. * s)
                 .style(move |_, _| slider::Style {
                     rail: slider::Rail {
                         backgrounds: (active_bar_color.into(), rail_bg.into()),
-                        width: 5. * s,
-                        border: iced::Border::default(),
+                        width: 12. * s,
+                        border: iced::Border::default().color(handle_border).width(1. * s),
                     },
                     handle: slider::Handle {
-                        shape: slider::HandleShape::Circle { radius: 8.5 * s },
-                        background: active_bar_color.into(),
-                        border_width: 2. * s,
+                        shape: slider::HandleShape::Rectangle {
+                            width: (4. * s).round().max(1.) as u16,
+                            border_radius: Default::default(),
+                        },
+                        background: Color::WHITE.scale_alpha(vol_alpha).into(),
+                        border_width: 1. * s,
                         border_color: handle_border,
                     },
                 })
                 .into()
         } else {
-            container(Space::new().width(Fill).height(5. * s))
-                .style(move |_| container::background(rail_bg))
+            container(Space::new().width(Fill).height(12. * s))
+                .style(move |_| container::Style {
+                    background: Some(rail_bg.into()),
+                    border: iced::Border::default().color(handle_border).width(s),
+                    ..Default::default()
+                })
                 .into()
         };
         let audio_body = row![
-            mute_btn,
+            boxed_icon(mute_btn, vol_icon_color, s),
             column![
-                row![
-                    label(
-                        "Volume",
-                        d.control_font,
-                        22. * s,
+                label(
+                    "VOLUME",
+                    d.control_font,
+                    19. * s,
+                    if audio.muted {
+                        vol_value_color
+                    } else {
                         d.text.scale_alpha(vol_alpha)
-                    ),
-                    Space::new().width(Fill),
-                    label(vol_value_text, d.control_font, 20. * s, vol_value_color),
-                ]
-                .align_y(Center),
-                slider_widget,
+                    }
+                ),
+                slider_widget
             ]
-            .spacing(10. * s)
+            .spacing(3. * s)
             .width(Fill),
+            label(
+                vol_value_text,
+                d.display_font,
+                if audio.available { 47. } else { 27. } * s,
+                vol_value_color
+            )
+            .wrapping(text::Wrapping::None),
         ]
         .align_y(Center)
-        .spacing(14. * s);
+        .spacing(16. * s);
         let vol_block = tile_padded(
             container(audio_body).center_y(Fill).width(Fill).into(),
-            iced::color!(0x6c94a7),
+            vol_icon_color,
             s,
             vol_w + s_lean + 2. * sys_pad,
             s_h + 2. * sys_pad,
             vol_alpha,
             size,
-            PlateKind::Strip,
+            PlateKind::Strip(StripRole::Volume),
             d.gpu_aa,
+            motion.entrance(7),
             [12. * s, 32. * s],
         );
         strip = strip.push(pin(vol_block).x(vol_x).y(0.));
 
         // 3. Session action tiles (Lock, Reboot, PowerOff)
-        let session_alpha = if pending_session.is_some() || session_error.is_some() {
-            vis
-        } else {
-            motion.entrance(6) * vis
-        };
-        let interactive_session =
-            !motion.is_closing() && pending_session.is_none() && session_error.is_none();
-
-        let lock_lit = motion.highlight(Action::Lock);
-        let lock_fg = mix(d.text, d.accent, lock_lit).scale_alpha(session_alpha);
-        let lock_top = mix(iced::color!(0x6c94a7), d.accent, lock_lit);
-        let lock_tile = hover(
-            target(
-                stack![
-                    plate(lock_top, s, PlateKind::Strip, session_alpha, d.gpu_aa),
-                    container(
-                        row![
-                            symbol(Symbol::Lock, lock_fg, 22. * s),
-                            label("VERROUILLER", d.display_font, 25. * s, lock_fg)
-                                .wrapping(text::Wrapping::None)
-                        ]
-                        .align_y(Center)
-                        .spacing(8. * s),
+        for (index, (action, highlight, name)) in [
+            (SessionAction::Lock, Action::Lock, "VERROUILLER"),
+            (SessionAction::Reboot, Action::Reboot, "REDÉMARRER"),
+            (SessionAction::PowerOff, Action::PowerOff, "ÉTEINDRE"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let entry = motion.entrance(8 + index);
+            let session_alpha = entry * vis;
+            let pending = pending_session == Some(action);
+            let lit = motion.highlight(highlight);
+            let progress = motion.icon_progress(highlight);
+            let arrive = if pending && !d.reduced {
+                cubic(CURVE, ((1. - remaining) * 4. / 0.180).clamp(0., 1.))
+            } else {
+                1.
+            };
+            let power = action == SessionAction::PowerOff;
+            let tone = if power {
+                iced::color!(0xff887f)
+            } else {
+                d.accent
+            };
+            let color = if power {
+                tone
+            } else {
+                mix(iced::color!(0x7192ab), tone, if pending { 1. } else { lit })
+            };
+            let level = if pending { 1. } else { lit };
+            let fg = mix(if power { tone } else { d.text }, d.canvas, level)
+                .scale_alpha(session_alpha * arrive);
+            let icon: View = match action {
+                SessionAction::Lock => Canvas::new(SystemIcon(Symbol::Lock, fg, progress))
+                    .width(38. * s)
+                    .height(38. * s)
+                    .into(),
+                SessionAction::Reboot => Canvas::new(SystemIcon(Symbol::Reboot, fg, progress))
+                    .width(38. * s)
+                    .height(38. * s)
+                    .into(),
+                SessionAction::PowerOff => {
+                    let (zoom, opacity) = if progress > 0. {
+                        (pulse_scale(progress), 0.5 + 0.5 * progress)
+                    } else {
+                        (1., 1.)
+                    };
+                    let side = 38. * zoom * s;
+                    Canvas::new(PowerIcon(fg.scale_alpha(opacity)))
+                        .width(side)
+                        .height(side)
+                        .into()
+                }
+            };
+            let mut body = column![].align_x(Center).spacing(3. * s);
+            if !pending {
+                body = body.push(icon);
+            } else {
+                body = body
+                    .push(label(name, d.display_font, 21. * s, fg).wrapping(text::Wrapping::None));
+                body = body
+                    .push(label("Confirmer", d.control_font, 19. * s, fg))
+                    .push(
+                        container(
+                            Space::new()
+                                .height(3. * s)
+                                .width(session_w * 0.72 * remaining.clamp(0., 1.)),
+                        )
+                        .style(move |_| container::background(fg)),
+                    );
+            }
+            let kind = if action == SessionAction::PowerOff {
+                PlateKind::Power { lit: lit * 0.18 }
+            } else {
+                PlateKind::Strip(StripRole::Standard)
+            };
+            let tile = hover(
+                target(
+                    stack![
+                        plate(color, s, kind, session_alpha, d.gpu_aa),
+                        Canvas::new(ActionFill {
+                            color: tone.scale_alpha(session_alpha),
+                            level,
+                            s
+                        })
+                        .width(Fill)
+                        .height(Fill),
+                        container(shifted(body, 0., -6.72 * s * (1. - arrive))).center(Fill)
+                    ]
+                    .width(session_w + s_lean + 2. * sys_pad)
+                    .height(s_h + 2. * sys_pad),
+                    action.control_id().into(),
+                    if pending {
+                        format!("{name} · Confirmer dans les quatre secondes")
+                    } else {
+                        name.into()
+                    },
+                    !motion.is_closing() && session_error.is_none(),
+                    Message::Session(action),
+                ),
+                highlight,
+            );
+            let x = lock_x + index as f32 * (session_w + gap);
+            strip = strip.push(pin(system_entry(tile, size, entry)).x(x).y(0.));
+            if !pending && lit > 0. {
+                let tooltip = container(
+                    label(
+                        name,
+                        d.control_font,
+                        19.2 * s,
+                        tone.scale_alpha(session_alpha * lit),
                     )
-                    .center(Fill)
-                    .padding([0., 18. * s])
-                ]
-                .width(lock_w + s_lean + 2. * sys_pad)
-                .height(s_h + 2. * sys_pad),
-                "session-lock".into(),
-                "Verrouiller".into(),
-                interactive_session,
-                Message::Session(SessionAction::Lock),
-            ),
-            Action::Lock,
-        );
-
-        let reboot_lit = motion.highlight(Action::Reboot);
-        let reboot_fg = mix(iced::color!(0xeefaff), iced::color!(0xffcb80), reboot_lit)
-            .scale_alpha(session_alpha);
-        let reboot_top = mix(iced::color!(0x6c94a7), iced::color!(0xffcb80), reboot_lit);
-        let reboot_tile = hover(
-            target(
-                stack![
-                    plate(reboot_top, s, PlateKind::Strip, session_alpha, d.gpu_aa),
-                    container(
-                        row![
-                            symbol(Symbol::Reboot, reboot_fg, 22. * s),
-                            label("REDÉMARRER", d.display_font, 25. * s, reboot_fg)
-                                .wrapping(text::Wrapping::None)
-                        ]
-                        .align_y(Center)
-                        .spacing(8. * s),
-                    )
-                    .center(Fill)
-                    .padding([0., 18. * s])
-                ]
-                .width(reboot_w + s_lean + 2. * sys_pad)
-                .height(s_h + 2. * sys_pad),
-                "session-reboot".into(),
-                "Redémarrer".into(),
-                interactive_session,
-                Message::Session(SessionAction::Reboot),
-            ),
-            Action::Reboot,
-        );
-
-        let power_lit = motion.highlight(Action::PowerOff);
-        let red = mix(iced::color!(0xff948b), iced::color!(0x07121f), power_lit);
-        let power_tile = hover(
-            target(
-                stack![
-                    plate(
-                        iced::color!(0xff887f),
-                        s,
-                        PlateKind::Power { lit: power_lit },
-                        session_alpha,
-                        d.gpu_aa,
-                    ),
-                    container(
-                        row![
-                            Canvas::new(PowerIcon(red.scale_alpha(session_alpha)))
-                                .width(26. * s)
-                                .height(26. * s),
-                            label(
-                                "ÉTEINDRE",
-                                d.display_font,
-                                29. * s,
-                                red.scale_alpha(session_alpha)
-                            )
-                            .wrapping(text::Wrapping::None)
-                        ]
-                        .align_y(Center)
-                        .spacing(10. * s),
-                    )
-                    .center(Fill)
-                    .padding([0., 18. * s])
-                ]
-                .width(power_w + s_lean + 2. * sys_pad)
-                .height(s_h + 2. * sys_pad),
-                "session-poweroff".into(),
-                "Éteindre".into(),
-                interactive_session,
-                Message::Session(SessionAction::PowerOff),
-            ),
-            Action::PowerOff,
-        );
-
-        strip = strip.push(
-            pin(system_entry(lock_tile, size, session_alpha))
-                .x(lock_x)
-                .y(0.),
-        );
-        strip = strip.push(
-            pin(system_entry(reboot_tile, size, session_alpha))
-                .x(reboot_x)
-                .y(0.),
-        );
-        strip = strip.push(
-            pin(system_entry(power_tile, size, session_alpha))
-                .x(power_x)
-                .y(0.),
-        );
-
+                    .wrapping(text::Wrapping::None),
+                )
+                .padding([7.3 * s, 13.4 * s])
+                .style(move |_| {
+                    container::background(iced::color!(0x07121f).scale_alpha(session_alpha * lit))
+                });
+                let offset = s_h + sys_pad + (14. - 7.68 * (1. - lit)) * s;
+                let popup = iced::widget::float(container(tooltip).center_x(204. * s))
+                    .translate(move |_, _| iced::Vector::new(0., offset));
+                strip = strip
+                    .push(pin(popup).x(x + (session_w + s_lean + 2. * sys_pad - 204. * s) * 0.5));
+            }
+        }
         if let Some(error_msg) = session_error.as_deref() {
             let banner = top_rule(
                 container(
@@ -1628,56 +1762,8 @@ pub fn animated_system<'a>(
                 POWER,
             );
             strip = strip.push(pin(banner).x(0.).y(0.));
-        } else if let Some(action) = pending_session {
-            let t = motion.highlight(Action::Confirm);
-            let mut confirm_design = d.clone();
-            confirm_design.text = mix(POWER, d.canvas, t);
-            let confirm_bar = top_rule(
-                container(
-                    row![
-                        label(action.confirm_prompt(), d.control_font, 24. * s, d.text),
-                        key("Échap", &d, s),
-                        container(button(
-                            "session-cancel",
-                            "Annuler",
-                            true,
-                            Message::SessionCancel,
-                            &d
-                        ))
-                        .style(|_| container::Style {
-                            background: Some(iced::color!(0x14283b).into()),
-                            border: iced::border::width(1).color(iced::color!(0x47738a)),
-                            ..Default::default()
-                        }),
-                        hover(
-                            container(button(
-                                "session-confirm",
-                                "Confirmer",
-                                true,
-                                Message::SessionConfirm,
-                                &confirm_design
-                            ))
-                            .style(move |_| container::Style {
-                                background: Some(mix(iced::color!(0x291924), POWER, t).into()),
-                                border: iced::border::width(1).color(POWER),
-                                ..Default::default()
-                            }),
-                            Action::Confirm
-                        )
-                    ]
-                    .align_y(Center)
-                    .spacing(20. * s),
-                )
-                .center(Fill)
-                .width(s_total + 2. * sys_pad)
-                .height(s_h + 2. * sys_pad),
-                iced::color!(0x081623, 0.96),
-                POWER,
-            );
-            strip = strip.push(pin(confirm_bar).x(0.).y(0.));
         }
-
-        let head_alpha = motion.entrance(0) * vis;
+        let head_alpha = motion.entrance(1) * vis;
         let head = system_entry(
             column![
                 row![
@@ -1695,7 +1781,7 @@ pub fn animated_system<'a>(
                         iced::color!(0x86adc6).scale_alpha(head_alpha)
                     ),
                     label(
-                        "SYSTÈME",
+                        "NIXOS",
                         d.control_font,
                         24. * s,
                         d.accent.scale_alpha(head_alpha)
@@ -1707,19 +1793,33 @@ pub fn animated_system<'a>(
                 label(
                     &date,
                     d.control_font,
-                    30. * s,
+                    31. * s,
                     d.text.scale_alpha(head_alpha)
                 )
             ]
-            .spacing(16. * s),
+            .spacing(8. * s),
             size,
-            head_alpha,
+            motion.entrance(1),
         );
         let content = column![
-            head,
-            Space::new().height(28. * s),
-            container(metric_cards).padding(iced::Padding::default().left(22. * s)),
-            strip
+            container(
+                row![
+                    container(head).width(Fill),
+                    player_card(
+                        player.as_ref(),
+                        &motion,
+                        &d,
+                        s,
+                        size,
+                        motion.entrance(0) * vis
+                    )
+                ]
+                .align_y(Center)
+                .width(m_total + 2. * sys_pad - 6. * s)
+            )
+            .padding(iced::Padding::default().left(102. * s).bottom(22. * s)),
+            container(metric_cards).padding(iced::Padding::default().left(67.2 * s)),
+            container(strip).padding(iced::Padding::default().left(34.56 * s))
         ]
         .spacing(16. * s);
         page(content.into(), size, &d, s, Edge::Top, &motion)
@@ -1728,7 +1828,19 @@ pub fn animated_system<'a>(
 }
 
 fn system_entry<'a>(body: impl Into<View<'a>>, size: Size, alpha: f32) -> View<'a> {
-    shifted(body, 0., -size.height * 0.045 * (1. - alpha))
+    if alpha == 1. {
+        return body.into();
+    }
+    // Pin clips to its original rectangle. Translate the whole card
+    // after layout so its top edge is visible throughout the slide.
+    iced::widget::float(body.into())
+        .translate(move |_, _| {
+            iced::Vector::new(
+                size.width * 0.02 * (1. - alpha),
+                -size.height * 0.05 * (1. - alpha),
+            )
+        })
+        .into()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1742,6 +1854,7 @@ fn tile_padded<'a>(
     size: Size,
     kind: PlateKind,
     gpu_aa: bool,
+    entry: f32,
     padding: [f32; 2],
 ) -> View<'a> {
     let body_stack = stack![
@@ -1750,7 +1863,7 @@ fn tile_padded<'a>(
     ]
     .width(width)
     .height(height);
-    system_entry(body_stack, size, alpha)
+    system_entry(body_stack, size, entry)
 }
 
 // Keep only settled endpoints permanently. Zoom and CSS filter have independent
@@ -1758,7 +1871,7 @@ fn tile_padded<'a>(
 const CAST: &[u8] = include_bytes!("../../docs/design/ligne-de-nuit/assets/cast.png");
 // CSS skewX(-7deg). The same slope drives the portrait mask, outline,
 // pointer projection and rail spacing.
-const LEAN: f32 = 0.12278456; // -tan(-7°): x decreases as y increases.
+pub(crate) const LEAN: f32 = 0.12278456; // -tan(-7°): x decreases as y increases.
 
 // Keep the outer edge fixed while the border grows inward. Allow for
 // the offset echo, outer ink stroke and its miter even on small logical viewports.
@@ -2119,11 +2232,18 @@ fn portrait_rest(index: usize, focused: bool) -> iced::advanced::image::Handle {
         .clone()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StripRole {
+    Standard,
+    Network,
+    Volume,
+}
+
 #[derive(Clone, Copy)]
 enum PlateKind {
     Card(usize, Pose, bool),
     Metric,
-    Strip,
+    Strip(StripRole),
     Power { lit: f32 },
 }
 
@@ -2138,6 +2258,7 @@ fn plate(color: Color, s: f32, kind: PlateKind, alpha: f32, gpu_aa: bool) -> Vie
         use crate::plate_shader::{Mode, PlateProgram};
         let (pose, active) = match kind {
             PlateKind::Card(_, pose, active) => (pose, active),
+            PlateKind::Strip(role) => (Pose::default(), role == StripRole::Network),
             _ => (Pose::default(), false),
         };
         let (line, inset) = plate.stroke_metrics(pose);
@@ -2169,7 +2290,7 @@ fn plate(color: Color, s: f32, kind: PlateKind, alpha: f32, gpu_aa: bool) -> Vie
                 .width(Fill)
                 .height(Fill)
                 .into(),
-            PlateKind::Strip => iced::widget::shader::Shader::new(program(Mode::Strip))
+            PlateKind::Strip(_) => iced::widget::shader::Shader::new(program(Mode::Strip))
                 .width(Fill)
                 .height(Fill)
                 .into(),
@@ -2260,7 +2381,7 @@ impl Plate {
                 ],
             ),
             PlateKind::Metric => (2, 0, [0; 7]),
-            PlateKind::Strip => (3, 0, [0; 7]),
+            PlateKind::Strip(role) => (3, role as usize, [0; 7]),
             PlateKind::Power { lit } => (4, 0, [lit.to_bits(), 0, 0, 0, 0, 0, 0]),
         };
         PlateKey {
@@ -2378,7 +2499,7 @@ impl canvas::Program<Message> for Plate {
                         f.translate(Vector::new(-shadow, shadow));
                         f.fill(&path, iced::color!(0x020914).scale_alpha(alpha));
                     });
-                    let base = Color::from_rgba8(0x07, 0x15, 0x23, 250. / 255. * alpha);
+                    let base = Color::from_rgba8(0x08, 0x16, 0x23, 245. / 255. * alpha);
                     frame.fill(&path, base);
                     for n in 0..=4 {
                         let y = h * 0.36 + n as f32 * h * 0.1;
@@ -2390,20 +2511,49 @@ impl canvas::Program<Message> for Plate {
                     }
                     self.draw_rim(frame, bounds.size());
                 }
-                PlateKind::Strip => {
+                PlateKind::Strip(_) => {
+                    let audio = matches!(self.kind, PlateKind::Strip(StripRole::Volume));
                     let shadow = 0.0022 * 1920. * s;
                     frame.with_save(|f| {
                         f.translate(Vector::new(-shadow, shadow));
                         f.fill(&path, iced::color!(0x020914).scale_alpha(alpha));
                     });
-                    let fill = Color::from_rgba8(0x09, 0x1b, 0x2c, 247. / 255. * alpha);
+                    let fill = Color::from_rgba8(0x08, 0x16, 0x23, 245. / 255. * alpha);
                     frame.fill(&path, fill);
+                    if audio {
+                        frame.with_save(|f| {
+                            f.translate(Vector::new(-6. * s, 6. * s));
+                            f.stroke(
+                                &path,
+                                canvas::Stroke::default()
+                                    .with_color(tint.scale_alpha(0.55))
+                                    .with_width(2. * s),
+                            );
+                        });
+                    }
                     frame.stroke(
                         &path,
                         canvas::Stroke::default()
-                            .with_color(iced::color!(0x47738a).scale_alpha(alpha))
-                            .with_width(1.5),
+                            .with_color(if audio {
+                                tint
+                            } else {
+                                iced::color!(0x7192ab).scale_alpha(alpha)
+                            })
+                            .with_width(line),
                     );
+                    if matches!(self.kind, PlateKind::Strip(StripRole::Network)) {
+                        let (left, _) = outline.sides(inset);
+                        let (bottom, _) = outline.sides(h - inset);
+                        frame.stroke(
+                            &canvas::Path::line(
+                                Point::new(left, inset),
+                                Point::new(bottom, h - inset),
+                            ),
+                            canvas::Stroke::default()
+                                .with_color(tint)
+                                .with_width(4. * s),
+                        );
+                    }
                     let top = inset;
                     let (tl, tr) = outline.sides(top);
                     let top_line = canvas::Path::line(Point::new(tl, top), Point::new(tr, top));
@@ -2411,6 +2561,7 @@ impl canvas::Program<Message> for Plate {
                         &top_line,
                         canvas::Stroke::default().with_color(tint).with_width(2.),
                     );
+                    self.draw_rim(frame, bounds.size());
                 }
                 PlateKind::Power { lit } => {
                     let shadow = 0.0022 * 1920. * s;
@@ -2440,6 +2591,7 @@ impl canvas::Program<Message> for Plate {
                             .with_color(iced::color!(0xff887f).scale_alpha(alpha))
                             .with_width(3. * s),
                     );
+                    self.draw_rim(frame, bounds.size());
                 }
             }
         });
@@ -2468,10 +2620,14 @@ impl canvas::Program<Message> for Rim {
 }
 impl Plate {
     fn stroke_metrics(&self, pose: Pose) -> (f32, f32) {
-        let line = 2. + 2. * pose.border;
+        let line = if matches!(self.kind, PlateKind::Strip(StripRole::Volume)) {
+            3. * self.s
+        } else {
+            2. + 2. * pose.border
+        };
         let inset = match self.kind {
             PlateKind::Card(..) => card_inset(self.s),
-            PlateKind::Metric | PlateKind::Strip | PlateKind::Power { .. } => {
+            PlateKind::Metric | PlateKind::Strip(_) | PlateKind::Power { .. } => {
                 (5. * self.s + 1.).ceil()
             }
         } + line * 0.5;
@@ -2559,10 +2715,13 @@ impl Plate {
                 edge,
             );
         }
-        if matches!(self.kind, PlateKind::Card(..) | PlateKind::Metric) {
+        if matches!(
+            self.kind,
+            PlateKind::Card(..) | PlateKind::Metric | PlateKind::Strip(_) | PlateKind::Power { .. }
+        ) {
             let (band_w, band_h, right_pad, band_alpha) = match self.kind {
                 PlateKind::Card(..) => (64. * s, 9.6 * s, 20. * s, pose.border),
-                _ => (49. * s, 7. * s, 20. * s, 1.),
+                _ => ((66. * s).min(w * 0.48), 8. * s, 20. * s, 1.),
             };
             if band_alpha > 0.01 {
                 let top_y = inset - line * 0.5 - 2. * s;
@@ -2652,7 +2811,7 @@ impl canvas::Program<Message> for MetricGraph {
         let w = bounds.width;
         let h = bounds.height;
         let slots = HISTORY_LEN.max(self.values.len());
-        let gap = (2.2 * self.s).max(1.0);
+        let gap = (3.2 * self.s).max(1.0);
         let skew_max = h * LEAN;
         let usable_w = (w - skew_max).max(1.);
         let bar_w = ((usable_w - gap * (slots.saturating_sub(1)) as f32) / slots as f32).max(1.5);
@@ -2724,28 +2883,41 @@ enum Symbol {
 }
 
 fn symbol(kind: Symbol, color: Color, side: f32) -> Canvas<SystemIcon, Message> {
-    Canvas::new(SystemIcon(kind, color))
+    Canvas::new(SystemIcon(kind, color, 0.))
         .width(side)
         .height(side)
 }
 
-struct SystemIcon(Symbol, Color);
+struct SystemIcon(Symbol, Color, f32);
 impl canvas::Program<Message> for SystemIcon {
-    type State = CachedCanvas<(Symbol, [u32; 4])>;
+    type State = CachedCanvas<(Symbol, [u32; 4], u32)>;
     fn draw(
         &self,
-        cache: &CachedCanvas<(Symbol, [u32; 4])>,
+        cache: &CachedCanvas<(Symbol, [u32; 4], u32)>,
         renderer: &iced::Renderer,
         _: &iced::Theme,
         bounds: iced::Rectangle,
         _: iced::mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let geom = cache.draw(
-            (self.0, color_key(self.1)),
+            (self.0, color_key(self.1), self.2.to_bits()),
             renderer,
             bounds.size(),
             |frame| {
                 frame.scale(bounds.width / 24.);
+                if self.0 == Symbol::Reboot {
+                    frame.translate(Vector::new(12., 12.));
+                    frame.rotate(iced::Radians(self.2 * std::f32::consts::TAU));
+                    frame.translate(Vector::new(-12., -12.));
+                }
+                if self.0 == Symbol::Lock {
+                    let lift = if self.2 < 0.45 {
+                        self.2 / 0.45
+                    } else {
+                        (1. - self.2) / 0.55
+                    };
+                    frame.translate(Vector::new(0., -1.9 * lift));
+                }
                 let path = canvas::Path::new(|p| {
                     let line = |p: &mut canvas::path::Builder, x, y, u, v| {
                         p.move_to(Point::new(x, y));
@@ -2929,6 +3101,748 @@ impl canvas::Program<Message> for PowerIcon {
     }
 }
 
+fn boxed_icon(body: impl Into<View<'static>>, color: Color, s: f32) -> View<'static> {
+    container(body)
+        .center(50. * s)
+        .style(move |_| container::Style {
+            border: iced::Border::default().color(color).width(2. * s),
+            background: Some(color.scale_alpha(0.08).into()),
+            ..Default::default()
+        })
+        .into()
+}
+
+fn pulse_scale(t: f32) -> f32 {
+    if t >= 1. {
+        1.
+    } else if t < 0.65 {
+        0.65 + 0.49 * cubic(CURVE, t / 0.65)
+    } else {
+        1.14 - 0.14 * cubic(CURVE, (t - 0.65) / 0.35)
+    }
+}
+
+struct TransportIcon {
+    action: Transport,
+    playing: bool,
+    tick: f32,
+    lit: f32,
+    ink: Color,
+    base: Color,
+    edge: Color,
+    tone: Color,
+}
+
+impl canvas::Program<Message> for TransportIcon {
+    type State = ();
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &iced::Renderer,
+        _: &iced::Theme,
+        bounds: iced::Rectangle,
+        _: iced::mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let s = bounds.height / 49.;
+        let skew = bounds.height * LEAN;
+        let width = bounds.width - skew;
+        let plate = |left: f32, right: f32| {
+            canvas::Path::new(|b| {
+                b.move_to(Point::new(left + skew, 0.));
+                b.line_to(Point::new(right + skew, 0.));
+                b.line_to(Point::new(right, bounds.height));
+                b.line_to(Point::new(left, bounds.height));
+                b.close();
+            })
+        };
+        let outline = plate(0., width);
+        frame.fill(&outline, self.base);
+        let direction = match self.action {
+            Transport::Previous => -1.,
+            Transport::Next => 1.,
+            Transport::Toggle | Transport::Seek(_) => 0.,
+        };
+        if self.lit > 0. {
+            let start = if direction < 0. {
+                width * (1. - self.lit)
+            } else {
+                0.
+            };
+            frame.fill(&plate(start, start + width * self.lit), self.tone);
+        }
+        frame.stroke(
+            &outline,
+            canvas::Stroke::default()
+                .with_width(3. * s)
+                .with_color(mix(self.edge, self.tone, self.lit)),
+        );
+        frame.translate(Vector::new(
+            bounds.width / 2. + direction * 5. * s * self.lit,
+            bounds.height / 2.,
+        ));
+        frame.scale(pulse_scale(self.tick) * s * if direction == 0. { 1.02 } else { 0.93 });
+        frame.translate(Vector::new(-16., -16.));
+        let path = canvas::Path::new(|b| {
+            let mut polygon = |points: &[(f32, f32)]| {
+                b.move_to(Point::new(points[0].0, points[0].1));
+                for &(x, y) in &points[1..] {
+                    b.line_to(Point::new(x, y));
+                }
+                b.close();
+            };
+            match self.action {
+                Transport::Previous => {
+                    polygon(&[(3., 5.), (7., 5.), (7., 27.), (3., 27.)]);
+                    polygon(&[(18., 5.), (18., 27.), (7., 16.)]);
+                    polygon(&[(30., 5.), (30., 27.), (19., 16.)]);
+                }
+                Transport::Next => {
+                    polygon(&[(25., 5.), (29., 5.), (29., 27.), (25., 27.)]);
+                    polygon(&[(2., 5.), (2., 27.), (13., 16.)]);
+                    polygon(&[(14., 5.), (14., 27.), (25., 16.)]);
+                }
+                Transport::Toggle if self.playing => {
+                    for x in [6., 19.] {
+                        polygon(&[(x, 4.), (x + 8., 4.), (x + 6., 28.), (x - 2., 28.)]);
+                    }
+                }
+                Transport::Toggle => polygon(&[(6., 3.), (29., 16.), (6., 29.)]),
+                Transport::Seek(_) => {}
+            }
+        });
+        frame.fill(
+            &path,
+            self.ink.scale_alpha(0.5 + 0.5 * cubic(CURVE, self.tick)),
+        );
+        vec![frame.into_geometry()]
+    }
+}
+
+fn truncate_title(title: &str) -> String {
+    let mut chars = title.chars();
+    let mut text = chars.by_ref().take(24).collect::<String>();
+    if chars.next().is_some() {
+        text.push('…');
+    }
+    text
+}
+
+struct ActionFill {
+    color: Color,
+    level: f32,
+    s: f32,
+}
+
+impl canvas::Program<Message> for ActionFill {
+    type State = ();
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &iced::Renderer,
+        _: &iced::Theme,
+        bounds: iced::Rectangle,
+        _: iced::mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        if self.level <= 0. {
+            return vec![];
+        }
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let inset = (5. * self.s + 1.).ceil() + 1.;
+        let outline = Outline::new(iced::Rectangle::with_size(bounds.size()), inset);
+        let bottom = bounds.height - inset;
+        let top = bottom - (bottom - inset) * self.level;
+        let (tl, tr) = outline.sides(top);
+        let (bl, br) = outline.sides(bottom);
+        let fill = canvas::Path::new(|p| {
+            p.move_to(Point::new(tl, top));
+            p.line_to(Point::new(tr, top));
+            p.line_to(Point::new(br, bottom));
+            p.line_to(Point::new(bl, bottom));
+            p.close();
+        });
+        frame.fill(&fill, self.color);
+        vec![frame.into_geometry()]
+    }
+}
+
+struct Playhead {
+    elapsed: u8,
+    accent: Color,
+    steel: Color,
+    s: f32,
+}
+
+impl canvas::Program<Message> for Playhead {
+    type State = ();
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &iced::Renderer,
+        _: &iced::Theme,
+        bounds: iced::Rectangle,
+        _: iced::mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let h = 10. * self.s;
+        let lean = h * LEAN;
+        let spacing = 3. * self.s;
+        let step = (bounds.width - lean + spacing) / 40.;
+        let y = (bounds.height - h) / 2.;
+        for index in 0..40 {
+            let left = index as f32 * step;
+            let right = left + (step - spacing).max(0.);
+            let path = canvas::Path::new(|p| {
+                p.move_to(Point::new(left + lean, y));
+                p.line_to(Point::new(right + lean, y));
+                p.line_to(Point::new(right, y + h));
+                p.line_to(Point::new(left, y + h));
+                p.close();
+            });
+            let color = if index * 100 < usize::from(self.elapsed) * 40 {
+                self.accent
+            } else {
+                self.steel
+            };
+            frame.fill(&path, color);
+        }
+        vec![frame.into_geometry()]
+    }
+}
+fn player_card(
+    player: Option<&Player>,
+    motion: &Motion,
+    d: &Design,
+    s: f32,
+    size: Size,
+    alpha: f32,
+) -> View<'static> {
+    let fallback = Player {
+        title: "Aucun lecteur".into(),
+        ..Player::default()
+    };
+    let p = player.unwrap_or(&fallback);
+    let ink = d.canvas;
+    let accent = d.accent.scale_alpha(alpha);
+    let steel = iced::color!(0x7192ab).scale_alpha(alpha);
+    let fg = d.text.scale_alpha(alpha);
+    let mut controls = row![].align_y(Center).spacing(10. * s).width(Fill);
+    for (action, id, name, highlight) in [
+        (
+            Transport::Previous,
+            "media-prev",
+            "Précédent",
+            Action::MediaPrevious,
+        ),
+        (
+            Transport::Toggle,
+            "media-toggle",
+            if p.playing { "Pause" } else { "Lecture" },
+            Action::MediaToggle,
+        ),
+        (Transport::Next, "media-next", "Suivant", Action::MediaNext),
+    ] {
+        let enabled = p.enabled(action);
+        let main = action == Transport::Toggle && enabled;
+        let color = if main {
+            accent
+        } else if enabled {
+            fg
+        } else {
+            steel
+        };
+        let lit = if enabled {
+            motion.highlight(highlight)
+        } else {
+            0.
+        };
+        let tone = if main { fg } else { accent };
+        let zoom = if main { 1. + 0.08 * lit } else { 1. };
+        let face = Canvas::new(TransportIcon {
+            action,
+            playing: p.playing,
+            tick: if main {
+                motion.tick_progress(Action::MediaToggle)
+            } else {
+                1.
+            },
+            lit,
+            ink: if main {
+                ink.scale_alpha(alpha)
+            } else {
+                mix(color, ink.scale_alpha(alpha), lit)
+            },
+            base: if main {
+                accent
+            } else {
+                iced::color!(0x10273a).scale_alpha(alpha)
+            },
+            edge: if main { accent } else { steel },
+            tone,
+        })
+        .width(if main { 80. * s } else { 63. * s })
+        .height(49. * s);
+        let face = iced::widget::float(face).scale(zoom);
+        controls = controls.push(hover(
+            target(
+                face,
+                id.into(),
+                name.into(),
+                enabled,
+                Message::Transport(action),
+            ),
+            highlight,
+        ));
+    }
+    let stamp = |us: i64| format!("{}:{:02}", us / 60_000_000, us / 1_000_000 % 60);
+    controls = controls.push(Space::new().width(Fill));
+    if let Some(position) = p.position {
+        controls = controls.push(label(stamp(position), d.mono_font, 18. * s, accent));
+    }
+    if let Some(duration) = p.duration {
+        if p.position.is_some() {
+            controls = controls.push(label("/", d.mono_font, 18. * s, steel));
+        }
+        controls = controls.push(label(stamp(duration), d.mono_font, 18. * s, fg));
+    }
+    let bars = Canvas::new(Playhead {
+        elapsed: p.progress().unwrap_or_default(),
+        accent,
+        steel,
+        s,
+    })
+    .height(22. * s)
+    .width(Fill);
+    let mut progress = stack![bars].width(Fill).height(22. * s);
+    if let Some(percent) = p.progress() {
+        let seek = slider(0..=100, percent, |n| Message::Transport(Transport::Seek(n)))
+            .height(22. * s)
+            .style(move |_, _| slider::Style {
+                rail: slider::Rail {
+                    backgrounds: (Color::TRANSPARENT.into(), Color::TRANSPARENT.into()),
+                    width: 1.,
+                    border: Default::default(),
+                },
+                handle: slider::Handle {
+                    shape: slider::HandleShape::Rectangle {
+                        width: (5. * s).round().max(1.) as u16,
+                        border_radius: Default::default(),
+                    },
+                    background: fg.into(),
+                    border_width: 0.,
+                    border_color: fg,
+                },
+            });
+        if p.enabled(Transport::Seek(0)) {
+            progress = progress.push(seek)
+        }
+    }
+    let status = if player.is_none() {
+        "LECTURE"
+    } else if p.playing {
+        "EN LECTURE"
+    } else {
+        "EN PAUSE"
+    };
+    let offset = if d.reduced { 0. } else { motion.track_offset() };
+    let dx = 18. * s * offset * if motion.previous_track { -1. } else { 1. };
+    let track_alpha = alpha * (1. - offset);
+    let details = column![
+        label(status, d.control_font, 20. * s, accent),
+        container(shifted(
+            label(
+                truncate_title(&p.title),
+                d.display_font,
+                58. * s,
+                d.text.scale_alpha(track_alpha)
+            )
+            .wrapping(text::Wrapping::None)
+            .width(Fill),
+            dx,
+            0.
+        ))
+        .width(Fill)
+        .clip(true),
+        container(shifted(
+            label(
+                p.artist.clone(),
+                d.mono_font,
+                20. * s,
+                d.text.scale_alpha(track_alpha)
+            )
+            .wrapping(text::Wrapping::None),
+            dx,
+            0.
+        ))
+        .width(Fill)
+        .clip(true),
+        progress,
+        controls
+    ]
+    .spacing(6. * s)
+    .width(Fill);
+    let cover: View = if let Some(handle) = p.art.clone() {
+        container(
+            iced::widget::image(handle)
+                .width(210. * (1. + LEAN) * s)
+                .height(210. * s)
+                .content_fit(iced::ContentFit::Fill)
+                .opacity(track_alpha),
+        )
+        .clip(true)
+        .width(210. * (1. + LEAN) * s)
+        .height(210. * s)
+        .into()
+    } else {
+        container(label("♫", iced::Font::DEFAULT, 76. * s, steel))
+            .center_x(210. * (1. + LEAN) * s)
+            .center_y(210. * s)
+            .into()
+    };
+    tile_padded(
+        row![
+            iced::widget::float(cover).translate(move |_, _| iced::Vector::new(dx, 0.)),
+            details
+        ]
+        .align_y(Center)
+        .spacing(18. * s)
+        .width(Fill)
+        .into(),
+        d.accent,
+        s,
+        888. * s,
+        272. * s,
+        alpha,
+        size,
+        PlateKind::Strip(StripRole::Standard),
+        d.gpu_aa,
+        motion.entrance(0),
+        [30. * s, 45. * s],
+    )
+}
+
+// Use the same grapheme boundaries as the native editor for insertion,
+// composition commits and paste. The unchanged suffix never animates.
+fn inserted_graphemes(before: &str, after: &str) -> std::ops::Range<usize> {
+    use iced::widget::text_input::Value;
+    if after.is_empty() || after.len() > 2048 || before.len() > 2048 {
+        return 0..0;
+    }
+    let old = Value::new(before);
+    let new = Value::new(after);
+    let len = old.len().min(new.len());
+    let prefix = (0..len)
+        .take_while(|i| old.select(*i, *i + 1).to_string() == new.select(*i, *i + 1).to_string())
+        .count();
+    let suffix = (1..=len - prefix)
+        .take_while(|i| {
+            let a = old.len() - i;
+            let b = new.len() - i;
+            old.select(a, a + 1).to_string() == new.select(b, b + 1).to_string()
+        })
+        .count();
+    prefix..new.len() - suffix
+}
+
+struct TypedLetters {
+    text: String,
+    range: std::ops::Range<usize>,
+    t: f32,
+    design: Design,
+    s: f32,
+}
+impl canvas::Program<Message> for TypedLetters {
+    type State = ();
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &iced::Renderer,
+        _: &iced::Theme,
+        bounds: iced::Rectangle,
+        _: iced::mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        use iced::advanced::text::{self as layout_text, Paragraph, Renderer as TextRenderer};
+        let size = iced::Pixels(34. * self.s);
+        let font = self.design.display_font;
+        let line_height = text::LineHeight::default();
+        let paragraph = <iced::Renderer as TextRenderer>::Paragraph::with_text(layout_text::Text {
+            content: self.text.as_str(),
+            size,
+            font,
+            line_height,
+            bounds: Size::new(f32::INFINITY, line_height.to_absolute(size).0),
+            align_x: layout_text::Alignment::Default,
+            align_y: iced::alignment::Vertical::Center,
+            shaping: layout_text::Shaping::Advanced,
+            wrapping: Default::default(),
+        });
+        // On a horizontally scrolled field, the native editor knows the
+        // scroll offset and caret. Leave those pixels entirely to it.
+        if paragraph.min_width() + 5. >= bounds.width {
+            return vec![];
+        }
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let t = self.t;
+        let k = 1. - cubic(CURVE, t);
+        let color = if t < 0.45 {
+            mix(Color::WHITE, self.design.accent, cubic(CURVE, t / 0.45))
+        } else {
+            mix(
+                self.design.accent,
+                iced::color!(0xeefaff),
+                cubic(CURVE, (t - 0.45) / 0.55),
+            )
+        };
+        let value = iced::widget::text_input::Value::new(&self.text);
+        for i in self.range.clone() {
+            let (Some(left), Some(right)) = (
+                paragraph.grapheme_position(0, i),
+                paragraph.grapheme_position(0, i + 1),
+            ) else {
+                continue;
+            };
+            if right.x <= left.x {
+                continue;
+            }
+            frame.fill_rectangle(
+                Point::new(left.x, 0.),
+                Size::new(right.x - left.x, bounds.height),
+                iced::color!(0x081623),
+            );
+            frame.fill_text(canvas::Text {
+                content: value.select(i, i + 1).to_string(),
+                position: Point::new(
+                    left.x + k * 8. * self.s,
+                    bounds.height * 0.5 - k * 7. * self.s,
+                ),
+                font,
+                size: iced::Pixels(size.0 * (1. + 0.22 * k)),
+                align_y: iced::alignment::Vertical::Center,
+                shaping: layout_text::Shaping::Advanced,
+                line_height,
+                color: color.scale_alpha(cubic(CURVE, (t / 0.45).min(1.))),
+                ..Default::default()
+            });
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+// Iced paints the caret in the text colour. Use a read-only painter
+// with the live editor tree so selection, IME and horizontal scrolling
+// share the exact same layout and cursor position.
+mod prompt_field {
+    use super::{Message, View};
+    use iced::advanced::{
+        Clipboard, Layout, Shell, Widget, layout, renderer,
+        widget::{Operation, Tree, tree},
+    };
+    use iced::{Length, Rectangle, Renderer, Size, Theme, mouse, widget::TextInput};
+
+    pub struct Field {
+        pub editor: TextInput<'static, Message>,
+        pub painter: TextInput<'static, Message>,
+    }
+
+    impl Widget<Message, Theme, Renderer> for Field {
+        fn tag(&self) -> tree::Tag {
+            self.editor.tag()
+        }
+        fn state(&self) -> tree::State {
+            // The layer can receive keyboard focus before this responsive
+            // child exists. Focus once on mount, preserving selection on redraw.
+            let mut state = self.editor.state();
+            type Paragraph = <Renderer as iced::advanced::text::Renderer>::Paragraph;
+            state
+                .downcast_mut::<iced::widget::text_input::State<Paragraph>>()
+                .focus();
+            state
+        }
+        fn size(&self) -> Size<Length> {
+            Widget::size(&self.editor)
+        }
+        fn layout(
+            &mut self,
+            tree: &mut Tree,
+            renderer: &Renderer,
+            limits: &layout::Limits,
+        ) -> layout::Node {
+            Widget::layout(&mut self.editor, tree, renderer, limits)
+        }
+        fn operate(
+            &mut self,
+            tree: &mut Tree,
+            layout: Layout<'_>,
+            renderer: &Renderer,
+            operation: &mut dyn Operation,
+        ) {
+            self.editor.operate(tree, layout, renderer, operation)
+        }
+        fn update(
+            &mut self,
+            tree: &mut Tree,
+            event: &iced::Event,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            renderer: &Renderer,
+            clipboard: &mut dyn Clipboard,
+            shell: &mut Shell<'_, Message>,
+            viewport: &Rectangle,
+        ) {
+            self.editor.update(
+                tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+            )
+        }
+        fn draw(
+            &self,
+            tree: &Tree,
+            renderer: &mut Renderer,
+            theme: &Theme,
+            _: &renderer::Style,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+        ) {
+            self.painter
+                .draw(tree, renderer, theme, layout, cursor, None, viewport)
+        }
+        fn mouse_interaction(
+            &self,
+            tree: &Tree,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+            renderer: &Renderer,
+        ) -> mouse::Interaction {
+            self.editor
+                .mouse_interaction(tree, layout, cursor, viewport, renderer)
+        }
+    }
+
+    pub fn without_caret(
+        editor: TextInput<'static, Message>,
+        painter: TextInput<'static, Message>,
+    ) -> View<'static> {
+        iced::Element::new(Field { editor, painter })
+    }
+}
+
+pub fn input(
+    title: &str,
+    placeholder: &str,
+    value: &str,
+    design: &Design,
+    motion: &Motion,
+) -> View<'static> {
+    let (title, placeholder, value) = (title.to_owned(), placeholder.to_owned(), value.to_owned());
+    let d = design.clone();
+    let motion = motion.clone();
+    responsive(move |size| {
+        let s = (size.width / 1920.).min(size.height / 1080.).max(0.36);
+        let field_alpha =
+            motion.content_close_visibility() * motion.panel_fade() * motion.entrance(0);
+        let mut body = column![]
+            .width((size.width * 0.54).min(960.))
+            .spacing(18. * s);
+        if !title.is_empty() {
+            body = body.push(
+                label(
+                    title.to_uppercase(),
+                    d.display_font,
+                    56. * s,
+                    d.text.scale_alpha(field_alpha),
+                )
+                .line_height(text::LineHeight::Relative(0.92)),
+            );
+        }
+        let input = || {
+            iced::widget::text_input(&placeholder.to_uppercase(), &value)
+                .id("generic-input")
+                .font(d.display_font)
+                .size(34. * s)
+                .padding([6. * s, 0.])
+                .style(move |theme, status| iced::widget::text_input::Style {
+                    background: Color::TRANSPARENT.into(),
+                    border: Default::default(),
+                    value: iced::color!(0xeefaff).scale_alpha(field_alpha),
+                    placeholder: iced::color!(0x86adc6).scale_alpha(field_alpha),
+                    ..iced::widget::text_input::default(theme, status)
+                })
+        };
+        let field = prompt_field::without_caret(
+            input()
+                .on_input(Message::InputChanged)
+                .on_submit(Message::Submit),
+            input(),
+        );
+        let typing = if d.reduced { None } else { motion.typing() };
+        let mut layers = stack![container(field).center_y(58. * s).width(Fill)];
+        if let Some(t) = typing
+            && t < 0.18 / 0.22
+            && !motion.typed.is_empty()
+        {
+            layers = layers.push(
+                Canvas::new(TypedLetters {
+                    text: value.clone(),
+                    range: motion.typed.clone(),
+                    t: t * 0.22 / 0.18,
+                    design: d.clone(),
+                    s,
+                })
+                .width(Fill)
+                .height(58. * s),
+            );
+        }
+        layers = layers.push(crate::card_panel::search_rule_widget(
+            d.accent.scale_alpha(field_alpha),
+            typing.map(|t| cubic(CURVE, t)),
+            s,
+            d.gpu_aa,
+            58. * s,
+        ));
+        body = body.push(
+            container(layers)
+                .padding([12. * s, 30. * s])
+                .width(Fill)
+                .style(move |_| {
+                    container::background(iced::color!(0x081623).scale_alpha(field_alpha))
+                }),
+        );
+        let alpha = motion.backdrop_close_visibility() * motion.panel_fade();
+        let background = iced::widget::image(ligne::city())
+            .content_fit(iced::ContentFit::Cover)
+            .width(Fill)
+            .height(Fill)
+            .opacity(alpha);
+        let shade = container(Space::new())
+            .width(Fill)
+            .height(Fill)
+            .style(move |_| {
+                container::background(iced::color!(0x030b17).scale_alpha(0.74 * alpha))
+            });
+        let offset = if d.reduced {
+            0.
+        } else {
+            1. - motion.entrance(0)
+        };
+        stack![
+            background,
+            shade,
+            container(body)
+                .padding(
+                    iced::Padding::default()
+                        .left(size.width * 0.04 * offset)
+                        .bottom(
+                            size.height * (if title.is_empty() { 0. } else { 0.1 } + 0.10 * offset)
+                        )
+                )
+                .center(Fill)
+        ]
+        .into()
+    })
+    .into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2949,6 +3863,13 @@ mod tests {
         state
     }
 
+    #[test]
+    fn inserted_text_keeps_unchanged_graphemes_stationary() {
+        assert_eq!(inserted_graphemes("Ça va", "Ça déjà va"), 3..8);
+        assert_eq!(inserted_graphemes("CA", "C👨‍👩‍👧‍👦A"), 1..2);
+        assert_eq!(inserted_graphemes("abc", "ac"), 1..1);
+        assert_eq!(inserted_graphemes("Cafe", "Cafe\u{301}"), 3..4);
+    }
     #[test]
     fn prototype_tracks_and_pulse_follow_independent_clocks() {
         let mut state = with_output(Some((1, Edge::Top)));
@@ -3011,26 +3932,46 @@ mod tests {
     }
 
     #[test]
-    fn system_tracks_finish_at_the_snappy_deadlines() {
+    fn focus_and_hover_share_the_fill_but_the_icon_keeps_turning() {
+        let state = with_output(Some((1, Edge::Top)));
+        let mut motion = Motion::default();
+        let start = Instant::now();
+        motion.sync(&state, false, start);
+        motion.hover(Action::Reboot, true, false);
+        motion.sync(&state, false, start + Duration::from_millis(180));
+        assert_eq!(motion.highlight(Action::Reboot), 1.);
+        assert!(motion.icon_progress(Action::Reboot) < 1.);
+        motion.focus_control(Some(Action::Reboot), false);
+        motion.hover(Action::Reboot, false, false);
+        motion.sync(&state, false, start + Duration::from_millis(341));
+        assert_eq!(motion.icon_progress(Action::Reboot), 1.);
+        assert_eq!(motion.highlight(Action::Reboot), 1.);
+        motion.focus_control(None, true);
+        assert_eq!(motion.highlight(Action::Reboot), 0.);
+    }
+
+    #[test]
+    fn system_tracks_finish_at_the_prototype_deadlines() {
         let mut state = with_output(Some((1, Edge::Top)));
         let mut motion = Motion::default();
         let start = Instant::now();
-        for ms in [0, 25, 39, 100, 145, 228, 229] {
+        for ms in [0, 35, 36, 100, 245, 280, 360, 639, 640, 641] {
             motion.sync(&state, false, start + Duration::from_millis(ms));
-            for i in 0..7 {
+            for i in 0..=SYSTEM_LAST {
                 let alpha = motion.entrance(i);
-                assert_eq!(alpha == 0., ms <= 25 + 14 * i as u64);
-                assert_eq!(alpha == 1., ms >= 25 + 120 + 14 * i as u64);
+                assert_eq!(motion.panel_fade() == 1., ms >= 245);
+                assert_eq!(alpha == 0., ms <= 36 * i as u64);
+                assert_eq!(alpha == 1., ms >= 280 + 36 * i as u64);
             }
         }
         state.panel = None;
-        motion.sync(&state, false, start + Duration::from_millis(229));
+        motion.sync(&state, false, start + Duration::from_millis(641));
         assert_eq!(motion.visible(), Some((1, Edge::Top)));
         assert!(motion.is_closing());
         assert!(motion.needs_frames(false));
-        motion.sync(&state, false, start + Duration::from_millis(289));
+        motion.sync(&state, false, start + Duration::from_millis(701));
         assert!((0.01..0.99).contains(&motion.close_visibility()));
-        motion.sync(&state, false, start + Duration::from_millis(349));
+        motion.sync(&state, false, start + Duration::from_millis(761));
         assert_eq!(motion.visible(), None);
         assert!(!motion.is_closing());
         assert!(!motion.needs_frames(false));
@@ -3048,11 +3989,13 @@ mod tests {
         assert!(motion.entrance(0) > 0.);
         assert_eq!(motion.entrance(1), 0.);
         motion.sync(&state, false, at(230));
+        assert!(motion.running());
+        motion.sync(&state, false, at(641));
         assert!(!motion.running());
         state.panel = Some((1, Edge::Left));
         state.focused_workspace = Some((1, 1.into()));
-        motion.sync(&state, false, at(500));
-        motion.sync(&state, false, at(538));
+        motion.sync(&state, false, at(650));
+        motion.sync(&state, false, at(688));
         assert_eq!(motion.pulse(), 0.);
         assert_eq!(motion.entrance(1), 0.);
         state.focused_workspace = Some((1, 2.into()));

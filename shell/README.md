@@ -7,7 +7,7 @@ lanceur d’applications et d’espaces/fenêtres, et la droite le panneau gén�
 externe (configuré par `~/.config/greninja/panels.json` ou piloté via la
 CLI `picker`). Le coin haut-gauche appartient au haut. Un survol de 120 ms ou un
 clic ouvre ; sortir avant le délai annule. Tous les panneaux s’excluent mutuellement.
-Le clavier est pris à l’ouverture et rendu sur Échap, Retour ou activation
+Le clavier est pris à l’ouverture et rendu sur Échap ou activation
 confirmée. L’horloge et la date sont locales. Les espaces viennent d’Hyprland ;
 la sélection locale n’active rien tant que l’espace n’est pas confirmé.
 Sans miniatures, chaque carte liste l’icône et les titres de fenêtres.
@@ -20,10 +20,7 @@ Les métriques système (CPU et RAM via `sysinfo` avec historique court de 44
 avec repli `indisponible`, réseau Ethernet/Wi-Fi via `/sys/class/net` et
 `nmcli`, volume et sourdine PipeWire via `wpctl`) ne sont collectées que
 lorsque le panneau Système (`Edge::Top`) est ouvert, assurant zéro polling en
-arrière-plan au repos. La barre basse expose les actions de session
-**Verrouiller** (`hyprlock`, déclenchement direct), **Redémarrer**
-(`systemctl reboot`) et **Éteindre** (`systemctl poweroff`), ces deux dernières
-exigeant une confirmation inline annulable via Annuler ou Échap. L’exécuteur de
+arrière-plan au repos. La pochette reprend l’inclinaison de 7° des cartes. Les trois boutons de session demandent deux activations du même bouton en moins de quatre secondes, y compris pour le verrouillage (`hyprlock`). Redémarrer appelle `systemctl reboot` et Éteindre appelle `systemctl poweroff`. Échap annule la confirmation avant de fermer le panneau. Le changement de bouton, la perte de focus et la fermeture annulent aussi la demande. L’exécuteur de
 commandes système est isolé derrière le trait `SystemExecutor` pour qu’aucun
 test ne puisse verrouiller, redémarrer, éteindre ou modifier le volume de
 l’hôte. La barre et les panneaux sont testés hors écran. Les panneaux
@@ -33,10 +30,10 @@ bandes de bord sont transparentes et conservent une zone exclusive de zéro. Le
 sélecteur redresse les coordonnées du pointeur selon l’inclinaison de −7° des
 cartes. Un clic exige que la pression et le relâchement touchent la même carte.
 
-Le panneau Système ouvre son fond instantanément (comme Espaces) tout en
-conservant l’éclair de transition ; tout son contenu (en-tête, horloge, date et
-les six blocs) entre ensuite depuis le haut après 25 ms en 120 ms avec un
-décalage de 14 ms (mêmes timings qu’Espaces). À la fermeture, les deux panneaux
+Le lecteur interroge le bus de session MPRIS chaque seconde pendant l’affichage du panneau Système. Il privilégie un lecteur en cours de lecture et utilise les capacités publiées par le lecteur. Les pochettes PNG locales sont décodées hors du thread de rendu. Les autres formats et les URL distantes utilisent le visuel de secours. La recherche dans la piste dépend de la position, de la durée et de l’identifiant MPRIS. Le volume et la sourdine restent reliés à `wpctl`.
+
+À l’ouverture du panneau Système, le fondu dure 245 ms. Les onze éléments glissent du coin supérieur droit en 280 ms chacun, avec un décalage de 36 ms entre eux. La dernière action se stabilise à 640 ms. En mouvement réduit, les éléments s’affichent
+immédiatement. À la fermeture, les deux panneaux
 jouent un repli rapide de 120 ms jusqu’à transparence complète ; les surfaces
 Wayland restent plein écran en couche Overlay et seule leur `wl_region`
 d’entrée (`SetInputRegion`) bascule entre la bande de 4 px et tout l’écran,
@@ -59,6 +56,24 @@ absent ou la préférence inconnue, le mouvement reste actif. L’option
 `--reduced-motion` impose le rendu fixe pour toute la session. La ville reste
 visible dans les deux modes.
 
+## Inventaire Système et saisie
+
+| Zone | Fonctionnalités |
+| --- | --- |
+| Système | Bord haut ou `system`, fermeture par Échap, horloge, date et nom de la sortie. |
+| Ressources | Historiques CPU, RAM et GPU, pourcentages et détails matériels. Les interfaces Ethernet et Wi-Fi ont chacune une carte avec leur état et le détail disponible. |
+| Lecture | Pochette, titre, artiste, lecture et pause, piste précédente et suivante, position sur 40 segments, durée et déplacement dans la piste. Les boutons suivent les capacités du lecteur. |
+| Audio | Volume, pourcentage, sourdine, rail vide et réactivation au niveau conservé par PipeWire. |
+| Session | Verrouillage, redémarrage et extinction. Survol ou focus pour le libellé, puis confirmation dans le bouton pendant quatre secondes. |
+| Saisie | Titre et indication facultatifs, champ natif, sélection, accents, validation et annulation. |
+| Mouvement | Ouverture décalée, commandes au survol, changement de piste, confirmation et frappe. Le mouvement réduit conserve le délai de sécurité. |
+
+### Saisie
+
+`greninja input [--title TITRE] [--placeholder EXEMPLE] [--output NOM]` ouvre un champ centré sur une surface plein écran. Le champ reçoit le focus dès l’ouverture. Tu peux saisir du texte sans cliquer, puis valider avec Entrée. Le titre et le texte indicatif sont facultatifs. Les réglages du lanceur sont indépendants. Sur le socket, la commande `input` accepte les champs `title`, `placeholder` et éventuellement `output`.
+
+Entrée restitue sur la sortie standard une ligne JSON comme `{"value":"Été à Montréal"}`, en conservant la casse, les accents et les espaces. Échap, la fermeture du panneau et le remplacement de la demande renvoient `{"cancelled":true}`. La fenêtre libère le clavier à la fermeture. Le champ conserve la sélection et la navigation au clavier sans afficher le curseur clignotant. La touche I sert à naviguer dans la maquette HTML. Dans le shell, la commande ouvre directement le champ de saisie.
+
 ## Lancer volontairement
 
 Dans une session Linux/Wayland compatible, avec Nix et devenv :
@@ -80,6 +95,7 @@ Depuis un autre terminal de la même session :
 ```sh
 devenv shell -- cargo run -p greninja --locked -- spaces
 devenv shell -- cargo run -p greninja --locked -- system
+devenv shell -- cargo run -p greninja --locked -- input --title "Nom du projet" --placeholder "Mon projet"
 devenv shell -- cargo run -p greninja --locked -- launcher
 devenv shell -- cargo run -p greninja --locked -- panel [ID]
 devenv shell -- cargo run -p greninja --locked -- picker < spec.json
@@ -117,8 +133,8 @@ avec état vide explicite si le fichier est absent.
 Remplacer `DP-1` par le connecteur voulu. `focus` ouvre le sélecteur de cet
 écran. Tab, Maj+Tab et les flèches changent la cible locale. Une touche égale
 à l’identifiant ou au nom strict d’un espace le cible, sans préfixe. Entrée
-ou le bouton Ouvrir demandent l’activation. Échap rend le clavier ; s’il
-confirme l’arrêt, il annule seulement cette confirmation. Le démarrage et les
+ou le bouton Ouvrir demandent l’activation. Échap rend le clavier. Si une confirmation de session est en cours,
+le premier appui l’annule. Le démarrage et les
 actualisations passives demandent le mode clavier None. SIGINT/SIGTERM
 demandent également l’arrêt.
 L’endpoint temporaire est `$XDG_RUNTIME_DIR/greninja/control.sock` ; une seconde
@@ -144,6 +160,8 @@ fixée. Les transports utilisent uniquement des sockets factices, et AT-SPI un b
 privé. Aucune connexion au bureau personnel n’est nécessaire. Les captures candidates
 sont produites sous `target/visual-candidates/shell-bar/` et
 `target/visual-candidates/`, jamais comme références approuvées.
+Le test `system_input_sheet` produit huit captures à 1920 × 1080, échelle 1, avec les polices locales et tiny-skia dans `target/visual-candidates/system-input-*.png`. Les données de lecture et le matériel sont simulés. Pour la recette Wayland, vérifier séparément le retour du focus, la composition du clavier, le lecteur MPRIS et le volume sur une session dédiée.
+
 Le test `panel_visual` rend les cinq espaces et le système à 1920 × 1080,
 échelle 1, dans `target/visual-candidates/ligne-{overview,system}-1920.png`.
 Le test `launcher_visual` rend le lanceur initial, le scroll vertical anticipé,
@@ -154,8 +172,9 @@ Le test `osd_notifications_visual` (`-- --include-ignored`) rend les captures
 (3 niveaux + DND) dans `target/visual-candidates/lot4-*-1920.png`.
 Les lots visuels sont décrits dans
 [le handoff Ligne de nuit](../docs/design/ligne-de-nuit/handoff.md),
-[le handoff Lot 3 Lanceur & Panel générique](../docs/design/launcher/handoff.md) et
-[le handoff Lot 4 OSD & Notifications](../docs/design/osd-notifications/handoff.md).
+[le handoff Lot 3 Lanceur & Panel générique](../docs/design/launcher/handoff.md),
+[le handoff Lot 4 OSD & Notifications](../docs/design/osd-notifications/handoff.md) et
+[la maquette Système et saisie](../docs/design/system-input/handoff.md).
 Le lockfile retient winit-core/common 0.31.0-beta.2 : beta.4 ne compile
 pas avec iced_exdevtools 0.19.1.
 
@@ -170,6 +189,6 @@ Le changement de fuseau et la veille ont été simulés, sans modifier les préf
 de l’hôte. Aucune déclaration d’accessibilité complète n’est faite.
 
 Le crate unique `greninja` contient les modules `tokens`, `motion`, `motif`,
-`focus`, `system`, `card_panel`, `launcher`, `osd`, `notifications` et
+`focus`, `system`, `media`, `card_panel`, `launcher`, `osd`, `notifications` et
 `accessibility`. Le pont Linux AT-SPI et le démon D-Bus `org.freedesktop.Notifications`
 sont intégrés au shell.

@@ -18,8 +18,16 @@ pub enum SessionAction {
 }
 
 impl SessionAction {
+    pub fn control_id(self) -> &'static str {
+        match self {
+            Self::Lock => "session-lock",
+            Self::Reboot => "session-reboot",
+            Self::PowerOff => "session-poweroff",
+        }
+    }
+
     pub fn requires_confirmation(self) -> bool {
-        matches!(self, Self::Reboot | Self::PowerOff)
+        true
     }
 
     pub fn confirm_prompt(self) -> &'static str {
@@ -816,7 +824,7 @@ mod tests {
 
     #[test]
     fn session_actions_confirmation_policy() {
-        assert!(!SessionAction::Lock.requires_confirmation());
+        assert!(SessionAction::Lock.requires_confirmation());
         assert!(SessionAction::Reboot.requires_confirmation());
         assert!(SessionAction::PowerOff.requires_confirmation());
     }

@@ -72,7 +72,7 @@ fn ligne_panels_1920() {
     let mut system_motion = panel::Motion::default();
     state.panel = Some((1, Edge::Top));
     system_motion.sync(&state, false, start);
-    system_motion.sync(&state, false, start + std::time::Duration::from_millis(261));
+    system_motion.sync(&state, false, start + std::time::Duration::from_millis(641));
     assert!(!system_motion.running());
     state.panel = Some((1, Edge::Left));
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/visual-candidates");
@@ -269,4 +269,214 @@ fn workspace_hover_keeps_the_same_backdrop() {
             "background changed at row {y}"
         );
     }
+}
+
+#[test]
+fn system_entrance_and_input_animation_render_between_keyframes() {
+    if support::isolated("system_entrance_and_input_animation_render_between_keyframes") {
+        return;
+    }
+    let mut state = overview_state();
+    state.panel = Some((1, Edge::Top));
+    let mut design = Design::brand().unwrap();
+    design.reduced = false;
+    let mut motion = panel::Motion::default();
+    let start = std::time::Instant::now();
+    motion.sync(&state, false, start);
+    let metrics = SystemMetrics::realistic_fixture();
+    let clock = Clock {
+        label: "20:08".into(),
+        date: "vendredi".into(),
+    };
+    let mut frames = Vec::new();
+    for ms in [90, 225, 640] {
+        motion.sync(&state, false, start + std::time::Duration::from_millis(ms));
+        let view = panel::animated_system("DP-1", &clock, &design, &metrics, None, None, &motion);
+        frames.push(support::render(view, 960., 540., 1., None).rgba);
+    }
+    assert!(frames.windows(2).all(|pair| pair[0] != pair[1]));
+    motion.mark_input("Éé", "Été");
+    let field = |motion: &panel::Motion| {
+        support::render(
+            panel::input("", "", "Été", &design, motion),
+            960.,
+            540.,
+            1.,
+            Some("generic-input".into()),
+        )
+        .rgba
+    };
+    let first = field(&motion);
+    motion.sync(&state, false, start + std::time::Duration::from_millis(730));
+    let middle = field(&motion);
+    motion.sync(&state, false, start + std::time::Duration::from_millis(861));
+    assert!(
+        first != middle,
+        "Inserted grapheme stayed still through the first 90 ms"
+    );
+    assert!(
+        field(&motion) != middle,
+        "Insertion effect persisted after 220 ms"
+    );
+}
+
+#[test]
+fn system_input_sheet() {
+    if support::isolated("system_input_sheet") {
+        return;
+    }
+    use greninja::{media::Player, system::SessionAction};
+    let design = Design::brand().unwrap();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/visual-candidates");
+    std::fs::create_dir_all(&dir).unwrap();
+    let metrics = SystemMetrics::realistic_fixture();
+
+    // Cast is a simulated MPRIS image. Crop the left and middle
+    // portraits to distinguish the two tracks in the visual review.
+    let mut png = png::Decoder::new(std::io::Cursor::new(include_bytes!(
+        "../../docs/design/ligne-de-nuit/assets/cast.png"
+    )))
+    .read_info()
+    .unwrap();
+    let mut buffer = vec![0; png.output_buffer_size().unwrap()];
+    let info = png.next_frame(&mut buffer).unwrap();
+    let artwork = |next: bool| {
+        let side = info.width as usize / 5;
+        let start = if next { 2 * side } else { 0 };
+        let rgba = buffer
+            .chunks_exact(info.width as usize * 3)
+            .take(side)
+            .flat_map(|line| {
+                line[3 * start..3 * (start + side)]
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .flat_map(|px| [px[0], px[1], px[2], 255])
+            })
+            .collect::<Vec<_>>();
+        greninja::media::cover_texture(side as u32, rgba)
+    };
+    let covers = [artwork(false), artwork(true)];
+    for name in [
+        "system", "hover", "paused", "confirm", "muted", "next", "empty", "filled",
+    ] {
+        let clock = Clock {
+            date: "samedi 26 décembre 2026".into(),
+            label: match name {
+                "hover" => "00:00",
+                "next" => "20:58",
+                "paused" => "23:59",
+                "confirm" => "22:22",
+                _ => "08:38",
+            }
+            .into(),
+        };
+        let mut motion = panel::Motion::default();
+        let mut metrics = metrics.clone();
+        metrics.audio.muted = name == "muted";
+        motion.hover(panel::Action::Reboot, name == "hover", true);
+        let changed = name == "next";
+        let player = Player {
+            title: if changed {
+                "Horizon pâle"
+            } else {
+                "Ligne de nuit"
+            }
+            .into(),
+            artist: if changed { "Nacelle" } else { "Ondée" }.into(),
+            playing: name != "paused",
+            duration: Some(if changed { 192_000_000 } else { 244_000_000 }),
+            position: Some(if changed { 0 } else { 96_000_000 }),
+            previous: true,
+            next: true,
+            toggle: true,
+            seek: true,
+            track: Some(if changed { "/track/2" } else { "/track/1" }.into()),
+            art: Some(covers[usize::from(changed)].clone()),
+            ..Player::default()
+        };
+        let view = if matches!(name, "empty" | "filled") {
+            panel::input(
+                "RENOMMER L’ESPACE",
+                "NOM DE L’ESPACE…",
+                if name == "filled" {
+                    "Été à Montréal"
+                } else {
+                    ""
+                },
+                &design,
+                &motion,
+            )
+        } else {
+            panel::system_view(
+                "GARDEVOIR",
+                &clock,
+                &design,
+                &metrics,
+                (name == "confirm").then_some(SessionAction::PowerOff),
+                None,
+                &motion,
+                Some(&player),
+                0.7,
+            )
+        };
+        let shot = support::render(view, 1920., 1080., 1., None);
+        if name == "filled" {
+            let blurred = support::render(
+                panel::input(
+                    "RENOMMER L’ESPACE",
+                    "NOM DE L’ESPACE…",
+                    "Été à Montréal",
+                    &design,
+                    &motion,
+                ),
+                1920.,
+                1080.,
+                1.,
+                Some("no-such-widget".into()),
+            );
+            assert!(
+                shot.rgba == blurred.rgba,
+                "Focus painted an unexpected caret"
+            );
+        }
+        let mut png = png::Encoder::new(
+            std::fs::File::create(dir.join(format!("system-input-{name}.png"))).unwrap(),
+            1920,
+            1080,
+        );
+        png.set_color(png::ColorType::Rgba);
+        png.set_depth(png::BitDepth::Eight);
+        png.set_compression(png::Compression::Fastest);
+        png.write_header()
+            .unwrap()
+            .write_image_data(&shot.rgba)
+            .unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires a Vulkan adapter (software is sufficient)"]
+fn system_gpu_smoke() {
+    if support::isolated_backend("system_gpu_smoke", "wgpu") {
+        return;
+    }
+    let mut design = Design::brand().unwrap();
+    design.gpu_aa = true;
+    let view = panel::system(
+        "DP-1",
+        &Clock::default(),
+        &design,
+        &SystemMetrics::realistic_fixture(),
+        None,
+        None,
+    );
+    let shot = support::render(view, 1280., 720., 1., None);
+    assert!(
+        shot.rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[1] > 200 && p[2] > 200)
+    );
 }

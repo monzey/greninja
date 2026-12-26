@@ -104,6 +104,7 @@ fn system_panel_displays_fake_metrics_and_handles_audio_and_session_actions() {
         1920.,
         1080.,
     );
+    assert!(ui.find("Retour").is_err());
     ui.find("26").unwrap();
     ui.find("42").unwrap();
     ui.find("67").unwrap();
@@ -113,9 +114,7 @@ fn system_panel_displays_fake_metrics_and_handles_audio_and_session_actions() {
     ui.find("Connecté · 1 Gbit/s").unwrap();
     ui.find("Déconnecté").unwrap();
     ui.find("64 %").unwrap();
-    ui.find("VERROUILLER").unwrap();
-    ui.find("REDÉMARRER").unwrap();
-    ui.find("ÉTEINDRE").unwrap();
+    ui.find("Aucun lecteur").unwrap();
 
     // 2. Mute button emits ToggleMute and executes through RecordingExecutor only
     let exec = RecordingExecutor::default();
@@ -125,7 +124,7 @@ fn system_panel_displays_fake_metrics_and_handles_audio_and_session_actions() {
     exec.toggle_mute().unwrap();
     assert_eq!(*exec.mutes.lock().unwrap(), 1);
 
-    // 3. Lock triggers directly (no confirmation required)
+    // 3. Lock uses the same confirmation flow as reboot and power off.
     let mut ui_lock = support::ui(
         panel::system("GARDEVOIR", &clock, &design, &metrics, None, None),
         1920.,
@@ -137,7 +136,7 @@ fn system_panel_displays_fake_metrics_and_handles_audio_and_session_actions() {
         lock_msgs,
         vec![panel::Message::Session(SessionAction::Lock)]
     );
-    assert!(!SessionAction::Lock.requires_confirmation());
+    assert!(SessionAction::Lock.requires_confirmation());
     exec.run_session(SessionAction::Lock).unwrap();
 
     // 4. Reboot requires inline confirmation, and can be cancelled or confirmed
@@ -165,15 +164,13 @@ fn system_panel_displays_fake_metrics_and_handles_audio_and_session_actions() {
         1920.,
         1080.,
     );
+    ui_confirm_cancel.find("Confirmer").unwrap();
     ui_confirm_cancel
-        .find("Confirmer le redémarrage ?")
-        .unwrap();
-    ui_confirm_cancel
-        .click(selector::id("session-cancel"))
+        .click(selector::id("session-lock"))
         .unwrap();
     assert_eq!(
         ui_confirm_cancel.into_messages().collect::<Vec<_>>(),
-        vec![panel::Message::SessionCancel]
+        vec![panel::Message::Session(SessionAction::Lock)]
     );
 
     let mut ui_confirm_ok = support::ui(
@@ -188,13 +185,15 @@ fn system_panel_displays_fake_metrics_and_handles_audio_and_session_actions() {
         1920.,
         1080.,
     );
-    ui_confirm_ok.find("Confirmer l’extinction ?").unwrap();
+    ui_confirm_ok.find("Confirmer").unwrap();
     ui_confirm_ok
-        .click(selector::id("session-confirm"))
+        .click(selector::id("session-poweroff"))
         .unwrap();
     assert_eq!(
         ui_confirm_ok.into_messages().collect::<Vec<_>>(),
-        vec![panel::Message::SessionConfirm]
+        vec![panel::Message::Session(
+            greninja::system::SessionAction::PowerOff
+        )]
     );
     exec.run_session(SessionAction::PowerOff).unwrap();
     exec.set_volume(75).unwrap();
@@ -204,4 +203,135 @@ fn system_panel_displays_fake_metrics_and_handles_audio_and_session_actions() {
         *exec.sessions.lock().unwrap(),
         vec![SessionAction::Lock, SessionAction::PowerOff]
     );
+}
+
+#[test]
+fn confirmation_is_scoped_timed_and_consumed() {
+    use greninja::{Edge, ShellState};
+    use std::time::Duration;
+    let mut state = ShellState {
+        panel: Some((3, Edge::Top)),
+        ..Default::default()
+    };
+    let short = Duration::from_secs(1);
+    for action in [
+        SessionAction::Lock,
+        SessionAction::Reboot,
+        SessionAction::PowerOff,
+    ] {
+        assert!(!state.activate_session(3, action, short));
+        assert!(!state.activate_session(4, action, short));
+        assert!(state.activate_session(3, action, short));
+        assert_eq!(state.pending_session, None);
+        assert!(!state.activate_session(3, action, short));
+        assert!(state.expire_session(Duration::from_secs(4)));
+    }
+    assert!(!state.activate_session(3, SessionAction::Lock, short));
+    assert!(!state.activate_session(3, SessionAction::Reboot, short));
+    assert!(!state.activate_session(3, SessionAction::Lock, short));
+    assert!(!state.activate_session(3, SessionAction::Lock, Duration::from_secs(4)));
+}
+
+#[test]
+fn media_capabilities_and_input() {
+    if support::isolated("media_capabilities_and_input") {
+        return;
+    }
+    use greninja::media::{Player, Transport};
+    let mut player = Player::default();
+    assert_eq!(player.progress(), None);
+    assert!(!player.enabled(Transport::Toggle));
+    player.seek = true;
+    player.track = Some("/track/1".into());
+    player.duration = Some(240_000_000);
+    assert!(!player.enabled(Transport::Seek(10)));
+    player.position = Some(60_000_000);
+    assert_eq!(player.progress(), Some(25));
+    assert!(player.enabled(Transport::Seek(10)));
+    player.toggle = true;
+    let design = Design::brand().unwrap();
+    let motion = panel::Motion::default();
+    let render_track = |track: &Player| {
+        support::ui(
+            panel::system_view(
+                "DP-1",
+                &sample_clock(),
+                &design,
+                &SystemMetrics::default(),
+                None,
+                None,
+                &motion,
+                Some(track),
+                1.,
+            ),
+            1920.,
+            1080.,
+        )
+    };
+    let mut ui = render_track(&player);
+    ui.click(selector::id("media-toggle")).unwrap();
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        [panel::Message::Transport(Transport::Toggle)]
+    );
+    player.next = true;
+    player.title = "Avant le quai".into();
+    let mut ui = render_track(&player);
+    ui.click(selector::id("media-next")).unwrap();
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        [panel::Message::Transport(Transport::Next)]
+    );
+    player.position = Some(0);
+    player.title = "Après le quai".into();
+    player.playing = true;
+    let mut ui = render_track(&player);
+    ui.find("Après le quai").unwrap();
+    ui.find("0:00").unwrap();
+    let mut field = support::ui(
+        panel::input("", "", "Été à Montréal", &design, &motion),
+        1920.,
+        1080.,
+    );
+    field.tap_key(iced::keyboard::key::Named::Enter);
+    assert!(field.into_messages().any(|m| m == panel::Message::Submit));
+
+    let mut field = support::ui(panel::input("", "", "", &design, &motion), 1920., 1080.);
+    let phrase = "Été à Montréal";
+    field.typewrite(phrase);
+    let echoed = field
+        .into_messages()
+        .filter_map(|m| match m {
+            panel::Message::InputChanged(value) => Some(value),
+            _ => None,
+        })
+        .last();
+    assert_eq!(echoed.as_deref(), Some(phrase));
+}
+
+#[test]
+fn muted_level_is_preserved_in_reduced_motion() {
+    if support::isolated("muted_level_is_preserved_in_reduced_motion") {
+        return;
+    }
+    let mut design = Design::brand().unwrap();
+    design.reduced = true;
+    let mut metrics = SystemMetrics::realistic_fixture();
+    let level = metrics.audio.volume;
+    metrics.audio.muted = true;
+    let view = panel::system("DP-1", &sample_clock(), &design, &metrics, None, None);
+    let mut ui = support::ui(view, 1920., 1080.);
+    ui.find("MUET").unwrap();
+    ui.click(selector::id("audio-mute")).unwrap();
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        [panel::Message::ToggleMute]
+    );
+    metrics.audio.muted = false;
+    let mut restored = support::ui(
+        panel::system("DP-1", &sample_clock(), &design, &metrics, None, None),
+        1920.,
+        1080.,
+    );
+    restored.find(format!("{level} %").as_str()).unwrap();
 }

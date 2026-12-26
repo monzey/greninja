@@ -230,14 +230,14 @@ fn over(dst: vec4f, rgb: vec3f, a: f32) -> vec4f {
             out = over(out, tint, cov_fill(d_mk) * alpha * border);
         }
     } else if kind == 2 {
-        // Metric tile: drop shadow, solid #071523fa fill, subtle grid lines, 135deg gradient border, 31deg speed marks.
+        // Metric tile: drop shadow, solid #081623f5 fill, subtle grid lines, 135deg gradient border, 31deg speed marks.
         let sh = 0.0024 * 1920.0 * s;
         let d_sh = sd_para(p - vec2f(-sh, sh), size, inset);
         out = over(out, shadow_sys, cov_fill(d_sh) * alpha);
 
-        let base = vec3f(7.0 / 255.0, 21.0 / 255.0, 35.0 / 255.0);
+        let base = vec3f(8.0, 22.0, 35.0) / 255.0;
         let fill_cov = cov_fill(d);
-        out = over(out, base, fill_cov * (250.0 / 255.0) * alpha);
+        out = over(out, base, fill_cov * 0.96 * alpha);
 
         if fill_cov > 0.0 && p.x >= 44.0 * s && p.x <= size.x - 44.0 * s {
             for (var n = 0; n <= 4; n = n + 1) {
@@ -254,31 +254,47 @@ fn over(dst: vec4f, rgb: vec3f, a: f32) -> vec4f {
         let rim_rgb = mix(tint, vec3f(66.0 / 255.0, 89.0 / 255.0, 118.0 / 255.0), gt);
         out = over(out, rim_rgb, cov_stroke(d, 2.0 * scale) * alpha);
 
-        let band_w = 49.0 * s;
-        let band_h = 7.0 * s;
-        let top_y = inset - scale - 2.0 * s;
-        let origin = vec2f(size.x - inset - 20.0 * s - band_w, top_y);
+        let band_w = min(66.0 * s, size.x * 0.48);
+        let band_h = 8.0 * s;
+        let marks_y = inset - scale - 2.0 * s;
+        let origin = vec2f(size.x - inset - 20.0 * s - band_w, marks_y);
         let d_mk = sd_speed_marks(p - origin, band_w, band_h);
         out = over(out, tint, cov_fill(d_mk) * alpha);
     } else if kind == 3 {
-        // Strip tile: drop shadow, solid #091b2cf7 fill, 1.5px #47738a border, 2px top accent rule.
+        // Strip tile: drop shadow, solid #081623f5 fill, 2px #7192ab border, 2px top accent rule.
         let sh = 0.0022 * 1920.0 * s;
         let d_sh = sd_para(p - vec2f(-sh, sh), size, inset);
         out = over(out, shadow_sys, cov_fill(d_sh) * alpha);
+        let volume = line > 2.5 * s;
+        if volume {
+            let echo = sd_para(p - vec2f(-6.0, 6.0) * s, size, inset);
+            out = over(out, tint, cov_stroke(echo, 2.0 * s) * 0.55 * alpha);
+        }
 
-        let fill_rgb = vec3f(9.0 / 255.0, 27.0 / 255.0, 44.0 / 255.0);
-        out = over(out, fill_rgb, cov_fill(d) * (247.0 / 255.0) * alpha);
+        let fill_rgb = vec3f(8.0, 22.0, 35.0) / 255.0;
+        out = over(out, fill_rgb, cov_fill(d) * 0.96 * alpha);
 
-        let rim = vec3f(71.0 / 255.0, 115.0 / 255.0, 138.0 / 255.0);
-        out = over(out, rim, cov_stroke(d, 1.5 * scale) * alpha);
+        let rim = vec3f(113.0 / 255.0, 146.0 / 255.0, 171.0 / 255.0);
+        out = over(out, select(rim, tint, volume), cov_stroke(d, select(2.0 * scale, line, volume)) * alpha);
 
         let left = inset + (size.y - 2.0 * inset) * LEAN;
         let right = size.x - inset;
         let top_x = cov_fill(max(left - p.x, p.x - right));
         let top_y = cov_fill(abs(p.y - inset) - 1.0 * scale);
         out = over(out, tint, top_x * top_y * alpha);
+        if is_active > 0.5 {
+            let dx = p.x - inset - (size.y - inset - p.y) * LEAN;
+            out = over(out, tint, cov_fill(abs(dx) - 2.0 * s) * cov_fill(d) * alpha);
+        }
+        let band_w = min(66.0 * s, size.x * 0.48);
+        let band_h = 8.0 * s;
+        let marks_y = inset - scale - 2.0 * s;
+        let origin = vec2f(size.x - inset - 20.0 * s - band_w, marks_y);
+        let d_mk = sd_speed_marks(p - origin, band_w, band_h);
+        out = over(out, tint, cov_fill(d_mk) * alpha);
+
     } else if kind == 4 {
-        // Power button: drop shadow, warm dark/lit fill, 1.5px #944b4c border, 2px #ff887f top rule.
+        // Power button: drop shadow, warm dark/lit fill, 2px #944b4c border, 2px #ff887f top rule.
         let sh = 0.0022 * 1920.0 * s;
         let d_sh = sd_para(p - vec2f(-sh, sh), size, inset);
         out = over(out, shadow_sys, cov_fill(d_sh) * alpha);
@@ -290,13 +306,20 @@ fn over(dst: vec4f, rgb: vec3f, a: f32) -> vec4f {
         out = over(out, fill_rgb, cov_fill(d) * fill_a * alpha);
 
         let rim = vec3f(148.0 / 255.0, 75.0 / 255.0, 76.0 / 255.0);
-        out = over(out, rim, cov_stroke(d, 1.5 * scale) * alpha);
+        out = over(out, rim, cov_stroke(d, 2.0 * scale) * alpha);
 
         let left = inset + (size.y - 2.0 * inset) * LEAN;
         let right = size.x - inset;
         let top_x = cov_fill(max(left - p.x, p.x - right));
         let top_y = cov_fill(abs(p.y - inset) - 1.0 * scale);
         out = over(out, hot_rgb, top_x * top_y * alpha);
+        let band_w = min(66.0 * s, size.x * 0.48);
+        let band_h = 8.0 * s;
+        let marks_y = inset - scale - 2.0 * s;
+        let origin = vec2f(size.x - inset - 20.0 * s - band_w, marks_y);
+        let d_mk = sd_speed_marks(p - origin, band_w, band_h);
+        out = over(out, tint, cov_fill(d_mk) * alpha);
+
     } else if kind == 5 {
         // LauncherCard: -7deg card with double ink outline, offset shadow, cyan/green echo,
         // cardSlice/activateSlash sheen, drawEdge top glint, and 31deg speed marks.
