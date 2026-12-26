@@ -37,6 +37,90 @@ use std::{
     time::Duration,
 };
 
+struct PerfMonitor {
+    enabled: bool,
+    panel_requested: Option<(Edge, std::time::Instant)>,
+    last_frame: Option<std::time::Instant>,
+    window_start: Option<std::time::Instant>,
+    frames: u32,
+    sum_ms: f64,
+    max_ms: f64,
+}
+
+impl PerfMonitor {
+    fn from_env() -> Self {
+        let enabled = std::env::var("GRENINJA_PERF")
+            .ok()
+            .is_some_and(|v| !v.is_empty() && v != "0");
+        Self {
+            enabled,
+            panel_requested: None,
+            last_frame: None,
+            window_start: None,
+            frames: 0,
+            sum_ms: 0.0,
+            max_ms: 0.0,
+        }
+    }
+
+    fn panel_request(&mut self, edge: Edge) {
+        if self.enabled {
+            self.panel_requested = Some((edge, std::time::Instant::now()));
+        }
+    }
+
+    fn panel_opened(&mut self, edge: Edge) {
+        if !self.enabled {
+            return;
+        }
+        if let Some((req_edge, at)) = self.panel_requested.take()
+            && req_edge == edge
+        {
+            eprintln!(
+                "[perf] panel {edge:?} opened in {:.1} ms",
+                at.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    }
+
+    fn frame(&mut self, now: std::time::Instant) {
+        if !self.enabled {
+            return;
+        }
+        if let Some(prev) = self.last_frame {
+            let dt_ms = now.saturating_duration_since(prev).as_secs_f64() * 1000.0;
+            // Ignore long idle gaps when no animations were running.
+            if dt_ms < 500.0 {
+                self.frames += 1;
+                self.sum_ms += dt_ms;
+                if dt_ms > self.max_ms {
+                    self.max_ms = dt_ms;
+                }
+            } else {
+                self.window_start = Some(now);
+                self.frames = 0;
+                self.sum_ms = 0.0;
+                self.max_ms = 0.0;
+            }
+        }
+        self.last_frame = Some(now);
+        let start = *self.window_start.get_or_insert(now);
+        let span = now.saturating_duration_since(start).as_secs_f64();
+        if span >= 1.0 && self.frames > 0 {
+            let avg = self.sum_ms / f64::from(self.frames);
+            let fps = f64::from(self.frames) / span;
+            eprintln!(
+                "[perf] fps={fps:.1} avg={avg:.2}ms max={:.2}ms (frames={})",
+                self.max_ms, self.frames
+            );
+            self.window_start = Some(now);
+            self.frames = 0;
+            self.sum_ms = 0.0;
+            self.max_ms = 0.0;
+        }
+    }
+}
+
 struct ActivePanel {
     output: u32,
     edge: Edge,
@@ -85,6 +169,7 @@ struct App {
     notifications: NotificationStore,
     notif_surface: Option<(u32, window::Id)>,
     notif_dbus: NotificationService,
+    perf: PerfMonitor,
 }
 #[to_layer_message(multi)]
 #[derive(Debug, Clone)]
@@ -340,6 +425,7 @@ impl App {
                                 cfg.output_option =
                                     iced_layershell::reexport::OutputOption::Output(handle.clone());
                             }
+                            self.perf.panel_request(edge);
                             self.active_panel = Some(ActivePanel {
                                 output,
                                 edge,
@@ -454,7 +540,7 @@ impl App {
                 .find(|(_, s)| s.output.name == name)
                 .map(|(key, _)| *key);
         }
-        if let Some(focused) = focused_hyprland_monitor()
+        if let Some(focused) = self.state.snapshot.focused_output.as_deref()
             && let Some(key) = self
                 .state
                 .surfaces
@@ -1005,7 +1091,10 @@ impl App {
             self.state.pending_session = None;
         }
         let now = match &message {
-            Message::Frame(instant) => *instant,
+            Message::Frame(instant) => {
+                self.perf.frame(*instant);
+                *instant
+            }
             _ => std::time::Instant::now(),
         };
         // Frame timestamps can belong to a different surface and arrive
@@ -1351,6 +1440,13 @@ impl App {
                     window::Event::Opened { size, .. } => {
                         if let Some(panel) = self.active_panel.as_mut().filter(|p| p.id == id) {
                             panel.size = (size.width.ceil() as i32, size.height.ceil() as i32);
+                            let opened_edge = panel.edge;
+                            let now = std::time::Instant::now();
+                            self.perf.panel_opened(opened_edge);
+                            self.motion.restart_opening(now);
+                            if let Some(card) = &mut self.card_panel {
+                                card.motion.restart_opening(now, self.design.reduced);
+                            }
                         } else if self.is_strip_window(id) {
                             self.state
                                 .apply(Event::SurfaceReady(key), bar::height(&self.design));
@@ -2064,22 +2160,6 @@ impl App {
         Subscription::batch(subscriptions)
     }
 }
-fn focused_hyprland_monitor() -> Option<String> {
-    let out = std::process::Command::new("hyprctl")
-        .args(["-j", "monitors"])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let val: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
-    val.as_array()?
-        .iter()
-        .find(|m| m.get("focused").and_then(serde_json::Value::as_bool) == Some(true))
-        .and_then(|m| m.get("name").and_then(serde_json::Value::as_str))
-        .map(str::to_owned)
-}
-
 fn fonts(
     path: &std::path::Path,
     loaded: &mut Vec<std::borrow::Cow<'static, [u8]>>,
@@ -2242,9 +2322,10 @@ fn run() -> Result<(), (u8, String)> {
         notifications: NotificationStore::new(notif_next_id),
         notif_surface: None,
         notif_dbus,
+        perf: PerfMonitor::from_env(),
     }));
     let mut settings = Settings {
-        antialiasing: true,
+        antialiasing: false,
         with_connection: Some(iced_layershell::reexport::WithConnection::Value(connection)),
         layer_settings: wayland::background_settings(),
         default_font: iced::Font::with_name("Chakra Petch"),

@@ -31,6 +31,7 @@ fn bar_candidates_cover_states_scales_and_widths() {
                 output: "DP-1".into(),
             },
         ],
+        ..Default::default()
     };
     for width in [640., 1920.] {
         for scale in [1., 2.] {

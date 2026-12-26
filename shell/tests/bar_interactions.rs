@@ -72,6 +72,7 @@ fn overflowing_workspace_names_keep_the_clock_visible() {
                     output: "DP-1".into(),
                 })
                 .collect(),
+            ..Default::default()
         }),
         40,
     );

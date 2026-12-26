@@ -709,12 +709,34 @@ fn page<'a>(
                 .height(Fill),
         );
     }
-    let veil = mouse_area(
+    let veil_widget: View<'a> = if d.gpu_aa {
+        let variant = match edge {
+            Edge::Top => 1,
+            Edge::Left | Edge::Bottom | Edge::Right => 0,
+        };
+        iced::widget::shader::Shader::new(crate::plate_shader::PlateProgram {
+            color: Color::TRANSPARENT,
+            s: 1.0,
+            inset: 0.0,
+            line: 0.0,
+            alpha: backdrop_vis,
+            border: 0.0,
+            slice: 0.0,
+            edge: 0.0,
+            brightness: 1.0,
+            active: false,
+            mode: crate::plate_shader::Mode::Veil { variant },
+        })
+        .width(Fill)
+        .height(Fill)
+        .into()
+    } else {
         Canvas::new(Veil(edge, backdrop_vis))
             .width(Fill)
-            .height(Fill),
-    )
-    .interaction(iced::mouse::Interaction::None);
+            .height(Fill)
+            .into()
+    };
+    let veil = mouse_area(veil_widget).interaction(iced::mouse::Interaction::None);
     if content_vis <= 0.02 {
         return scene.push(veil).into();
     }
@@ -2216,8 +2238,6 @@ pub fn preload_portraits() {
         let _ = portrait_rest(index, false);
         let _ = portrait_rest(index, true);
     }
-    let _ = dots_texture(Edge::Left, Size::new(1920., 1080.));
-    let _ = dots_texture(Edge::Top, Size::new(1920., 1080.));
 }
 
 fn portrait_rest(index: usize, focused: bool) -> iced::advanced::image::Handle {

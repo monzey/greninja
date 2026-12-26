@@ -38,13 +38,18 @@ jouent un repli rapide de 120 ms jusqu’à transparence complète ; les surface
 Wayland restent plein écran en couche Overlay et seule leur `wl_region`
 d’entrée (`SetInputRegion`) bascule entre la bande de 4 px et tout l’écran,
 évitant tout redimensionnement ou animation de couche Hyprland. En mouvement
-réduit, la fermeture reste immédiate. En rendu GPU (`wgpu`), toutes les surfaces et bordures inclinées à −7° et les
+réduit, la fermeture reste immédiate. En rendu GPU (`wgpu`), toutes les surfaces et bordures inclinées à −7°, les
 traits obliques à 31° (cartes d'Espaces avec portraits `cast.png` échantillonnés
 directement sur GPU, blocs du panneau Système, cartes/tuiles/pastilles/filets et
-état vide du Lanceur et du Picker) sont dessinés par un shader SDF analytique
+état vide du Lanceur et du Picker) ainsi que les voiles de fond dégradés et leur
+trame de points halftone sont dessinés par un shader SDF analytique
 (`plate_shader.rs` + `plate.wgsl`, `fwidth` + `smoothstep`, 256 niveaux d'alpha)
-pour un anticrénelage sous-pixel lisse sans escalier MSAA×4, tout en conservant
-le repli logiciel `tiny-skia` pour les tests hors écran sans GPU.
+avec `antialiasing: false` sur le renderer Iced (évitant les résolutions MSAA×4
+plein écran entre shaders), tout en conservant le repli logiciel `tiny-skia`
+pour les tests hors écran sans GPU. L'horloge d'animation d'ouverture se recale
+à la réception de `window::Event::Opened` et l'écran focalisé est lu depuis le
+snapshot IPC Hyprland (sans appel `hyprctl` synchrone). Définir `GRENINJA_PERF=1`
+affiche sur `stderr` le temps d'ouverture des panneaux et les FPS/temps de frame.
 Dans Espaces, seule la carte reçoit le reflet diagonal et le trait lumineux
 au changement de sélection. La pluie continue sans éclair. Le rail gère
 seul le pointeur. Le contour anticrénelé passe de 2 à 4 pixels logiques

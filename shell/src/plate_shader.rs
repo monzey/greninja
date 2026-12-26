@@ -71,6 +71,9 @@ pub enum Mode {
         timeout_progress: Option<f32>,
     },
     DndBanner,
+    Veil {
+        variant: u8,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -342,6 +345,7 @@ impl shader::Primitive for PlatePrimitive {
                 ],
             ),
             Mode::DndBanner => (13.0, 0.0, 0.0, [0.0; 4]),
+            Mode::Veil { variant } => (14.0, f32::from(variant), 0.0, [0.0; 4]),
         };
         let values: [f32; 24] = [
             bounds.x * scale,

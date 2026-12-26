@@ -52,6 +52,7 @@ fn ready() -> ShellState {
                     class: "code".into(),
                 },
             ],
+            ..Default::default()
         }),
         40,
     );

@@ -51,8 +51,12 @@ pub fn parse_snapshot(
         Err("Identité d’espace invalide".into())
     }
     let mut active = BTreeMap::new();
+    let mut focused_output = None;
     for monitor in array(monitors)? {
         let name = string(&monitor, "name")?;
+        if monitor.get("focused").and_then(Value::as_bool) == Some(true) {
+            focused_output = Some(name.to_owned());
+        }
         let workspace = monitor
             .get("activeWorkspace")
             .ok_or("activeWorkspace absent")?;
@@ -118,6 +122,7 @@ pub fn parse_snapshot(
     Ok(Snapshot {
         generation,
         active,
+        focused_output,
         workspaces: ordered.into_values().collect(),
         windows: Vec::new(),
     })

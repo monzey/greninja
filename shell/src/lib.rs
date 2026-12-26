@@ -76,6 +76,7 @@ pub struct Snapshot {
     pub generation: u64,
     pub workspaces: Vec<Workspace>,
     pub active: BTreeMap<String, WorkspaceId>,
+    pub focused_output: Option<String>,
     pub windows: Vec<Window>,
 }
 /// Top owns the system panel. Left owns the workspace selector.

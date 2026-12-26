@@ -682,6 +682,115 @@ fn over(dst: vec4f, rgb: vec3f, a: f32) -> vec4f {
         let d_left_y = max(inset - half_line - p.y, p.y - (size.y - inset + half_line));
         let d_left = max(d_left_x, d_left_y);
         out = over(out, tint, cov_fill(d_left) * alpha);
+    } else if kind == 14 {
+        // Fullscreen backdrop veil + procedural 6px halftone dots (replaces CPU Canvas + dots_texture).
+        // lit == 0.0 -> Spaces/Left, 1.0 -> System/Top, 2.0 -> Launcher/CardPanel.
+        let variant = i32(lit + 0.5);
+        let vis = alpha;
+        if variant == 0 {
+            let axis = vec2f(0.93969262, 0.34202014); // cos/sin 20 deg
+            let span = max(size.x * axis.x + size.y * axis.y, 1.0);
+            let t = clamp(dot(p, axis) / span, 0.0, 1.0);
+            let c0 = vec3f(4.0, 12.0, 23.0) / 255.0;
+            let c1 = vec3f(8.0, 22.0, 36.0) / 255.0;
+            var rgb: vec3f;
+            var a: f32;
+            if t < 0.58 {
+                let f = t / 0.58;
+                rgb = mix(c0, c1, f);
+                a = mix(252.0 / 255.0, 237.0 / 255.0, f);
+            } else {
+                let f = (t - 0.58) / 0.42;
+                rgb = c1;
+                a = mix(237.0 / 255.0, 189.0 / 255.0, f);
+            }
+            out = over(out, rgb, a * vis);
+        } else if variant == 1 {
+            // System vertical + horizontal gradients
+            let tv = clamp((size.y - p.y) / max(0.58 * size.y, 1.0), 0.0, 1.0);
+            let cv = vec3f(2.0, 11.0, 25.0) / 255.0;
+            out = over(out, cv, (232.0 / 255.0) * (1.0 - tv) * vis);
+
+            let th = clamp(p.x / max(size.x, 1.0), 0.0, 1.0);
+            let h0 = vec3f(3.0, 13.0, 27.0) / 255.0;
+            let h1 = vec3f(4.0, 17.0, 33.0) / 255.0;
+            let h2 = vec3f(7.0, 23.0, 41.0) / 255.0;
+            let h3 = vec3f(1.0, 10.0, 22.0) / 255.0;
+            var rgb: vec3f;
+            var a: f32;
+            if th < 0.33 {
+                let f = th / 0.33;
+                rgb = mix(h0, h1, f);
+                a = mix(247.0 / 255.0, 235.0 / 255.0, f);
+            } else if th < 0.56 {
+                let f = (th - 0.33) / 0.23;
+                rgb = mix(h1, h2, f);
+                a = mix(235.0 / 255.0, 138.0 / 255.0, f);
+            } else if th < 0.80 {
+                let f = (th - 0.56) / 0.24;
+                rgb = mix(h2, h3, f);
+                a = mix(138.0 / 255.0, 37.0 / 255.0, f);
+            } else {
+                rgb = h3;
+                a = 37.0 / 255.0;
+            }
+            out = over(out, rgb, a * vis);
+        } else {
+            // Launcher / CardPanel horizontal + vertical gradients
+            let th = clamp(p.x / max(size.x, 1.0), 0.0, 1.0);
+            let h0 = vec3f(3.0, 13.0, 27.0) / 255.0;
+            let h1 = vec3f(4.0, 17.0, 33.0) / 255.0;
+            let h2 = vec3f(7.0, 23.0, 41.0) / 255.0;
+            let h3 = vec3f(1.0, 10.0, 22.0) / 255.0;
+            var rgb: vec3f;
+            var a: f32;
+            if th < 0.46 {
+                let f = th / 0.46;
+                rgb = mix(h0, h1, f);
+                a = mix(250.0 / 255.0, 242.0 / 255.0, f);
+            } else if th < 0.68 {
+                let f = (th - 0.46) / 0.22;
+                rgb = mix(h1, h2, f);
+                a = mix(242.0 / 255.0, 181.0 / 255.0, f);
+            } else if th < 0.89 {
+                let f = (th - 0.68) / 0.21;
+                rgb = mix(h2, h3, f);
+                a = mix(181.0 / 255.0, 38.0 / 255.0, f);
+            } else {
+                rgb = h3;
+                a = 38.0 / 255.0;
+            }
+            out = over(out, rgb, a * vis);
+
+            let tv = clamp((size.y - p.y) / max(0.40 * size.y, 1.0), 0.0, 1.0);
+            let cv = vec3f(2.0, 11.0, 25.0) / 255.0;
+            out = over(out, cv, (214.0 / 255.0) * (1.0 - tv) * vis);
+        }
+
+        // Procedural 6px halftone dots in logical pixels
+        let lp = p / max(scale, 1.0);
+        let lsize = size / max(scale, 1.0);
+        let cell = floor(lp) - floor(floor(lp) / 6.0) * 6.0;
+        if cell.x >= 2.0 && cell.x < 4.0 && cell.y >= 2.0 && cell.y < 4.0 {
+            let dot_pos = floor(lp / 6.0) * 6.0 + vec2f(3.0, 3.0);
+            if variant == 1 {
+                let dx = 0.90630779; // sin 65 deg
+                let dy = 0.42261826; // cos 65 deg
+                let len = max(lsize.x * dx + lsize.y * dy, 1.0);
+                let td = (dot_pos.x * dx + (lsize.y - dot_pos.y) * dy) / len;
+                let mask = max(1.0 - td / 0.56, 0.0);
+                let dot_rgb = vec3f(145.0, 218.0, 255.0) / 255.0;
+                out = over(out, dot_rgb, mask * (47.0 * 0.785 / 255.0) * vis);
+            } else {
+                let dx = 0.42261826; // sin 25 deg
+                let dy = 0.90630779; // cos 25 deg
+                let len = max(lsize.x * dx + lsize.y * dy, 1.0);
+                let td = (dot_pos.x * dx + (lsize.y - dot_pos.y) * dy) / len;
+                let mask = select((td - 0.55) / 0.45, 1.0 - td / 0.55, td < 0.55);
+                let dot_rgb = vec3f(122.0, 206.0, 232.0) / 255.0;
+                out = over(out, dot_rgb, clamp(mask, 0.0, 1.0) * (43.0 * 0.785 / 255.0) * vis);
+            }
+        }
     }
 
     return out;

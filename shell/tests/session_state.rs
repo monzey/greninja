@@ -50,6 +50,7 @@ fn removing_an_engaged_output_cleans_it_and_reconnection_is_idempotent() {
                     output: "DP-2".into(),
                 },
             ],
+            ..Default::default()
         }),
         40,
     );
@@ -96,6 +97,7 @@ fn deleting_the_focused_workspace_repairs_focus_or_releases_the_keyboard() {
                 output: "DP-1".into(),
             })
             .collect(),
+        ..Default::default()
     };
     state.apply(Event::Snapshot(snapshot.clone()), 40);
     state.apply(Event::Engage(1), 40);

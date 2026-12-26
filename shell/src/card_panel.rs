@@ -516,6 +516,15 @@ impl CardMotion {
         self.pulse = if reduced { 0.0 } else { 0.85 };
     }
 
+    pub fn restart_opening(&mut self, now: Instant, reduced: bool) {
+        if !reduced && self.opened_at.is_some() {
+            self.opened_at = Some(now);
+            self.last_frame = Some(now);
+            self.elapsed = 0.0;
+            self.filter_at = Some(0.0);
+        }
+    }
+
     pub fn trigger_glint(&mut self, reduced: bool) {
         if !reduced {
             self.glint_at = Some(self.elapsed);
@@ -1201,12 +1210,30 @@ fn render_panel<'a>(
         );
     }
 
-    let veil = mouse_area(
+    let veil_widget: Element<'a, Message> = if d.gpu_aa {
+        iced::widget::shader::Shader::new(crate::plate_shader::PlateProgram {
+            color: Color::TRANSPARENT,
+            s: 1.0,
+            inset: 0.0,
+            line: 0.0,
+            alpha: backdrop_vis,
+            border: 0.0,
+            slice: 0.0,
+            edge: 0.0,
+            brightness: 1.0,
+            active: false,
+            mode: crate::plate_shader::Mode::Veil { variant: 2 },
+        })
+        .width(Fill)
+        .height(Fill)
+        .into()
+    } else {
         Canvas::new(LauncherVeil(backdrop_vis))
             .width(Fill)
-            .height(Fill),
-    )
-    .interaction(iced::mouse::Interaction::None);
+            .height(Fill)
+            .into()
+    };
+    let veil = mouse_area(veil_widget).interaction(iced::mouse::Interaction::None);
     if fade < 1.0 && content_vis <= 0.02 {
         return scene.push(veil).into();
     }

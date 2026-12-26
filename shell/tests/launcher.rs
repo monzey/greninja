@@ -157,6 +157,7 @@ fn launcher_combines_apps_and_hyprland_workspaces_safely() {
             title: "Neovide · card_panel.rs".into(),
             class: "neovide".into(),
         }],
+        ..Default::default()
     };
 
     let (index, spec) = LauncherIndex::build("GARDEVOIR", vec![app], &snapshot);
