@@ -365,7 +365,7 @@ impl shader::Primitive for PlatePrimitive {
                 0.0_f32,
                 0.0_f32,
                 f32::from(p.active),
-                [(index % 5) as f32, zoom, filter, 0.0],
+                [(index % 5) as f32, zoom, filter, (index + 1) as f32],
             ),
             Mode::Metric => (2.0, 0.0, f32::from(p.active), [0.0; 4]),
             Mode::Strip => (3.0, 0.0, f32::from(p.active), [0.0; 4]),

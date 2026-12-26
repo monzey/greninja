@@ -359,6 +359,44 @@ fn apply_all_out_cutout(
     return out;
 }
 
+// Piecewise-linear horizontal torn-paper zigzag Y coordinate (un-skewed isotropic units)
+// for WorkspaceCard (kind == 0), sweeping diagonally from left (yL) to right (yR).
+fn ws_zigzag_y(qx: f32, yL: f32, yR: f32) -> f32 {
+    if qx < 78.0 {
+        return mix(yL, yL - 12.0, clamp(qx / 78.0, 0.0, 1.0));
+    } else if qx < 96.0 {
+        return mix(yL - 12.0, yL + 10.0, (qx - 78.0) / 18.0);
+    } else if qx < 178.0 {
+        return mix(yL + 10.0, yL - 22.0, (qx - 96.0) / 82.0);
+    } else if qx < 200.0 {
+        return mix(yL - 22.0, yL + 2.0, (qx - 178.0) / 22.0);
+    } else if qx < 274.0 {
+        return mix(yL + 2.0, yR + 8.0, (qx - 200.0) / 74.0);
+    } else if qx < 296.0 {
+        return mix(yR + 8.0, yR - 14.0, (qx - 274.0) / 22.0);
+    }
+    return mix(yR - 14.0, yR - 20.0, clamp((qx - 296.0) / 74.0, 0.0, 1.0));
+}
+
+fn sd_ws_zigzag(q: vec2f, yL: f32, yR: f32) -> f32 {
+    let p0 = vec2f(0.0, yL);
+    let p1 = vec2f(78.0, yL - 12.0);
+    let p2 = vec2f(96.0, yL + 10.0);
+    let p3 = vec2f(178.0, yL - 22.0);
+    let p4 = vec2f(200.0, yL + 2.0);
+    let p5 = vec2f(274.0, yR + 8.0);
+    let p6 = vec2f(296.0, yR - 14.0);
+    let p7 = vec2f(370.0, yR - 20.0);
+    var d = sd_seg(q, p0, p1);
+    d = min(d, sd_seg(q, p1, p2));
+    d = min(d, sd_seg(q, p2, p3));
+    d = min(d, sd_seg(q, p3, p4));
+    d = min(d, sd_seg(q, p4, p5));
+    d = min(d, sd_seg(q, p5, p6));
+    d = min(d, sd_seg(q, p6, p7));
+    return d;
+}
+
 @fragment fn fragment(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let alpha = u.metrics.w;
     if alpha <= 0.0 {
@@ -409,49 +447,156 @@ fn apply_all_out_cutout(
         out = over(out, ink, cov_fill(d_halo) * alpha);
 
         let fill_cov = cov_fill(d);
-        let fill_rgb = vec3f(8.0 / 255.0, 19.0 / 255.0, 35.0 / 255.0);
+        let fill_rgb = vec3f(8.0 / 255.0, 22.0 / 255.0, 35.0 / 255.0);
         out = over(out, fill_rgb, fill_cov * alpha);
 
-        // Linearly-sampled cast.png portrait masked directly by analytic SDF fill_cov
-        let art_h = size.y * ART;
+        // Isotropic 1:1 GPU-sampled cast.png portrait (zero squashing) masked by analytic SDF fill_cov
+        let inner_h = max(size.y - 2.0 * inset, 1.0);
+        let lean_inner = inner_h * LEAN;
+        let visible_w = max(size.x - 2.0 * inset - lean_inner, 1.0);
+        let art_h = inner_h * 0.79;
         let v = (p.y - inset) / max(art_h, 1.0);
         if fill_cov > 0.001 && v >= 0.0 && v <= 1.0 {
             let slot = u.extra.x;
-            let zoom_f = 1.0 + 0.07 * u.extra.y;
+            let zoom_f = 1.0 + 0.055 * u.extra.y;
             let filt = u.extra.z;
-            let inner_w = max(size.x - 2.0 * inset, 1.0);
-            let u_norm = (p.x - inset) / inner_w;
+            let unskew_w = visible_w + art_h * LEAN;
+            let x_mid = inset + (inner_h - art_h * 0.5) * LEAN + visible_w * 0.5;
+            let u_norm = (p.x - (x_mid - unskew_w * 0.5)) / max(unskew_w, 1.0);
 
             let dims = vec2f(textureDimensions(cast_tex));
             let slice_w = dims.x / 5.0;
-            let slice_h = slice_w * 1.30;
-            let y_off = (dims.y - slice_h) * 0.28;
+            let tex_per_px = slice_w / max(unskew_w, 1.0);
+            let slice_h = min(art_h * tex_per_px, dims.y);
+            let y_off = (dims.y - slice_h) * 0.13;
 
-            let tex_u = (slot + clamp(0.5 + (u_norm - 0.55) / zoom_f, 0.0, 1.0)) / 5.0;
-            let tex_v = clamp((y_off + slice_h * (0.5 + (v - 0.5) / zoom_f)) / dims.y, 0.0, 1.0);
+            let tex_u = (slot + clamp(0.5 + (u_norm - 0.5) / zoom_f, 0.0, 1.0)) / 5.0;
+            let tex_v = clamp((y_off + slice_h * (0.28 + (v - 0.28) / zoom_f)) / dims.y, 0.0, 1.0);
             let raw = textureSampleLevel(cast_tex, linear_clamp, vec2f(tex_u, tex_v), 0.0).rgb;
 
             let gray = dot(raw, vec3f(0.2126, 0.7152, 0.0722));
-            let sat = mix(vec3f(gray), raw, 0.58 + 0.42 * filt);
-            let shade = 1.0 - 0.55 * max(1.0 - v / 0.32, 0.0);
-            let lit_rgb = sat * shade * (0.77 + 0.23 * filt);
+            let sat = mix(vec3f(gray), raw, 0.58 + 0.46 * filt);
+            let lit_rgb = sat * (0.76 + 0.26 * filt);
 
             let left = inset + (size.y - inset - p.y) * LEAN;
             let right = size.x - inset - (p.y - inset) * LEAN;
             let local = clamp((p.x - left) / max(right - left, 1.0), 0.0, 1.0);
-            let scrim = clamp(1.0 - (local + v) * 0.5 / 0.44, 0.0, 1.0) * 0.48;
-            let scrim_rgb = vec3f(4.0 / 255.0, 19.0 / 255.0, 35.0 / 255.0);
-            let portrait = mix(lit_rgb, scrim_rgb, scrim);
-            let fade = clamp((1.0 - v) / 0.42, 0.0, 1.0);
-            out = over(out, portrait, fade * fill_cov * alpha);
+            let top_scrim = clamp(1.0 - (local + v * 1.15) * 0.5 / 0.36, 0.0, 1.0) * 0.52;
+            let bot_scrim = smoothstep(0.56, 0.96, v) * 0.72;
+            let scrim_rgb = vec3f(3.0 / 255.0, 11.0 / 255.0, 23.0 / 255.0);
+            let portrait = mix(lit_rgb, scrim_rgb, max(top_scrim, bot_scrim));
+            out = over(out, portrait, fill_cov * alpha);
         }
 
-        // Active badge flush-right inside the -7deg card
+        // All-Out Cutout lower panel: double-inked zigzag tear, faceted shards, bottom-right wedge + hollow diamond,
+        // entrance trace and focus lightning (éclair) animation along the zigzag seam.
+        if fill_cov > 0.001 {
+            let unit = max(s, 0.5);
+            let iso_h = inner_h / unit;
+            let iso_w = visible_w / unit;
+            let q = vec2f((p.x - inset) / unit, (p.y - inset) / unit);
+
+            // Subtle dark ink bevel behind top-left workspace number
+            let d_bevel = (q.x + q.y * 0.72) - 184.0;
+            out = over(out, ink, cov_fill(d_bevel * unit) * 0.44 * fill_cov * alpha);
+
+            // Deterministic per-card zigzag vertical offset
+            let card_seed = u.extra.w;
+            let h_seed = fract(sin(card_seed * 12.9898 + 1.234) * 43758.5453);
+            let dy = (h_seed - 0.5) * 14.0;
+            let yL = iso_h * 0.756 + dy;
+            let yR = iso_h * 0.692 + dy;
+
+            let entering = alpha < 0.999;
+            let t_in = select(1.0, pow(smoothstep(0.50, 0.999, alpha), 1.3), entering);
+
+            // 1. Paper-lift double-ink shadow behind the torn zigzag
+            let ink_dx = mix(-4.0, -10.0, border);
+            let ink_dy = mix(-11.0, -16.0, border);
+            let d_ink = (ws_zigzag_y(q.x - ink_dx, yL, yR) + ink_dy) - q.y;
+            out = over(out, ink, cov_fill(d_ink * unit) * 0.94 * fill_cov * alpha);
+
+            // 2. Main dark surface below the zigzag
+            let zy = ws_zigzag_y(q.x, yL, yR);
+            let d_main = zy - q.y;
+            let lower_cov = cov_fill(d_main * unit);
+            let base_low = vec3f(8.0 / 255.0, 22.0 / 255.0, 35.0 / 255.0);
+            out = over(out, base_low, lower_cov * 0.98 * fill_cov * alpha);
+
+            // 3. Secondary angular shards (#0E2338 & #163652) on the right half (left stays calm for window titles)
+            let v_low = clamp((q.y - yR) / max(iso_h - yR, 1.0), 0.0, 1.0);
+            let s2_x = mix(204.0, 166.0, v_low) - abs(v_low - 0.55) * 14.0;
+            let d_s2 = max(d_main, s2_x - q.x);
+            let shard2 = vec3f(14.0 / 255.0, 35.0 / 255.0, 56.0 / 255.0);
+            out = over(out, shard2, cov_fill(d_s2 * unit) * 0.96 * fill_cov * alpha);
+
+            let s1_x = mix(252.0, 214.0, v_low) - abs(v_low - 0.45) * 16.0;
+            let d_s1 = max(d_main, s1_x - q.x);
+            let shard1 = vec3f(22.0 / 255.0, 54.0 / 255.0, 82.0 / 255.0);
+            out = over(out, shard1, cov_fill(d_s1 * unit) * 0.96 * fill_cov * alpha);
+
+            // 4. Bottom-right dark ink wedge + subtle accent wedge (100% inside visible skewed corner)
+            let wedge_pulse = select(0.0, -7.0 * clamp(edge_t * (1.0 - edge_t) * 4.0, 0.0, 1.0), edge_t > 0.001 && edge_t < 0.999);
+            let right_iso = (size.x - inset - (p.y - inset) * LEAN - inset) / unit;
+            let qr_x = q.x - right_iso;
+            let qr_y = iso_h - q.y;
+            let d_w_ink = max(d_main, -(qr_x + (96.0 + wedge_pulse) - qr_y * 1.12));
+            out = over(out, ink, cov_fill(d_w_ink * unit) * 0.92 * fill_cov * alpha);
+
+            let d_w_acc = max(d_main, -(qr_x + (58.0 + wedge_pulse) - qr_y * 1.12));
+            out = over(out, tint, cov_fill(d_w_acc * unit) * (0.14 + 0.16 * border) * fill_cov * alpha);
+
+            // 5. Isotropic hollow rotated Persona 5 diamond in bottom-right corner
+            let d_center = vec2f(iso_w - 36.0, iso_h - 46.0);
+            let rel = q - d_center;
+            let ang = mix(0.0, 0.2618, border) + select(0.0, (1.0 - t_in) * 0.45, entering);
+            let ca = cos(ang);
+            let sa = sin(ang);
+            let rr = vec2f(rel.x * ca - rel.y * sa, rel.x * sa + rel.y * ca);
+            let dia_r = mix(13.0, 14.6, border);
+            let d_dia = (abs(rr.x) / 1.12 + abs(rr.y)) - dia_r;
+            out = over(out, ink, cov_fill(d_dia * unit) * 0.88 * lower_cov * fill_cov * alpha);
+            out = over(out, tint, cov_stroke(d_dia * unit, 2.2 * scale) * (0.52 + 0.40 * border) * lower_cov * fill_cov * alpha);
+
+            // 6. Crisp zigzag accent edge + entrance blade trace + lightning (éclair) sweep on focus change
+            let d_zig = sd_ws_zigzag(q, yL, yR) * unit;
+            let zig_w = mix(2.2, 3.2, border) * scale;
+            let u_zig = clamp(q.x / max(iso_w + 30.0, 1.0), 0.0, 1.0);
+            let trace_mask = select(1.0, smoothstep(u_zig - 0.14, u_zig + 0.02, t_in * 1.16), entering);
+            let enter_flash = select(0.0, 1.0 - smoothstep(0.65, 0.995, t_in), entering);
+            let zig_rgb = mix(tint, vec3f(1.0), enter_flash * 0.85);
+            out = over(
+                out,
+                zig_rgb,
+                cov_fill(d_zig - zig_w * 0.5) * (0.54 + 0.42 * border + 0.30 * enter_flash) * trace_mask * fill_cov * alpha,
+            );
+
+            // Entrance white lightning tip tracing across the zigzag
+            if entering && t_in > 0.01 && t_in < 0.995 {
+                let tip = t_in * 1.14 - 0.07;
+                let tip_band = max(0.0, 1.0 - abs(u_zig - tip) / 0.24);
+                out = over(out, cyan, cov_fill(d_zig - zig_w * 2.6) * tip_band * 0.55 * fill_cov * alpha);
+                out = over(out, vec3f(1.0), cov_fill(d_zig - zig_w * 1.15) * tip_band * 0.98 * fill_cov * alpha);
+            }
+
+            // Focus lightning (éclair) travelling rapidly across the zigzag tear
+            if edge_t > 0.001 && edge_t < 0.999 {
+                let g_t = pow(edge_t, 1.15);
+                let head = g_t * 1.24 - 0.12;
+                let band = max(0.0, 1.0 - abs(u_zig - head) / 0.24);
+                let fade = 1.0 - g_t * 0.72;
+                out = over(out, cyan, cov_fill(d_zig - zig_w * 2.8) * band * fade * 0.65 * fill_cov * alpha);
+                out = over(out, vec3f(1.0), cov_fill(d_zig - zig_w * 1.15) * band * fade * 0.98 * fill_cov * alpha);
+            }
+        }
+
+        // Active badge flush-right inside the -7deg card (with crisp ink breathing margin on focus)
         if is_active > 0.5 {
-            let b_top = inset + 24.0 * s;
+            let b_pad = (4.0 + 4.0 * border) * s;
+            let b_top = inset + 24.0 * s + b_pad;
             let b_h = 30.0 * s;
             let b_w = 82.0 * s;
-            let right_at_y = size.x - inset - (p.y - inset) * LEAN;
+            let right_at_y = size.x - inset - (p.y - inset) * LEAN - b_pad;
             let dl = ((right_at_y - b_w) - p.x) * COS7;
             let dr = (p.x - right_at_y) * COS7;
             let dt = b_top - p.y;

@@ -919,12 +919,12 @@ pub fn animated_spaces<'a>(
         let items = state.filtered_workspaces(output);
         let width = size.width;
         let side_pad = size.width * 0.05;
-        let h = (size.height * 0.50).min(size.width * 0.30);
+        let h = (size.height * 0.578).min(size.width * 0.325);
         let lean = h * LEAN;
-        let gap = size.width * 0.0068;
+        let gap = 22. * s;
         let pad = card_inset(s);
-        // Fixed portrait-matched card width so 1..N workspaces never stretch the artwork.
-        let step = (h * 0.58).max(270. * s);
+        // Fixed portrait-matched card width (~310x624 at 1080p) so 1..N workspaces never squash portraits.
+        let step = (h * 0.532).max(280. * s);
         let card_w = step - gap + lean + 2. * pad;
         let card_h = h + 2. * pad;
         let total_w = if items.is_empty() {
@@ -969,7 +969,7 @@ pub fn animated_spaces<'a>(
             let top = container(stroked_number(
                 &number,
                 d.display_font,
-                65. * s,
+                62. * s,
                 d.text.scale_alpha(alpha),
                 d.canvas.scale_alpha(alpha),
                 s,
@@ -990,25 +990,21 @@ pub fn animated_spaces<'a>(
                 })
                 .filter(|title| !title.is_empty())
                 .peekable();
-            let mut windows = column![].spacing(8. * s);
+            let mut windows = column![].spacing(6. * s);
+            let win_color = mix(d.muted, d.text, pose.border).scale_alpha(alpha);
             if titles.peek().is_none() {
                 windows = windows.push(label(
                     "Aucune fenêtre",
                     d.control_font,
-                    18. * s,
-                    mix(d.muted, iced::color!(0x45faff), pose.border).scale_alpha(alpha),
+                    16. * s,
+                    d.muted.scale_alpha(0.65 * alpha),
                 ));
             }
             for title in titles {
                 windows = windows.push(
                     container(
-                        label(
-                            title,
-                            d.control_font,
-                            19. * s,
-                            mix(d.muted, iced::color!(0x45faff), pose.border).scale_alpha(alpha),
-                        )
-                        .wrapping(text::Wrapping::None),
+                        label(title, d.control_font, 16.5 * s, win_color)
+                            .wrapping(text::Wrapping::None),
                     )
                     .width(Fill)
                     .clip(true),
@@ -1024,29 +1020,54 @@ pub fn animated_spaces<'a>(
                     label(
                         &upper_name,
                         d.display_font,
-                        50. * s,
-                        Color::BLACK.scale_alpha(0.85 * alpha),
+                        46. * s,
+                        iced::color!(0x030b17).scale_alpha(0.95 * alpha),
                     )
                     .wrapping(text::Wrapping::None),
-                    0.,
+                    -2. * s,
                     3. * s,
                 ),
-                label(&upper_name, d.display_font, 50. * s, color).wrapping(text::Wrapping::None)
+                label(&upper_name, d.display_font, 46. * s, color).wrapping(text::Wrapping::None)
             ];
             let info_color = mix(d.muted, iced::color!(0x45faff), pose.border).scale_alpha(alpha);
             let mark: View<'static> = if d.gpu_aa {
-                motif::raster_icon(motif::icon_for(index), info_color, 22. * s)
+                motif::raster_icon(motif::icon_for(index), info_color, 18. * s)
             } else {
                 Canvas::new(Mark {
                     icon: motif::icon_for(index),
                     color: info_color,
                 })
-                .width(22. * s)
-                .height(22. * s)
+                .width(18. * s)
+                .height(18. * s)
                 .into()
             };
+            let tile_bg = mix(
+                iced::color!(0x030b17).scale_alpha(0.88),
+                iced::color!(0x45faff).scale_alpha(0.12),
+                pose.border,
+            )
+            .scale_alpha(alpha);
+            let tile_border = mix(
+                iced::color!(0x7192ab).scale_alpha(0.60),
+                iced::color!(0x45faff),
+                pose.border,
+            )
+            .scale_alpha(alpha);
+            let icon_tile = container(mark)
+                .center(Fill)
+                .width(30. * s)
+                .height(30. * s)
+                .style(move |_| container::Style {
+                    background: Some(iced::Background::Color(tile_bg)),
+                    border: iced::Border {
+                        color: tile_border,
+                        width: 1. * s,
+                        radius: 0.into(),
+                    },
+                    ..Default::default()
+                });
             let info_row =
-                row![mark, scrollable(windows).height(Fill).width(Fill)].spacing(10. * s);
+                row![icon_tile, scrollable(windows).height(Fill).width(Fill)].spacing(10. * s);
             let contents = column![
                 container(top).padding(
                     iced::Padding::new(pad + 14. * s)
@@ -1056,14 +1077,14 @@ pub fn animated_spaces<'a>(
                 Space::new().height(Fill),
                 container(caption).clip(true).width(Fill).padding(
                     iced::Padding::default()
-                        .left(pad + lean * 0.4 + 18. * s)
-                        .bottom(14. * s)
+                        .left(pad + lean * 0.34 + 18. * s)
+                        .bottom(36. * s)
                         .right(pad + 12. * s)
                 ),
-                container(info_row).height(h * 0.31).padding(
-                    iced::Padding::new(18. * s)
-                        .left(pad + lean * 0.31 + 16. * s)
-                        .right(pad + lean + 12. * s)
+                container(info_row).height(h * 0.215).padding(
+                    iced::Padding::new(12. * s)
+                        .left(pad + lean * 0.22 + 16. * s)
+                        .right(pad + 20. * s)
                         .bottom(pad + 12. * s)
                 )
             ];
@@ -1081,14 +1102,15 @@ pub fn animated_spaces<'a>(
             .height(card_h);
             if active {
                 let inset = pad + (2. + 2. * pose.border) * 0.5;
+                let b_pad = (4. + 4. * pose.border) * s;
                 let badge_w = 82. * s;
                 let badge_h = 30. * s;
-                let badge_y = inset + 24. * s;
-                let right_mid = card_w - inset - (24. * s + badge_h * 0.5) * LEAN;
+                let badge_y = inset + 24. * s + b_pad;
+                let right_mid = card_w - inset - (24. * s + b_pad + badge_h * 0.5) * LEAN - b_pad;
                 let badge_label = container(label(
                     "ACTIF",
                     d.control_font,
-                    16. * s,
+                    15. * s,
                     d.canvas.scale_alpha(alpha),
                 ))
                 .center(Fill)
@@ -1168,11 +1190,11 @@ pub fn animated_spaces<'a>(
             cards_layer.into()
         };
         let title = container(row![
-            label("ESPACES ", d.display_font, 96. * s, d.text.scale_alpha(vis)),
+            label("ESPACES ", d.display_font, 80. * s, d.text.scale_alpha(vis)),
             label(
                 "DE TRAVAIL",
                 d.display_font,
-                96. * s,
+                80. * s,
                 d.accent.scale_alpha(vis)
             )
         ])
@@ -1231,7 +1253,7 @@ pub fn animated_spaces<'a>(
         .align_y(Center);
         page(
             column![title, search_bar, rail, container(footer).center_x(width)]
-                .spacing(22. * s)
+                .spacing(18. * s)
                 .into(),
             size,
             &d,

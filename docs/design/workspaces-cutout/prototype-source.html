@@ -1,0 +1,979 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Greninja — Switcher d'espaces · All-Out Cutout (iter-03)</title>
+<style>
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: italic;
+  font-weight: 900;
+  font-display: swap;
+  src: url(../ligne-de-nuit/fonts/barlowcondensed.ttf) format('truetype');
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(../ligne-de-nuit/fonts/chakrapetch.ttf) format('truetype');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(../ligne-de-nuit/fonts/ibmplexmono.ttf) format('truetype');
+}
+
+:root {
+  --bg: #07121F;
+  --surface: #081623;
+  --surface-raised: #0C1C2C;
+  --ink: #030B17;
+  --steel: #7192AB;
+  --muted: #A5BFD4;
+  --text: #EEFAFF;
+  --cyan: #45FAFF;
+  --cyan-soft: rgba(69, 250, 255, 0.16);
+  --mint: #73F9BC;
+  --shard-1: #163652;
+  --shard-2: #0E2338;
+  --display: 'Barlow Condensed', sans-serif;
+  --ui: 'Chakra Petch', sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+  --ease: cubic-bezier(.15, .82, .22, 1);
+  --card-w: 310px;
+  --card-h: 624px;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--ui);
+  font-weight: 700;
+}
+button { color: inherit; background: none; border: 0; font: inherit; cursor: pointer; padding: 0; }
+button:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+svg { stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; vertical-align: middle; flex-shrink: 0; }
+
+/* Backdrop + Left-edge scrim (identique shell/src/panel.rs Edge::Left) */
+#wall {
+  position: fixed;
+  inset: 0;
+  background: var(--bg) url(../ligne-de-nuit/assets/city.png) center/cover no-repeat;
+}
+.scrim-spaces {
+  position: fixed;
+  inset: 0;
+  background:
+    linear-gradient(95deg, rgba(3, 11, 23, 0.96) 0%, rgba(7, 18, 31, 0.90) 44%, rgba(8, 22, 35, 0.62) 72%, rgba(7, 18, 31, 0.28) 100%),
+    linear-gradient(0deg, rgba(3, 11, 23, 0.86) 0%, transparent 45%);
+}
+.scrim-spaces::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(rgba(122, 206, 232, 0.16) 1px, transparent 1px) 0 0 / 6px 6px;
+  mask-image: linear-gradient(25deg, black, transparent 55%, black);
+}
+
+/* Main Layout */
+.shell {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 40px 0 34px;
+}
+
+/* Top-right Close button */
+.close-btn {
+  position: fixed;
+  top: 40px;
+  right: 96px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  background: var(--bg);
+  border: 1px solid rgba(113, 146, 171, 0.55);
+  border-top: 2px solid var(--cyan);
+  box-shadow: -4px 4px 0 var(--ink);
+  font-size: 16px;
+  color: var(--text);
+  transition: color 160ms var(--ease), border-color 160ms var(--ease);
+}
+.close-btn:hover { color: var(--cyan); border-color: var(--cyan); }
+.close-btn kbd {
+  font: 500 13px var(--mono);
+  padding: 2px 7px;
+  border: 1px solid var(--steel);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+.close-btn i { color: var(--cyan); display: inline-flex; }
+
+/* Header */
+.head {
+  padding: 0 96px;
+  margin-bottom: 16px;
+}
+.title {
+  margin: 0;
+  font: italic 900 80px/0.94 var(--display);
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+  text-shadow: 0 4px 18px rgba(3, 11, 23, 0.85);
+}
+.title span { color: var(--cyan); }
+
+/* Search Bar (identique open_search_bar de card_panel.rs) */
+.search-wrap {
+  padding: 0 96px;
+  margin-bottom: 24px;
+}
+.search-bar {
+  position: relative;
+  width: 1060px;
+  max-width: 100%;
+  height: 50px;
+  transform: skewX(-7deg);
+  background: rgba(8, 22, 35, 0.88);
+  border-bottom: 2px solid var(--cyan);
+  box-shadow: -4px 4px 0 rgba(3, 11, 23, 0.72);
+  display: flex;
+  align-items: center;
+  padding: 0 18px;
+}
+.search-bar::after {
+  content: '';
+  position: absolute;
+  right: 12px;
+  bottom: -7px;
+  width: 58px;
+  height: 6px;
+  transform: skewX(-31deg);
+  background: linear-gradient(90deg, var(--cyan) 0 16%, transparent 16% 26%, var(--cyan) 26% 52%, transparent 52% 62%, var(--cyan) 62%);
+}
+.search-inner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  transform: skewX(7deg);
+}
+.search-icon { color: var(--cyan); display: inline-flex; }
+.search-input {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font: italic 900 24px/1 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.search-input::placeholder { color: rgba(165, 191, 212, 0.62); }
+.search-clear {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--steel);
+  background: var(--surface-raised);
+  color: var(--text);
+  transition: border-color 150ms var(--ease), color 150ms var(--ease);
+}
+.search-clear.visible { display: inline-flex; }
+.search-clear:hover { border-color: var(--cyan); color: var(--cyan); }
+.search-count {
+  font: 500 13px var(--mono);
+  color: var(--muted);
+  padding: 5px 12px;
+  background: rgba(12, 28, 44, 0.92);
+  border: 1px solid rgba(113, 146, 171, 0.45);
+  white-space: nowrap;
+}
+
+/* Rail Stage — aligné entre 96px gauche et 96px droite (axe btn-close) */
+.rail-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding: 0 96px;
+}
+.rail-track {
+  display: flex;
+  align-items: flex-end;
+  gap: 22px;
+  padding: 20px 38px 18px 42px;
+  transition: transform 240ms var(--ease);
+}
+
+/* Overflow indicator when >5 workspaces */
+.rail-fade-right {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 110px;
+  background: linear-gradient(90deg, transparent, rgba(3, 11, 23, 0.92));
+  pointer-events: none;
+  z-index: 8;
+  display: none;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 26px;
+}
+.rail-fade-right.visible { display: flex; }
+.rail-more-pill {
+  font: 500 13px var(--mono);
+  color: var(--cyan);
+  background: var(--bg);
+  border: 1px solid var(--cyan);
+  padding: 6px 10px;
+  box-shadow: -3px 3px 0 var(--ink);
+}
+
+/* =========================================================
+   WORKSPACE CARD — ALL-OUT CUTOUT × PROPORTIONS PORTRAITS
+   ========================================================= */
+.ws-card {
+  --card-accent: var(--steel);
+  --card-border: var(--steel);
+  --card-border-w: 2px;
+  position: relative;
+  flex: 0 0 var(--card-w);
+  width: var(--card-w);
+  height: var(--card-h);
+  transform: skewX(-7deg);
+  background: var(--surface);
+  border: var(--card-border-w) solid var(--card-border);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -5px 5px 0 var(--ink),
+    0 14px 32px rgba(1, 7, 19, 0.62);
+  text-align: left;
+  transition:
+    transform 190ms var(--ease),
+    border-color 180ms var(--ease),
+    box-shadow 190ms var(--ease);
+}
+
+/* 3 oblique 31deg speed marks on focused card */
+.ws-card::before {
+  content: '';
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  right: 18px;
+  top: -5px;
+  width: 66px;
+  height: 10px;
+  transform: skewX(-31deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0 7%,
+    var(--card-border) 7% 14%,
+    var(--ink) 14% 20%,
+    var(--card-border) 20% 34%,
+    var(--ink) 34% 40%,
+    var(--card-border) 40% 100%
+  );
+  box-shadow: 2px 2px 0 var(--ink);
+  opacity: 0;
+  transition: opacity 160ms var(--ease);
+}
+
+/* Focus state (identique sur carte normale ou ACTIF) */
+.ws-card.is-focus {
+  --card-accent: var(--cyan);
+  --card-border: var(--cyan);
+  --card-border-w: 4px;
+  z-index: 5;
+  transform: skewX(-7deg) translateY(-14px);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -6px 6px 0 0 var(--cyan),
+    -9px 9px 0 0 var(--ink),
+    0 18px 38px rgba(1, 7, 19, 0.78);
+}
+.ws-card.is-focus::before { opacity: 1; }
+
+/* Validation All-Out Slash state : bordure + couture + fin trait diagonal, jamais de voile plein sur le portrait */
+.ws-card.is-slash {
+  --card-accent: var(--mint);
+  --card-border: var(--mint);
+  --card-border-w: 4px;
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -7px 7px 0 0 var(--mint),
+    -10px 10px 0 0 var(--ink),
+    0 18px 40px rgba(1, 7, 19, 0.85);
+}
+
+.ws-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Isotropic portrait framing: ZERO squashing (1:1 aspect ratio of cast.png slices) */
+.ws-art-wrap {
+  position: absolute;
+  top: 0;
+  left: -46px;
+  right: -46px;
+  height: 492px;
+  transform: skewX(7deg);
+  overflow: hidden;
+}
+.ws-art-img {
+  position: absolute;
+  inset: 0;
+  background-image: url(../ligne-de-nuit/assets/cast.png);
+  background-repeat: no-repeat;
+  background-size: 500% auto;
+  background-position: var(--x) 13%;
+  transform-origin: 50% 28%;
+  filter: saturate(0.58) brightness(0.76);
+  transition: transform 280ms var(--ease), filter 220ms var(--ease);
+}
+.ws-card.is-focus .ws-art-img {
+  filter: saturate(1.04) brightness(1.02);
+  transform: scale(1.055);
+}
+/* Subtle vignette behind top number & title without killing portrait clarity */
+.ws-art-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(155deg, rgba(3, 11, 23, 0.56) 0%, transparent 36%),
+    linear-gradient(0deg, rgba(3, 11, 23, 0.84) 0%, rgba(3, 11, 23, 0.34) 24%, transparent 48%);
+}
+
+/* All-Out Cutout SVG overlay (1:1 un-skewed 402x624 coordinates) */
+.ws-cutout-svg {
+  position: absolute;
+  top: 0;
+  left: -46px;
+  width: calc(100% + 92px);
+  height: 100%;
+  transform: skewX(7deg);
+  pointer-events: none;
+  z-index: 2;
+}
+.cut-ink {
+  transition: transform 190ms var(--ease), opacity 190ms var(--ease);
+}
+.ws-card.is-focus .cut-ink {
+  transform: translate(-7px, -5px);
+}
+.cut-diamond {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 200ms var(--ease), stroke 180ms var(--ease), opacity 180ms var(--ease);
+}
+.ws-card.is-focus .cut-diamond {
+  transform: rotate(15deg) scale(1.12);
+}
+.cut-line {
+  transition: stroke 180ms var(--ease), stroke-width 180ms var(--ease), opacity 180ms var(--ease);
+}
+.cut-glint {
+  stroke-dasharray: 56 420;
+  stroke-dashoffset: 476;
+  opacity: 0;
+}
+.ws-card.anim-pulse .cut-glint {
+  animation: zigzagGlint 280ms var(--ease) both;
+}
+@keyframes zigzagGlint {
+  0%   { stroke-dashoffset: 420; opacity: 0.95; }
+  70%  { opacity: 0.9; }
+  100% { stroke-dashoffset: -60; opacity: 0; }
+}
+.cut-slash-ribbon {
+  opacity: 0;
+  transition: opacity 140ms var(--ease);
+}
+.ws-card.is-slash .cut-slash-ribbon {
+  opacity: 0.92;
+}
+
+/* Card Foreground Content (un-skewed for crisp typography) */
+.ws-body {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.ws-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 16px 0 0 18px;
+}
+.ws-num {
+  transform: skewX(7deg);
+  font: italic 900 62px/0.9 var(--display);
+  letter-spacing: -0.04em;
+  color: var(--text);
+  -webkit-text-stroke: 5px var(--bg);
+  paint-order: stroke;
+  text-shadow: 3px 4px 0 var(--ink);
+}
+.ws-active-badge {
+  margin-top: 12px;
+  margin-right: 4px;
+  padding: 5px 14px 5px 16px;
+  background: var(--cyan);
+  color: var(--bg);
+  font: 700 14px/1 var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: -3px 3px 0 var(--ink);
+}
+.ws-card.is-focus .ws-active-badge {
+  margin-top: 14px;
+  margin-right: 6px;
+}
+.ws-active-badge span {
+  display: inline-block;
+  transform: skewX(7deg);
+}
+
+/* Lower caption + window list — titre nettement détaché AU-DESSUS de la couture zigzag */
+.ws-bottom {
+  padding: 0 22px 16px 20px;
+}
+.ws-name-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 40px; /* dégage franchement même les titres longs (GRENINJA) au-dessus du zigzag */
+  transform: skewX(7deg);
+}
+.ws-name {
+  font: italic 900 44px/0.94 var(--display);
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  color: var(--text);
+  -webkit-text-stroke: 3px rgba(3, 11, 23, 0.85);
+  paint-order: stroke;
+  text-shadow: 0 4px 12px rgba(3, 11, 23, 0.98), -2px 3px 0 var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 160ms var(--ease);
+}
+.ws-card.is-focus .ws-name { color: var(--cyan); }
+.ws-card.is-slash .ws-name { color: var(--mint); }
+
+.ws-info {
+  height: 122px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  transform: skewX(7deg);
+  padding-top: 10px;
+  padding-right: 18px; /* laisse les titres de fenêtres respirer ; le losange est en bas à droite sous les 2 premières lignes */
+}
+.ws-icon-tile {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(3, 11, 23, 0.88);
+  border: 1px solid rgba(113, 146, 171, 0.6);
+  color: var(--muted);
+  transition: border-color 160ms var(--ease), color 160ms var(--ease);
+}
+.ws-card.is-focus .ws-icon-tile {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: rgba(69, 250, 255, 0.12);
+}
+.ws-card.is-slash .ws-icon-tile {
+  border-color: var(--mint);
+  color: var(--mint);
+}
+
+.ws-windows {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ws-win-line {
+  font: 700 16px/1.22 var(--ui);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 160ms var(--ease);
+}
+.ws-card.is-focus .ws-win-line { color: var(--text); }
+.ws-win-empty {
+  font: 500 14px/1.25 var(--mono);
+  color: rgba(165, 191, 212, 0.65);
+}
+
+/* Empty State — habillé All-Out Cutout (ombre d'encre, 3 traits 31°, facettes + losange droit) */
+.empty-state {
+  position: relative;
+  display: none;
+  width: 760px;
+  transform: skewX(-7deg);
+  background: rgba(8, 22, 35, 0.96);
+  border: 2px solid var(--steel);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -6px 6px 0 var(--ink),
+    0 16px 34px rgba(1, 7, 19, 0.68);
+  padding: 36px 46px;
+  margin-left: 20px;
+}
+.empty-state::before {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  right: 22px;
+  top: -5px;
+  width: 66px;
+  height: 10px;
+  transform: skewX(-31deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0 7%,
+    var(--cyan) 7% 14%,
+    var(--ink) 14% 20%,
+    var(--cyan) 20% 34%,
+    var(--ink) 34% 40%,
+    var(--cyan) 40% 100%
+  );
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.empty-state.visible { display: block; }
+.empty-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.empty-art {
+  position: absolute;
+  inset: 0 -24px;
+  width: calc(100% + 48px);
+  height: 100%;
+  transform: skewX(7deg);
+}
+.empty-inner {
+  position: relative;
+  z-index: 2;
+  transform: skewX(7deg);
+  padding-right: 170px;
+}
+.empty-code {
+  font: 500 13px var(--mono);
+  color: var(--cyan);
+  letter-spacing: 0.08em;
+  margin-bottom: 10px;
+}
+.empty-title {
+  margin: 0 0 10px;
+  font: italic 900 48px/1 var(--display);
+  text-transform: uppercase;
+}
+.empty-title span { color: var(--cyan); }
+.empty-desc {
+  margin: 0 0 22px;
+  font: 700 17px/1.4 var(--ui);
+  color: var(--muted);
+}
+.empty-reset {
+  padding: 9px 18px;
+  background: var(--cyan-soft);
+  border: 1px solid var(--cyan);
+  box-shadow: -3px 3px 0 var(--ink);
+  color: var(--cyan);
+  font: 700 15px var(--ui);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  transition: background 150ms var(--ease), color 150ms var(--ease);
+}
+.empty-reset:hover { background: var(--cyan); color: var(--bg); }
+
+/* Footer Shortcuts */
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 8px 96px 0;
+  font-size: 16px;
+  color: var(--muted);
+}
+.foot-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.foot kbd {
+  font: 500 14px var(--mono);
+  padding: 4px 9px;
+  border: 1px solid var(--steel);
+  background: rgba(12, 28, 44, 0.92);
+  color: var(--text);
+}
+.foot-act { color: var(--cyan); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="wall" aria-hidden="true"></div>
+<div class="scrim-spaces" aria-hidden="true"></div>
+
+<button class="close-btn" data-smeargle-id="btn-close" aria-label="Fermer">
+  <kbd>Échap</kbd>
+  <span>Retour</span>
+  <i data-icon="x" data-size="16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" />
+  <path d="m6 6 12 12" /></svg></i>
+</button>
+
+<main class="shell" data-smeargle-id="spaces-shell">
+  <header class="head" data-smeargle-id="spaces-header">
+    <h1 class="title">ESPACES <span>DE TRAVAIL</span></h1>
+  </header>
+
+  <section class="search-wrap" data-smeargle-id="search-wrap">
+    <div class="search-bar" data-smeargle-id="search-bar">
+      <div class="search-inner">
+        <span class="search-icon"><i data-icon="search" data-size="18"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" /></svg></i></span>
+        <input id="search-input" class="search-input" type="text" placeholder="RECHERCHER UN ESPACE OU UNE FENÊTRE…" autocomplete="off" data-smeargle-id="search-input">
+        <button id="search-clear" class="search-clear" title="Effacer la recherche" data-smeargle-id="search-clear"><i data-icon="x" data-size="14"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" />
+  <path d="m6 6 12 12" /></svg></i></button>
+        <span id="search-count" class="search-count" data-smeargle-id="search-count">5 espaces</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="rail-stage" data-smeargle-id="rail-stage">
+    <div id="rail-track" class="rail-track" data-smeargle-id="rail-track"></div>
+    <div id="rail-fade" class="rail-fade-right" data-smeargle-id="rail-fade">
+      <span id="rail-more" class="rail-more-pill">+2</span>
+    </div>
+
+    <div id="empty-state" class="empty-state" data-smeargle-id="empty-state">
+      <div class="empty-clip">
+        <svg class="empty-art" viewBox="0 0 808 240" preserveAspectRatio="none" aria-hidden="true">
+          <polygon points="578,0 808,0 808,240 536,240 572,164 544,148 592,74 562,60" fill="#030B17" opacity="0.92"/>
+          <polygon points="590,0 808,0 808,240 548,240 584,162 556,146 604,72 574,58" fill="#0E2338" opacity="0.98"/>
+          <polygon points="656,0 808,0 808,162 634,198 672,110 628,94" fill="#163652" opacity="0.98"/>
+          <polygon points="650,240 808,128 808,240" fill="#030B17" opacity="0.88"/>
+          <polygon points="694,240 808,162 808,240" fill="#45FAFF" opacity="0.16"/>
+          <polygon points="696,172 716,154 728,176 708,194" fill="#030B17" stroke="#45FAFF" stroke-width="2" opacity="0.72"/>
+          <polyline points="590,0 574,58 604,72 556,146 584,162 548,240" fill="none" stroke="#45FAFF" stroke-width="2.4" opacity="0.65"/>
+        </svg>
+      </div>
+      <div class="empty-inner">
+        <div class="empty-code">00 // AUCUNE CORRESPONDANCE</div>
+        <h2 class="empty-title">Aucun <span>espace trouvé</span></h2>
+        <p id="empty-desc" class="empty-desc">Aucun espace ni fenêtre ne correspond à « zzzz ».</p>
+        <button id="empty-reset" class="empty-reset" data-smeargle-id="empty-reset">Effacer le filtre</button>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot" data-smeargle-id="spaces-footer">
+    <span class="foot-group"><kbd>Ctrl+J</kbd><kbd>Ctrl+K</kbd><span>Parcourir</span></span>
+    <span class="foot-group"><kbd>Échap</kbd><span id="esc-label">Fermer</span></span>
+    <span class="foot-group"><kbd>Entrée</kbd><span class="foot-act">Activer</span></span>
+  </footer>
+</main>
+
+<script>
+const BASE_WORKSPACES = [
+  { id: 1, num: '01', name: 'WEB',      slot: 0, icon: 'globe',           active: false, windows: ['Firefox', 'Documentation Rust'] },
+  { id: 2, num: '02', name: 'GRENINJA', slot: 1, icon: 'code-xml',        active: true,  windows: ['Neovide · plate.wgsl', 'Kitty / nnn'] },
+  { id: 3, num: '03', name: 'TEST',     slot: 2, icon: 'flask-conical',   active: false, windows: ['Chromium · DevTools'] },
+  { id: 4, num: '04', name: 'CONF',     slot: 3, icon: 'messages-square', active: false, windows: ['ChatGPT', 'Notes'] },
+  { id: 5, num: '05', name: 'AGENT',    slot: 4, icon: 'square-terminal', active: false, windows: ['Codex · Kitty'] },
+];
+
+const EXTRA_WORKSPACES = [
+  { id: 6, num: '06', name: 'MEDIA',    slot: 0, icon: 'music',           active: false, windows: ['Cider · PipeWire'] },
+  { id: 7, num: '07', name: 'LOGS',     slot: 1, icon: 'terminal',        active: false, windows: ['journalctl -f', 'htop'] },
+];
+
+let workspaces = [...BASE_WORKSPACES];
+let focusId = 4;
+let slashId = null;
+let query = '';
+
+const railTrack = document.getElementById('rail-track');
+const railFade = document.getElementById('rail-fade');
+const railMore = document.getElementById('rail-more');
+const emptyState = document.getElementById('empty-state');
+const emptyDesc = document.getElementById('empty-desc');
+const searchInput = document.getElementById('search-input');
+const searchClear = document.getElementById('search-clear');
+const searchCount = document.getElementById('search-count');
+const escLabel = document.getElementById('esc-label');
+
+/**
+ * All-Out Cutout SVG generator — 402x624 un-skewed card space.
+ * Géométrie exacte du bord visible sous skewX(-7deg) :
+ * - À y=460, la carte visible va de x=28 à x=338.
+ * - À y=570, la carte visible va de x=14 à x=324.
+ * - À y=624, la carte visible va de x=8  à x=318.
+ * Toutes les facettes, le coin d'encre, l'éclat accent et le losange évidé
+ * sont ancrés dans cette zone visible (x=190..330, y=428..624).
+ */
+function buildCutoutSvg(ws, isFocus, isSlash) {
+  const seed = ws.id * 19 + 7;
+  const dy = ((seed * 13) % 14) - 7;
+  // Couture zigzag abaissée (détachée du titre d'espace) avec dents franches Persona 5
+  const yL = 472 + dy;
+  const yR = 432 + dy;
+  const zig = [
+    [0,   yL],
+    [82,  yL - 12],
+    [100, yL + 10],
+    [184, yL - 22],
+    [206, yL + 2],
+    [282, yR + 8],
+    [304, yR - 14],
+    [402, yR - 20],
+  ];
+  const zigPts = zig.map(p => p.join(',')).join(' ');
+  // Ombre double-encrée franchement décalée au-dessus/gauche de la déchirure
+  const inkPts = zig.map(([x, y]) => `${x - 4},${y - 12}`).join(' ') + ' 402,624 0,624';
+  const mainPts = `${zigPts} 402,624 0,624`;
+
+  // Facettes anguleuses bien visibles dans la moitié droite (zone gauche calme pour le texte)
+  const shard2Pts = `206,${yL + 2} 282,${yR + 8} 304,${yR - 14} 402,${yR - 20} 402,624 176,624 214,548 188,534`;
+  const shard1Pts = `256,${yR + 12} 304,${yR - 14} 402,${yR - 20} 402,554 234,598 268,520 242,506`;
+
+  const accentOp = isFocus || isSlash ? 0.30 : 0.14;
+  const diamondOp = isFocus || isSlash ? 0.92 : 0.52;
+  const lineW = isFocus || isSlash ? 3.2 : 2.2;
+  const lineOp = isFocus || isSlash ? 0.96 : 0.54;
+
+  return `
+    <svg class="ws-cutout-svg" viewBox="0 0 402 624" preserveAspectRatio="none" aria-hidden="true">
+      <!-- Biseau discret coin haut-gauche derrière le numéro -->
+      <polygon points="0,0 148,0 120,76 0,94" fill="#030B17" opacity="0.48"/>
+      <!-- Double-encrage décalé de la déchirure (papier qui se soulève au focus) -->
+      <polygon class="cut-ink" points="${inkPts}" fill="#030B17" opacity="0.94"/>
+      <!-- Surface basse principale + facettes All-Out Cutout dans la zone visible -->
+      <g class="cut-main">
+        <polygon points="${mainPts}" fill="#081623" opacity="0.98"/>
+        <polygon points="${shard2Pts}" fill="var(--shard-2)" opacity="0.98"/>
+        <polygon points="${shard1Pts}" fill="var(--shard-1)" opacity="0.98"/>
+        <!-- Coin bas-droit biseauté encre #030B17 (visible à x=212..324, y=528..624) -->
+        <polygon class="cut-wedge" points="212,624 334,522 334,624" fill="#030B17" opacity="0.92"/>
+        <!-- Fin éclat accent dans le coin bas-droit -->
+        <polygon class="cut-wedge" points="256,624 328,562 328,624" fill="var(--card-accent)" opacity="${accentOp}"/>
+        <!-- Losange évidé signature All-Out Cutout (100% visible dans le coin bas-droit) -->
+        <polygon class="cut-diamond" points="274,572 292,554 304,574 286,592" fill="#030B17" stroke="var(--card-accent)" stroke-width="2.2" opacity="${diamondOp}"/>
+      </g>
+      <!-- Trait zigzag accent + glint blanc -->
+      <polyline class="cut-line" points="${zigPts}" fill="none" stroke="var(--card-accent)" stroke-width="${lineW}" opacity="${lineOp}"/>
+      <polyline class="cut-glint" points="${zigPts}" fill="none" stroke="#ffffff" stroke-width="4.5"/>
+      <!-- Ruban All-Out Slash fin (validation uniquement, ne voile pas le portrait) -->
+      <polygon class="cut-slash-ribbon" points="286,0 320,0 156,624 122,624" fill="#73F9BC"/>
+    </svg>
+  `;
+}
+
+// Inline Lucide-style crisp SVGs (identical icons to shell/src/motif.rs)
+const ICONS = {
+  globe: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>',
+  'code-xml': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></svg>',
+  'flask-conical': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></svg>',
+  'messages-square': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></svg>',
+  'square-terminal': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="0"/></svg>',
+  music: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+  terminal: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></svg>',
+};
+
+function filteredWorkspaces() {
+  const q = query.trim().toLowerCase();
+  if (!q) return workspaces;
+  return workspaces.filter(ws =>
+    ws.name.toLowerCase().includes(q) ||
+    ws.num.includes(q) ||
+    ws.windows.some(w => w.toLowerCase().includes(q))
+  );
+}
+
+function render(pulseFocus = false) {
+  const list = filteredWorkspaces();
+  searchClear.classList.toggle('visible', query.trim().length > 0);
+  searchCount.textContent = list.length <= 1 ? `${list.length} espace` : `${list.length} espaces`;
+  escLabel.textContent = query.trim().length > 0 ? 'Effacer · Fermer' : 'Fermer';
+
+  if (list.length === 0) {
+    railTrack.innerHTML = '';
+    railTrack.style.display = 'none';
+    railFade.classList.remove('visible');
+    emptyState.classList.add('visible');
+    emptyDesc.textContent = `Aucun espace ni fenêtre ne correspond à « ${query.trim()} ».`;
+    return;
+  }
+
+  railTrack.style.display = 'flex';
+  emptyState.classList.remove('visible');
+
+  if (!list.some(w => w.id === focusId)) {
+    focusId = list[0].id;
+  }
+
+  railTrack.innerHTML = list.map(ws => {
+    const isFocus = ws.id === focusId;
+    const isSlash = ws.id === slashId;
+    const xPct = (ws.slot % 5) * 25;
+    const winsHtml = ws.windows.length
+      ? ws.windows.map(w => `<div class="ws-win-line">${w}</div>`).join('')
+      : `<div class="ws-win-empty">Aucune fenêtre</div>`;
+
+    return `
+      <button
+        type="button"
+        class="ws-card${isFocus ? ' is-focus' : ''}${isSlash ? ' is-slash' : ''}${isFocus && pulseFocus ? ' anim-pulse' : ''}"
+        data-ws-id="${ws.id}"
+        data-smeargle-id="ws-card-${ws.num}"
+      >
+        <div class="ws-clip">
+          <div class="ws-art-wrap">
+            <div class="ws-art-img" style="--x:${xPct}%"></div>
+            <div class="ws-art-vignette"></div>
+          </div>
+          ${buildCutoutSvg(ws, isFocus, isSlash)}
+        </div>
+        <div class="ws-body">
+          <div class="ws-top">
+            <span class="ws-num">${ws.num}</span>
+            ${ws.active ? '<span class="ws-active-badge" data-smeargle-id="badge-actif"><span>ACTIF</span></span>' : ''}
+          </div>
+          <div class="ws-bottom">
+            <div class="ws-name-row">
+              <span class="ws-name">${ws.name}</span>
+            </div>
+            <div class="ws-info">
+              <span class="ws-icon-tile">${ICONS[ws.icon] || ICONS.globe}</span>
+              <div class="ws-windows">${winsHtml}</div>
+            </div>
+          </div>
+        </div>
+      </button>
+    `;
+  }).join('');
+
+  const overflowCount = Math.max(0, list.length - 5);
+  railFade.classList.toggle('visible', overflowCount > 0);
+  if (overflowCount > 0) railMore.textContent = `+${overflowCount}`;
+
+  // Bind card events: 1er clic / survol focalise en cyan ; 2e clic sur la carte déjà focalisée déclenche le flash All-Out Slash
+  railTrack.querySelectorAll('.ws-card').forEach(btn => {
+    const id = parseInt(btn.dataset.wsId, 10);
+    btn.addEventListener('pointerenter', () => {
+      if (focusId !== id) {
+        focusId = id;
+        slashId = null;
+        render(true);
+      }
+    });
+    btn.addEventListener('click', () => {
+      if (focusId === id) {
+        slashId = id;
+        render(false);
+      } else {
+        focusId = id;
+        slashId = null;
+        render(true);
+      }
+    });
+  });
+}
+
+searchInput.addEventListener('input', e => {
+  query = e.target.value;
+  slashId = null;
+  render(false);
+});
+searchClear.addEventListener('click', () => {
+  query = '';
+  searchInput.value = '';
+  slashId = null;
+  render(false);
+});
+document.getElementById('empty-reset').addEventListener('click', () => {
+  query = '';
+  searchInput.value = '';
+  slashId = null;
+  render(false);
+});
+
+window.addEventListener('keydown', e => {
+  const list = filteredWorkspaces();
+  if (!list.length) return;
+  const idx = list.findIndex(w => w.id === focusId);
+  if (e.key === 'ArrowRight' || (e.ctrlKey && e.key.toLowerCase() === 'j')) {
+    e.preventDefault();
+    focusId = list[(idx + 1) % list.length].id;
+    slashId = null;
+    render(true);
+  } else if (e.key === 'ArrowLeft' || (e.ctrlKey && e.key.toLowerCase() === 'k')) {
+    e.preventDefault();
+    focusId = list[(idx - 1 + list.length) % list.length].id;
+    slashId = null;
+    render(true);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    slashId = focusId;
+    render(false);
+  } else if (e.key === 'Escape' && query) {
+    query = '';
+    searchInput.value = '';
+    slashId = null;
+    render(false);
+  }
+});
+
+render(false);
+</script>
+</body>
+</html>
