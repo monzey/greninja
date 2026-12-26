@@ -1732,6 +1732,7 @@ fn render_card<'a>(
             mode: crate::plate_shader::Mode::LauncherCard {
                 selected,
                 activating,
+                slot: idx,
             },
         })
         .width(outer_w)

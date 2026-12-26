@@ -17,21 +17,82 @@ const UNIFORM_BYTES: usize = 96; // 6 * vec4f
 const WGSL: &str = include_str!("plate.wgsl");
 const CAST: &[u8] = include_bytes!("../../docs/design/ligne-de-nuit/assets/cast.png");
 
-fn decode_cast_rgba() -> (u32, u32, Vec<u8>) {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(CAST));
+fn decode_rgb_png(bytes: &[u8], label: &str) -> (u32, u32, Vec<u8>) {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
-    let mut reader = decoder.read_info().expect("embedded cast.png header");
-    let mut buffer = vec![0; reader.output_buffer_size().expect("cast.png size")];
+    let mut reader = decoder
+        .read_info()
+        .unwrap_or_else(|e| panic!("embedded {label} header: {e}"));
+    let mut buffer = vec![0; reader.output_buffer_size().expect("embedded png size")];
     let info = reader
         .next_frame(&mut buffer)
-        .expect("embedded cast.png pixels");
-    assert_eq!(info.color_type, png::ColorType::Rgb);
-    let mut rgba = Vec::with_capacity(info.buffer_size() / 3 * 4);
-    for rgb in buffer[..info.buffer_size()].as_chunks::<3>().0 {
-        rgba.extend_from_slice(rgb);
-        rgba.push(255);
-    }
+        .unwrap_or_else(|e| panic!("embedded {label} pixels: {e}"));
+    let rgba = match info.color_type {
+        png::ColorType::Rgb => {
+            let mut out = Vec::with_capacity(info.buffer_size() / 3 * 4);
+            for rgb in buffer[..info.buffer_size()].as_chunks::<3>().0 {
+                out.extend_from_slice(rgb);
+                out.push(255);
+            }
+            out
+        }
+        png::ColorType::Rgba => buffer[..info.buffer_size()].to_vec(),
+        other => panic!("unsupported {label} color type: {other:?}"),
+    };
     (info.width, info.height, rgba)
+}
+
+fn upload_rgba_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+) -> wgpu::TextureView {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let unpadded = width * 4;
+    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let padded = unpadded.div_ceil(align) * align;
+    let mut upload = vec![0; (padded * height) as usize];
+    for row in 0..height {
+        let from = (row * unpadded) as usize;
+        let to = (row * padded) as usize;
+        upload[to..to + unpadded as usize].copy_from_slice(&pixels[from..from + unpadded as usize]);
+    }
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &upload,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(padded),
+            rows_per_image: Some(height),
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -49,6 +110,7 @@ pub enum Mode {
     LauncherCard {
         selected: bool,
         activating: bool,
+        slot: usize,
     },
     SkewPill {
         shadow_px: f32,
@@ -147,51 +209,15 @@ impl Pipeline for PlatePipeline {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let (width, height, pixels) = decode_cast_rgba();
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("PlateSDF cast.png"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let unpadded = width * 4;
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let padded = unpadded.div_ceil(align) * align;
-        let mut upload = vec![0; (padded * height) as usize];
-        for row in 0..height {
-            let from = (row * unpadded) as usize;
-            let to = (row * padded) as usize;
-            upload[to..to + unpadded as usize]
-                .copy_from_slice(&pixels[from..from + unpadded as usize]);
-        }
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &upload,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: Some(height),
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+        let (cast_w, cast_h, cast_pixels) = decode_rgb_png(CAST, "cast.png");
+        let tex_view = upload_rgba_texture(
+            device,
+            queue,
+            "PlateSDF cast.png",
+            cast_w,
+            cast_h,
+            &cast_pixels,
         );
-        let tex_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("PlateSDF cast sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -332,7 +358,13 @@ impl shader::Primitive for PlatePrimitive {
             Mode::LauncherCard {
                 selected,
                 activating,
-            } => (5.0, f32::from(activating), f32::from(selected), [0.0; 4]),
+                slot,
+            } => (
+                5.0,
+                f32::from(activating),
+                f32::from(selected),
+                [slot as f32, 0.0, 0.0, 0.0],
+            ),
             Mode::SkewPill { shadow_px } => (6.0, shadow_px, 0.0, [0.0; 4]),
             Mode::SearchRule => (7.0, 0.0, 0.0, [0.0; 4]),
             Mode::EmptyRail => (8.0, 0.0, 0.0, [0.0; 4]),
