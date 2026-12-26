@@ -1400,15 +1400,7 @@ impl App {
                         ref subtitle,
                         ref output,
                     } => {
-                        let output_key = match output {
-                            Some(name) => self
-                                .state
-                                .surfaces
-                                .iter()
-                                .find(|(_, s)| &s.output.name == name)
-                                .map(|(key, _)| *key),
-                            None => self.state.surfaces.keys().next().copied(),
-                        };
+                        let output_key = self.resolve_output(output.as_deref());
                         if output.is_some() && output_key.is_none() {
                             request.respond(Some("output-unavailable"));
                             return Task::none();
