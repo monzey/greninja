@@ -1121,6 +1121,7 @@ impl App {
                         if self.state.panel == Some((output, edge)) {
                             return self.act(Gesture::Dismiss);
                         }
+                        self.card_activate_serial += 1;
                         let task = self.act(Gesture::Open { output, edge });
                         return self.chase(output, task);
                     }
@@ -1142,6 +1143,7 @@ impl App {
                                 .cloned()
                         });
                         request.respond(None);
+                        self.card_activate_serial += 1;
                         let task = self.act(Gesture::Open {
                             output: output_key,
                             edge: Edge::Right,
@@ -1153,9 +1155,8 @@ impl App {
                             request.respond(Some("output-unavailable"));
                             return Task::none();
                         };
-                        if self.state.panel.is_some_and(|(key, _)| key != output) {
-                            self.cancel_pending_picker();
-                        }
+                        self.card_activate_serial += 1;
+                        self.cancel_pending_picker();
 
                         self.composing = false;
                         if let Some((old, _)) = self.input.replace((request, String::new())) {
@@ -1194,6 +1195,7 @@ impl App {
                                 return Task::none();
                             }
                         };
+                        self.card_activate_serial += 1;
                         self.cancel_pending_picker();
                         let now = std::time::Instant::now();
                         let mut panel_state = CardPanelState::new(parsed);
