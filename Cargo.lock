@@ -1351,6 +1351,7 @@ dependencies = [
  "chrono",
  "iced",
  "iced_layershell",
+ "iced_sessionlock",
  "iced_test",
  "png",
  "serde_json",
@@ -1453,7 +1454,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.58.0",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -1656,6 +1657,43 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b1442ccc30959cc48b3a624233521ef7f3bc3e06528b6fe306c3a775fbddc4fe"
 dependencies = [
  "iced_core",
+]
+
+[[package]]
+name = "iced_sessionlock"
+version = "0.19.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "519d0ba8279b4a2d9ce19bbc1824078135cc72c0dadf0dbb385c1507e0036f2f"
+dependencies = [
+ "futures",
+ "iced_core",
+ "iced_debug",
+ "iced_exdevtools",
+ "iced_futures",
+ "iced_graphics",
+ "iced_program",
+ "iced_renderer",
+ "iced_runtime",
+ "iced_sessionlock_macros",
+ "log",
+ "mundy",
+ "sessionlockev",
+ "thiserror 2.0.21",
+ "tracing",
+ "window_clipboard",
+]
+
+[[package]]
+name = "iced_sessionlock_macros"
+version = "0.19.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "90781dc072f99d859f0650b53da65cc8471289b22e53a6d5d5a523258c5d3331"
+dependencies = [
+ "darling",
+ "manyhow",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -3223,6 +3261,28 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "sessionlockev"
+version = "0.19.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a50dd03affe5176bca3e763ebfc3b68f423e0096b4c1c6662d598b103b64c3be"
+dependencies = [
+ "calloop 0.14.5",
+ "calloop-wayland-source 0.4.1",
+ "log",
+ "raw-window-handle",
+ "smithay-client-toolkit 0.20.0",
+ "tempfile",
+ "thiserror 2.0.21",
+ "waycrate_xkbkeycode",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-cursor",
+ "wayland-protocols",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

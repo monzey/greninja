@@ -59,6 +59,11 @@ fn cov_fill(d: f32) -> f32 {
     return 1.0 - smoothstep(-aa, aa, d);
 }
 
+fn ease_out3(x: f32) -> f32 {
+    let c = clamp(x, 0.0, 1.0);
+    return 1.0 - (1.0 - c) * (1.0 - c) * (1.0 - c);
+}
+
 fn cov_stroke(d: f32, width: f32) -> f32 {
     let sd = abs(d) - width * 0.5;
     let aa = max(fwidth(sd) * 0.5, 0.5);
@@ -773,6 +778,103 @@ fn apply_all_out_cutout(
         out = over(out, ink, cov_fill(d_sh) * alpha);
         let d_mk = sd_speed_marks(mp, band_w, band_h);
         out = over(out, tint, cov_fill(d_mk) * alpha);
+    } else if kind == 19 {
+        // LockRule: 3px tone rule + typing glint (searchTypeGlint) + PAM sweep (verifySweep)
+        // + 3 oblique 31deg speed marks. extra.x = sweep progress (< 0 = none).
+        let rule_y = size.y - 6.0 * s - line;
+        let d_rule = max(abs(p.y - (rule_y + line * 0.5)) - line * 0.5, max(-p.x, p.x - size.x));
+        let rule_cov = cov_fill(d_rule);
+        out = over(out, tint, rule_cov * alpha);
+
+        if slice_t > 0.0 && slice_t < 1.0 {
+            let gw = size.x * 0.36;
+            let gx = slice_t * gw * 1.9;
+            let gt = (p.x - gx) / max(gw, 1.0);
+            if gt >= 0.0 && gt <= 1.0 {
+                let tri = 1.0 - abs(2.0 * gt - 1.0);
+                out = over(out, vec3f(1.0), tri * (1.0 - slice_t) * 0.95 * rule_cov * alpha);
+            }
+        }
+
+        let sweep = u.extra.x;
+        if sweep >= 0.0 {
+            let sw = size.x * 0.42;
+            let sx = (-0.8 + 3.4 * sweep) * sw;
+            let st = (p.x - sx) / max(sw, 1.0);
+            if st >= 0.0 && st <= 1.0 {
+                var srgb = vec3f(1.0);
+                var sa = 0.0;
+                if st < 0.3333 {
+                    sa = st / 0.3333;
+                } else if st < 0.6667 {
+                    srgb = mix(vec3f(1.0), cyan, (st - 0.3333) / 0.3334);
+                    sa = 1.0;
+                } else {
+                    srgb = cyan;
+                    sa = 1.0 - (st - 0.6667) / 0.3333;
+                }
+                out = over(out, srgb, sa * rule_cov * alpha);
+            }
+        }
+
+        let band_w = 72.0 * s;
+        let band_h = 8.0 * s;
+        let origin = vec2f(size.x - band_w, rule_y + line - 3.0 * s);
+        let mp = p - origin;
+        let d_sh = sd_speed_marks(mp - vec2f(2.0 * s, 2.0 * s), band_w, band_h);
+        out = over(out, ink, cov_fill(d_sh) * alpha);
+        let d_mk = sd_speed_marks(mp, band_w, band_h);
+        out = over(out, tint, cov_fill(d_mk) * alpha);
+    } else if kind == 20 {
+        // LockPips: masked password glyphs, 11x18 parallelograms at -7deg with 2px ink shadow,
+        // pipSlashIn on new glyphs (white -> cyan -> tone, +8/-7 px offset, scale 1.28 -> 1)
+        // and the 3x28 caret. extra = (count, new_from, raw_t, caret_alpha), lit = eased t,
+        // pose.rgb = caret color, tint = glyph color.
+        let pip_w = 11.0 * s;
+        let pip_h = 18.0 * s;
+        let gap = 8.0 * s;
+        let lean = pip_h * LEAN;
+        let step = pip_w + gap;
+        let count = i32(u.extra.x + 0.5);
+        let new_from = i32(u.extra.y + 0.5);
+        let raw_t = clamp(u.extra.z, 0.0, 1.0);
+        let ease_t = clamp(lit, 0.0, 1.0);
+        let caret_a = u.extra.w;
+        let y0 = (size.y - pip_h) * 0.5;
+        let max_vis = i32(max(floor((size.x - 10.0 * s) / step), 0.0));
+        let shown = min(min(count, max_vis), 96);
+        let box_size = vec2f(pip_w + lean, pip_h);
+        for (var i = 0; i < shown; i = i + 1) {
+            var off = vec2f(0.0);
+            var sc = 1.0;
+            var pa = 1.0;
+            var prgb = tint;
+            if i >= new_from && raw_t < 1.0 {
+                let k = 1.0 - ease_t;
+                off = vec2f(8.0 * s, -7.0 * s) * k;
+                sc = 1.0 + 0.28 * k;
+                if raw_t < 0.45 {
+                    let f = ease_out3(raw_t / 0.45);
+                    pa = f;
+                    prgb = mix(vec3f(1.0), cyan, f);
+                } else {
+                    prgb = mix(cyan, tint, ease_out3((raw_t - 0.45) / 0.55));
+                }
+            }
+            let center = vec2f(f32(i) * step, y0) + box_size * 0.5 + off;
+            let q = (p - center) / sc + box_size * 0.5;
+            let d_sh = sd_para(q - vec2f(2.0 * s, 2.0 * s), box_size, 0.0) * sc;
+            out = over(out, ink, cov_fill(d_sh) * pa * alpha);
+            let d_pip = sd_para(q, box_size, 0.0) * sc;
+            out = over(out, prgb, cov_fill(d_pip) * pa * alpha);
+        }
+        if caret_a > 0.001 {
+            let cx = f32(shown) * step + 2.0 * s;
+            let ch = 28.0 * s;
+            let cy = (size.y - ch) * 0.5;
+            let d_c = max(max(cx - p.x, p.x - (cx + 3.0 * s)), max(cy - p.y, p.y - (cy + ch)));
+            out = over(out, u.pose.xyz, cov_fill(d_c) * caret_a * alpha);
+        }
     } else if kind == 8 {
         // EmptyRail: -7deg slanted vertical signal bar with smooth gradient + ink shadow.
         let bar_w = 4.0 * s;
@@ -1094,6 +1196,39 @@ fn apply_all_out_cutout(
                 a = 37.0 / 255.0;
             }
             out = over(out, rgb, a * vis);
+        } else if variant == 3 {
+            // Lock screen veil: dual radial gradients + vertical gradient matching prototype-source.html #veil
+            let uv = p / max(size, vec2f(1.0, 1.0));
+            // 1) linear-gradient(180deg, rgba(3,11,23,0.62) 0%, transparent 32%, transparent 72%, rgba(3,11,23,0.78) 100%)
+            let lin_a = select(
+                select(0.0, 0.78 * clamp((uv.y - 0.72) / 0.28, 0.0, 1.0), uv.y > 0.72),
+                0.62 * clamp(1.0 - uv.y / 0.32, 0.0, 1.0),
+                uv.y < 0.32,
+            );
+            out = over(out, ink, lin_a * vis);
+
+            // 2) radial-gradient(circle at 50% 48%, rgba(3,11,23,0.80) 0%, rgba(4,15,28,0.72) 48%, rgba(3,11,23,0.88) 100%)
+            let d_circ = length(p - vec2f(size.x * 0.50, size.y * 0.48))
+                / max(length(vec2f(size.x * 0.50, size.y * 0.52)), 1.0);
+            let mid_rgb = vec3f(4.0, 15.0, 28.0) / 255.0;
+            var r2_rgb: vec3f;
+            var r2_a: f32;
+            if d_circ < 0.48 {
+                let f = d_circ / 0.48;
+                r2_rgb = mix(ink, mid_rgb, f);
+                r2_a = mix(0.80, 0.72, f);
+            } else {
+                let f = clamp((d_circ - 0.48) / 0.52, 0.0, 1.0);
+                r2_rgb = mix(mid_rgb, ink, f);
+                r2_a = mix(0.72, 0.88, f);
+            }
+            out = over(out, r2_rgb, r2_a * vis);
+
+            // 3) radial-gradient(ellipse 60% 45% at 50% 34%, rgba(3,11,23,0.72) 0%, transparent 72%)
+            let e_pos = (uv - vec2f(0.50, 0.34)) / vec2f(0.60, 0.45);
+            let d_ell = length(e_pos);
+            let e_a = 0.72 * clamp(1.0 - d_ell / 0.72, 0.0, 1.0);
+            out = over(out, ink, e_a * vis);
         } else {
             // Launcher / CardPanel horizontal + vertical gradients
             let th = clamp(p.x / max(size.x, 1.0), 0.0, 1.0);
@@ -1197,6 +1332,42 @@ fn apply_all_out_cutout(
         }
         let stroke_rgb = mix(edge_rgb, tint, lit);
         out = over(out, stroke_rgb, cov_stroke(d_plate, line) * alpha);
+    } else if kind == 18 {
+        // LockBanner: -7deg card with 2px ink halo, -5px 5px ink shadow, 2px border,
+        // 5px left bar, and top-right 31deg 3-bar speed marks.
+        let half_line = line * 0.5;
+        let sh = 5.0 * s;
+        let d_sh = sd_para(p - vec2f(-sh, sh), size, inset) - half_line;
+        out = over(out, ink, cov_fill(d_sh) * alpha);
+
+        let d_halo = d - (half_line + 2.0 * scale);
+        out = over(out, ink, cov_fill(d_halo) * alpha);
+
+        let fill_rgb = u.extra.rgb;
+        let fill_a = u.extra.w;
+        out = over(out, fill_rgb, cov_fill(d) * fill_a * alpha);
+        out = over(out, tint, cov_stroke(d, line) * alpha);
+
+        let left_w = 5.0 * scale;
+        let left_at_y = inset + (size.y - inset - p.y) * LEAN;
+        let d_left_x = max(
+            (left_at_y - half_line - p.x) * COS7,
+            (p.x - (left_at_y - half_line + left_w)) * COS7,
+        );
+        let d_left_y = max(inset - half_line - p.y, p.y - (size.y - inset + half_line));
+        let d_left = max(d_left_x, d_left_y);
+        out = over(out, tint, cov_fill(d_left) * alpha);
+
+        // Top-right 31deg 3-bar speed marks
+        let band_w = 62.0 * s;
+        let band_h = 7.0 * s;
+        let top_y = inset - half_line - 3.5 * s;
+        let origin = vec2f(size.x - inset - 18.0 * s - band_w, top_y);
+        let mp = p - origin;
+        let d_mk_sh = sd_speed_marks(mp - vec2f(2.0 * s, 2.0 * s), band_w, band_h);
+        out = over(out, ink, cov_fill(d_mk_sh) * alpha);
+        let d_mk = sd_speed_marks(mp, band_w, band_h);
+        out = over(out, tint, cov_fill(d_mk) * alpha);
     }
 
     return out;

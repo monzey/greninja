@@ -20,7 +20,7 @@ Les métriques système (CPU et RAM via `sysinfo` avec historique court de 44
 avec repli `indisponible`, réseau Ethernet/Wi-Fi via `/sys/class/net` et
 `nmcli`, volume et sourdine PipeWire via `wpctl`) ne sont collectées que
 lorsque le panneau Système (`Edge::Top`) est ouvert, assurant zéro polling en
-arrière-plan au repos. La pochette reprend l’inclinaison de 7° des cartes. Les trois boutons de session demandent deux activations du même bouton en moins de quatre secondes, y compris pour le verrouillage (`hyprlock`). Redémarrer appelle `systemctl reboot` et Éteindre appelle `systemctl poweroff`. Échap annule la confirmation avant de fermer le panneau. Le changement de bouton, la perte de focus et la fermeture annulent aussi la demande. L’exécuteur de
+arrière-plan au repos. La pochette reprend l’inclinaison de 7° des cartes. Les trois boutons de session demandent deux activations du même bouton en moins de quatre secondes, y compris pour le verrouillage (`greninja lock`). Redémarrer appelle `systemctl reboot` et Éteindre appelle `systemctl poweroff`. Échap annule la confirmation avant de fermer le panneau. Le changement de bouton, la perte de focus et la fermeture annulent aussi la demande. L’exécuteur de
 commandes système est isolé derrière le trait `SystemExecutor` pour qu’aucun
 test ne puisse verrouiller, redémarrer, éteindre ou modifier le volume de
 l’hôte. La barre et les panneaux sont testés hors écran. Les panneaux
@@ -99,6 +99,15 @@ Valeurs acceptées pour `system_edge` et `spaces_edge` : `"top"`, `"bottom"`, `"
 `greninja input [--title TITRE] [--placeholder EXEMPLE] [--output NOM]` ouvre un champ centré sur une surface plein écran. Le champ reçoit le focus dès l’ouverture. Tu peux saisir du texte sans cliquer, puis valider avec Entrée. Le titre et le texte indicatif sont facultatifs. Les réglages du lanceur sont indépendants. Sur le socket, la commande `input` accepte les champs `title`, `placeholder` et éventuellement `output`.
 
 Entrée restitue sur la sortie standard une ligne JSON comme `{"value":"Été à Montréal"}`, en conservant la casse, les accents et les espaces. Échap, la fermeture du panneau et le remplacement de la demande renvoient `{"cancelled":true}`. La fenêtre libère le clavier à la fermeture. Le champ conserve la sélection et la navigation au clavier sans afficher le curseur clignotant. La touche I sert à naviguer dans la maquette HTML. Dans le shell, la commande ouvre directement le champ de saisie.
+
+### Écran de verrouillage (`greninja lock`)
+
+`greninja lock [--reduced-motion]` lance un processus autonome d'écran de verrouillage conforme à `docs/design/lock-screen/handoff.md` :
+
+- **Ancrage central fixe & rendu SDF** : la dalle de saisie reste fixe au centre vertical sur les 6 états (`idle`, `typing`, `caps-lock`, `error`, `verifying`, `unlocked`), sans saut de mise en page. En rendu GPU (`wgpu`), les glyphes masqués `-7°` (`LockPips`), le filet inférieur `3 px` + traits `31°` (`LockRule`), les pastilles/boutons `-7°` (`SkewPill`), les bandeaux `-7°` (`LockBanner`) et le voile/halftone (`Veil` variante 3) sont rendus par le shader SDF analytique `plate.wgsl` (`fwidth` + `smoothstep`, zéro crénelage) et les icônes Lucide sont rastérisées en cache 2× via `tiny-skia`.
+- **Animations du prototype** : frappe (`pipSlashIn` / `charSlashIn`, `searchTypeGlint`, `iconTick`, `caretBlink`), erreur et succès (`lockShake`, `fieldSlash`, `bannerIn`, transitions de teinte 180 ms et survols 120 ms) et vérification PAM (`verifySweep`, `dotPulse`), toutes désactivées en mouvement réduit.
+- **Authentification PAM asynchrone** : exécutée dans un worker bloquant dédié via `libpam.so.0` (service configurable par `GRENINJA_PAM_SERVICE`, sinon détection automatique dans `/etc/pam.d/` entre `greninja-lock`, `hyprlock` et `login`) et isolée derrière le trait `Authenticator` pour les tests hors écran. Après 3 échecs consécutifs, la saisie passe en verrouillage temporaire de 30 secondes.
+- **Protocole Wayland `ext-session-lock-v1` & multi-écrans** : basé sur `iced_sessionlock` (`ext-session-lock-v1`), il verrouille toutes les sorties Wayland côté compositeur (remplaçant `hyprlock`) ; le moniteur focalisé affiche la saisie et les autres écrans la vue verrouillée secondaire. `Entrée` soumet, `Échap` efface sans déverrouiller, le bouton œil bascule l'affichage en clair et le presse-papiers est désactivé pendant le verrouillage.
 
 ## Lancer volontairement
 

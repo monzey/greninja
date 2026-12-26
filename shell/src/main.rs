@@ -9,6 +9,7 @@ use greninja::{
         LiveAppRunner, LiveExternalPanelRunner,
     },
     ligne,
+    lock::{self, Authenticator, LockEffect, LockMessage, LockState, PamAuthenticator},
     media::Player,
     notifications::{
         self, CloseReason, DbusEvent, IncomingNotification, NotifAction, NotificationService,
@@ -2184,10 +2185,11 @@ fn run() -> Result<(), (u8, String)> {
     match command {
         Command::Help => {
             println!(
-                "greninja [--reduced-motion|--no-notifications-dbus|--help|--version|spaces [--output NOM]|system [--output NOM]|input [--title TITRE] [--placeholder EXEMPLE] [--output NOM]|launcher [--output NOM]|panel [ID] [--output NOM]|picker [--output NOM] [--spec JSON]|osd --kind volume|brightness --value <0..100> [--muted] [--subtitle TEXT] [--output NOM]|notify --title TITRE [--body CORPS] [--app NOM] [--urgency low|normal|critical] [--action CLE:LIBELLE] [--timeout MS]|dnd [on|off|toggle]|focus --output NOM|quit]\nLancement volontaire ; aucun autostart ni réglage Hyprland installé."
+                "greninja [--reduced-motion|--no-notifications-dbus|--help|--version|lock [--reduced-motion]|spaces [--output NOM]|system [--output NOM]|input [--title TITRE] [--placeholder EXEMPLE] [--output NOM]|launcher [--output NOM]|panel [ID] [--output NOM]|picker [--output NOM] [--spec JSON]|osd --kind volume|brightness --value <0..100> [--muted] [--subtitle TEXT] [--output NOM]|notify --title TITRE [--body CORPS] [--app NOM] [--urgency low|normal|critical] [--action CLE:LIBELLE] [--timeout MS]|dnd [on|off|toggle]|focus --output NOM|quit]\nLancement volontaire ; aucun autostart ni réglage Hyprland installé."
             );
             return Ok(());
         }
+        Command::Lock { reduced } => return run_lock(reduced),
         Command::Version => {
             println!("greninja {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
@@ -2375,4 +2377,178 @@ fn main() -> std::process::ExitCode {
             std::process::ExitCode::from(code)
         }
     }
+}
+
+#[iced_sessionlock::to_session_message]
+#[derive(Debug, Clone)]
+enum LockAppMessage {
+    Ui(LockMessage),
+    Native(window::Id, iced::Event),
+    Frame(std::time::Instant),
+    SecondTick,
+    FinishUnlock,
+}
+
+struct LockApp {
+    state: LockState,
+    design: Design,
+    clock: Clock,
+    auth: Arc<dyn Authenticator>,
+    primary_window: Option<window::Id>,
+}
+
+impl LockApp {
+    fn update(&mut self, msg: LockAppMessage) -> Task<LockAppMessage> {
+        let now = std::time::Instant::now();
+        match msg {
+            LockAppMessage::Ui(lock_msg) => {
+                let effect = self.state.apply(lock_msg, now);
+                match effect {
+                    LockEffect::None => Task::none(),
+                    LockEffect::Authenticate { user, password } => {
+                        lock::spawn_auth_task(Arc::clone(&self.auth), user, password)
+                            .map(LockAppMessage::Ui)
+                    }
+                    LockEffect::Unlocked => {
+                        if self.design.reduced {
+                            Task::done(LockAppMessage::UnLock)
+                        } else {
+                            Task::perform(tokio::time::sleep(Duration::from_millis(280)), |_| {
+                                LockAppMessage::FinishUnlock
+                            })
+                        }
+                    }
+                }
+            }
+            LockAppMessage::Native(id, iced::Event::Window(window::Event::Opened { .. })) => {
+                if self.primary_window.is_none() {
+                    self.primary_window = Some(id);
+                    iced::widget::operation::focus(lock::PASSWORD_INPUT_ID)
+                } else {
+                    Task::none()
+                }
+            }
+            LockAppMessage::Native(id, iced::Event::Window(window::Event::Focused)) => {
+                self.primary_window = Some(id);
+                iced::widget::operation::focus(lock::PASSWORD_INPUT_ID)
+            }
+            LockAppMessage::Native(
+                _,
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, .. }),
+            ) => match key.as_ref() {
+                iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape) => {
+                    self.state.apply(LockMessage::Clear, now);
+                    iced::widget::operation::focus(lock::PASSWORD_INPUT_ID)
+                }
+                iced::keyboard::Key::Named(iced::keyboard::key::Named::CapsLock) => {
+                    let next = !self.state.caps_lock;
+                    self.state.apply(LockMessage::CapsLockChanged(next), now);
+                    Task::none()
+                }
+                _ => Task::none(),
+            },
+            LockAppMessage::Native(_, _) => Task::none(),
+            LockAppMessage::Frame(t) => {
+                self.state.apply(LockMessage::Tick(t), t);
+                Task::none()
+            }
+            LockAppMessage::SecondTick => {
+                if self.clock.now()
+                    && let Some((h, m)) = self.clock.label.split_once(':')
+                {
+                    self.state.apply(
+                        LockMessage::ClockUpdated {
+                            hours: h.to_owned(),
+                            minutes: m.to_owned(),
+                            date: self.clock.date.to_lowercase(),
+                        },
+                        now,
+                    );
+                }
+                if self.state.is_locked_out() {
+                    self.state.apply(LockMessage::LockoutTick, now);
+                }
+                Task::none()
+            }
+            LockAppMessage::FinishUnlock | LockAppMessage::UnLock => {
+                Task::done(LockAppMessage::UnLock)
+            }
+        }
+    }
+
+    fn view(&self, id: window::Id) -> Element<'_, LockAppMessage> {
+        let is_primary = self.primary_window.is_none() || self.primary_window == Some(id);
+        if is_primary {
+            lock::view(&self.state, &self.design).map(LockAppMessage::Ui)
+        } else {
+            lock::view_secondary(&self.state, &self.design).map(LockAppMessage::Ui)
+        }
+    }
+
+    fn subscription(&self) -> Subscription<LockAppMessage> {
+        let mut subs = vec![
+            iced::time::every(Duration::from_secs(1)).map(|_| LockAppMessage::SecondTick),
+            event::listen_with(|ev, _, id| Some(LockAppMessage::Native(id, ev))),
+        ];
+        if self.state.is_animating() {
+            subs.push(window::frames().map(LockAppMessage::Frame));
+        } else if self.state.needs_blink() {
+            subs.push(iced::time::every(Duration::from_millis(120)).map(LockAppMessage::Frame));
+        }
+        Subscription::batch(subs)
+    }
+}
+
+fn run_lock(force_reduced: bool) -> Result<(), (u8, String)> {
+    let connection = wayland_client::Connection::connect_to_env()
+        .map_err(|e| (1, format!("Affichage Wayland indisponible : {e}")))?;
+    let mut design = Design::brand().map_err(|e| (1, e))?;
+    design.reduced = force_reduced;
+    design.gpu_aa = true;
+    let mut clock = Clock::default();
+    clock.now();
+    let mut state = LockState::from_system(force_reduced);
+    state.set_clock_from(&clock);
+    let app = Mutex::new(Some(LockApp {
+        state,
+        design,
+        clock,
+        auth: Arc::new(PamAuthenticator::default()),
+        primary_window: None,
+    }));
+    let mut settings = iced_sessionlock::Settings {
+        id: Some("greninja-lock".into()),
+        antialiasing: false,
+        with_connection: Some(connection),
+        default_font: iced::Font::with_name("Chakra Petch"),
+        ..iced_sessionlock::Settings::default()
+    };
+    let dir = std::env::var("GRENINJA_SANS_DIR")
+        .map_err(|_| (1, "Polices absentes ; lancer depuis devenv shell".into()))?;
+    fonts(std::path::Path::new(&dir), &mut settings.fonts).map_err(|e| (1, e))?;
+    iced_sessionlock::disable_clipboard();
+    iced_sessionlock::application(
+        move || {
+            (
+                app.lock().unwrap().take().expect("Single lock boot"),
+                Task::perform(
+                    async {
+                        let _ = ligne::city();
+                    },
+                    |_| LockAppMessage::SecondTick,
+                ),
+            )
+        },
+        LockApp::update,
+        LockApp::view,
+    )
+    .style(|_, _| iced::theme::Style {
+        background_color: iced::Color::BLACK,
+        text_color: iced::Color::WHITE,
+    })
+    .subscription(LockApp::subscription)
+    .settings(settings)
+    .run()
+    .map_err(|e| (1, e.to_string()))?;
+    Ok(())
 }

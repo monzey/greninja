@@ -40,7 +40,7 @@ impl SessionAction {
 
     pub fn command_spec(self) -> (&'static str, &'static [&'static str]) {
         match self {
-            Self::Lock => ("hyprlock", &[]),
+            Self::Lock => ("greninja", &["lock"]),
             Self::Reboot => ("systemctl", &["reboot"]),
             Self::PowerOff => ("systemctl", &["poweroff"]),
         }
@@ -278,7 +278,7 @@ pub trait MetricsSource: Send + Sync {
 }
 
 /// Exécuteur d'actions système injectable pour garantir qu'aucun test n'exécute
-/// `hyprlock`, `systemctl` ou `wpctl` sur la machine hôte.
+/// `greninja lock`, `systemctl` ou `wpctl` sur la machine hôte.
 pub trait SystemExecutor: Send + Sync {
     fn set_volume(&self, percent: u8) -> Result<(), String>;
     fn toggle_mute(&self) -> Result<(), String>;
@@ -404,7 +404,7 @@ fn pick_cpu_temperature(components: &Components) -> Option<f32> {
     fallback
 }
 
-/// Exécuteur Linux réel : `wpctl`, `hyprlock`, `systemctl`.
+/// Exécuteur Linux réel : `wpctl`, `greninja lock`, `systemctl`.
 #[derive(Debug, Default)]
 pub struct LiveExecutor;
 
@@ -422,11 +422,12 @@ impl SystemExecutor for LiveExecutor {
     fn run_session(&self, action: SessionAction) -> Result<(), String> {
         let (program, args) = action.command_spec();
         if matches!(action, SessionAction::Lock) {
-            Command::new(program)
+            let exe = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from(program));
+            Command::new(&exe)
                 .args(args)
                 .spawn()
                 .map(|_| ())
-                .map_err(|e| format!("{program} : {e}"))
+                .map_err(|e| format!("{} : {e}", exe.display()))
         } else {
             run_status(program, args)
         }

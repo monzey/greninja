@@ -1,0 +1,1307 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Greninja — Lock Screen (Milotic / Ligne de nuit)</title>
+<style>
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: italic;
+  font-weight: 900;
+  font-display: swap;
+  src: url('../ligne-de-nuit/fonts/barlowcondensed.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../ligne-de-nuit/fonts/chakrapetch.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../ligne-de-nuit/fonts/ibmplexmono.ttf') format('truetype');
+}
+
+:root {
+  /* Palette Ondée — tokens/brand.tokens.json */
+  --n1: #07121f;
+  --n2: #081623;
+  --n3: #0c1c2c;
+  --n4: #7192ab;
+  --n5: #a5bfd4;
+  --n6: #eefaff;
+  --ink: #030b17;
+  --accent: #45faff;
+  --accent-soft: rgba(69, 250, 255, 0.16);
+  --succes: #73f9bc;
+  --succes-soft: rgba(115, 249, 188, 0.14);
+  --warn: #ffbf65;
+  --warn-soft: rgba(255, 191, 101, 0.14);
+  --err: #ff887f;
+  --err-soft: rgba(255, 136, 127, 0.15);
+
+  /* Typographie */
+  --display: 'Barlow Condensed', sans-serif;
+  --ui: 'Chakra Petch', sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+
+  /* Mouvement */
+  --ease: cubic-bezier(.15, .82, .22, 1);
+  --t-feedback: 120ms;
+  --t-transition: 180ms;
+  --t-travel: 240ms;
+  --t-glint: 340ms;
+
+  /* Teinte dynamique de l'état courant */
+  --tone: var(--accent);
+}
+
+* {
+  box-sizing: border-box;
+  border-radius: 0;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--n1);
+  color: var(--n6);
+  font-family: var(--ui);
+  font-weight: 700;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ============================================================================
+   FOND ILLUSTRÉ + VOILE DE CONTRASTE + HALFTONE SUBTIL
+   ============================================================================ */
+#wall {
+  position: fixed;
+  inset: 0;
+  background: var(--n1) url('../ligne-de-nuit/assets/city.png') center / cover no-repeat;
+  z-index: 0;
+}
+
+#veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 34%, rgba(3, 11, 23, 0.72) 0%, transparent 72%),
+    radial-gradient(circle at 50% 48%, rgba(3, 11, 23, 0.80) 0%, rgba(4, 15, 28, 0.72) 48%, rgba(3, 11, 23, 0.88) 100%),
+    linear-gradient(180deg, rgba(3, 11, 23, 0.62) 0%, transparent 32%, transparent 72%, rgba(3, 11, 23, 0.78) 100%);
+}
+
+#veil::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(#7acee82b 1px, transparent 1px) 0 0 / 6px 6px;
+  mask-image: linear-gradient(25deg, black, transparent 55%, black);
+  pointer-events: none;
+}
+
+/* ============================================================================
+   SCÈNE LOCK SCREEN — INPUT CENTRÉ EN PLEIN MILIEU, HORLOGE AU-DESSUS, ERREUR DESSOUS
+   ============================================================================ */
+#lockscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+}
+
+#lockscreen[data-state="error"] {
+  --tone: var(--err);
+}
+
+#lockscreen[data-state="unlocked"] {
+  --tone: var(--succes);
+}
+
+.center-anchor {
+  position: relative;
+  width: min(46vw, 720px);
+}
+
+/* ---- HORLOGE & IDENTITÉ AU-DESSUS DU CHAMP CENTRÉ ---- */
+.clock-block {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 44px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  user-select: none;
+}
+
+.session-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 700 14px/1 var(--ui);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--tone);
+  margin-bottom: 10px;
+  text-shadow: 2px 2px 0 var(--ink), 0 0 12px rgba(3, 11, 23, 0.92);
+  transition: color var(--t-transition) var(--ease);
+}
+
+.session-eyebrow i {
+  display: grid;
+  place-items: center;
+}
+
+.session-eyebrow svg {
+  width: 15px;
+  height: 15px;
+  filter: drop-shadow(2px 2px 0 var(--ink));
+}
+
+.session-eyebrow .sep {
+  color: var(--n4);
+}
+
+.session-eyebrow .host {
+  color: var(--n6);
+}
+
+#clock {
+  display: block;
+  font: italic 900 clamp(120px, 10.6vw, 176px)/0.88 var(--display);
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--n6);
+  text-shadow: 6px 6px 0 var(--ink);
+  margin: 0;
+}
+
+#clock i {
+  font-style: italic;
+  color: var(--tone);
+  padding: 0 0.02em;
+  transition: color var(--t-transition) var(--ease);
+}
+
+#date {
+  margin-top: 12px;
+  font: 700 20px/1.2 var(--ui);
+  color: #e3f6ff;
+  text-shadow: 2px 2px 0 var(--ink);
+  letter-spacing: 0.01em;
+}
+
+/* ---- BLOC D'INPUT CENTRÉ (REPRIS DE system-input / launcher) ---- */
+#field {
+  position: relative;
+  width: 100%;
+  background: rgba(8, 22, 35, 0.96);
+  padding: 18px 28px 20px;
+  box-shadow:
+    -5px 5px 0 0 var(--ink),
+    0 18px 44px rgba(3, 11, 23, 0.74);
+  transition: background var(--t-transition) var(--ease);
+}
+
+#lockscreen[data-state="error"] #field {
+  background: rgba(24, 15, 24, 0.96);
+}
+
+#lockscreen[data-state="unlocked"] #field {
+  background: rgba(9, 28, 31, 0.96);
+}
+
+#field.shake {
+  animation: lockShake 260ms var(--ease) both;
+}
+
+@keyframes lockShake {
+  0%   { transform: translateX(0); }
+  20%  { transform: translateX(-9px); }
+  45%  { transform: translateX(8px); }
+  70%  { transform: translateX(-5px); }
+  100% { transform: translateX(0); }
+}
+
+/* Lame diagonale rapide en erreur / succès */
+#field.slash::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(108deg, transparent 20%, var(--tone) 48%, transparent 76%);
+  opacity: 0;
+  animation: fieldSlash 280ms var(--ease) both;
+}
+
+@keyframes fieldSlash {
+  0%   { transform: translateX(-60%); opacity: 0.32; }
+  100% { transform: translateX(60%); opacity: 0; }
+}
+
+/* Ligne de saisie ouverte dans #field (filet inférieur 3 px + 3 traits à 31°) */
+.search-wrap {
+  position: relative;
+  height: 58px;
+  padding: 0 2px 6px 0;
+  border-bottom: 3px solid var(--tone);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  transition: border-color var(--t-transition) var(--ease);
+}
+
+/* Signature 3 traits obliques à 31° posés à droite du filet inférieur */
+.search-wrap::before {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  right: 0;
+  bottom: -6px;
+  width: 72px;
+  height: 8px;
+  transform: skewX(-31deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0 7%,
+    var(--tone) 7% 11%,
+    var(--ink) 11% 15%,
+    var(--tone) 15% 23%,
+    var(--ink) 23% 27%,
+    var(--tone) 27%
+  );
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+/* Reflet nerveux le long du filet inférieur à chaque frappe */
+.search-wrap.typing::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  bottom: -3px;
+  left: 0;
+  width: 36%;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #ffffff, transparent);
+  animation: searchTypeGlint 220ms var(--ease) both;
+}
+
+/* Balayage continu en vérification PAM */
+#lockscreen[data-state="verifying"] .search-wrap::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  bottom: -3px;
+  left: 0;
+  width: 42%;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #ffffff, var(--accent), transparent);
+  animation: verifySweep 900ms linear infinite;
+}
+
+@keyframes searchTypeGlint {
+  from { transform: translateX(0); opacity: 0.95; }
+  to   { transform: translateX(190%); opacity: 0; }
+}
+
+@keyframes verifySweep {
+  from { transform: translateX(-80%); }
+  to   { transform: translateX(260%); }
+}
+
+.input-icon {
+  color: var(--tone);
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: color var(--t-transition) var(--ease);
+}
+
+.input-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.search-wrap.typing .input-icon {
+  animation: iconTick 160ms var(--ease) both;
+}
+
+@keyframes iconTick {
+  0%   { transform: scale(1); }
+  45%  { transform: scale(1.18) rotate(-6deg); }
+  100% { transform: scale(1); }
+}
+
+/* Zone de saisie + miroir cinétique */
+.pass-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+#password {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  font: italic 900 32px/1.1 var(--display);
+  letter-spacing: -0.01em;
+  color: transparent;
+  caret-color: transparent;
+  outline: none;
+  background: transparent;
+}
+
+#password.revealed-caret {
+  caret-color: var(--tone);
+}
+
+#password::placeholder {
+  color: var(--n4);
+  opacity: 0.78;
+  text-transform: uppercase;
+  font: italic 900 32px/1.1 var(--display);
+  letter-spacing: -0.015em;
+}
+
+#password::selection {
+  background: rgba(69, 250, 255, 0.28);
+  color: transparent;
+}
+
+#pass-mirror {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+#pass-mirror.revealed {
+  gap: 0;
+  font: italic 900 32px/1.1 var(--display);
+  letter-spacing: -0.01em;
+  color: var(--n6);
+  text-shadow: 3px 3px 0 var(--ink);
+  white-space: pre;
+}
+
+/* Glyphe masqué Milotic : barre oblique nette -7° (coins droits) */
+#pass-mirror .pip {
+  display: inline-block;
+  width: 11px;
+  height: 18px;
+  flex-shrink: 0;
+  background: var(--n6);
+  transform: skewX(-7deg);
+  box-shadow: 2px 2px 0 var(--ink);
+  transition: background var(--t-feedback) var(--ease);
+}
+
+#lockscreen[data-state="error"] #pass-mirror .pip {
+  background: var(--err);
+}
+
+#lockscreen[data-state="unlocked"] #pass-mirror .pip {
+  background: var(--succes);
+}
+
+#pass-mirror .pip.ch-new {
+  animation: pipSlashIn 180ms var(--ease) both;
+}
+
+#pass-mirror .ch {
+  display: inline-block;
+}
+
+#pass-mirror .ch.ch-new {
+  animation: charSlashIn 180ms var(--ease) both;
+}
+
+@keyframes pipSlashIn {
+  0% {
+    opacity: 0;
+    background: #ffffff;
+    transform: skewX(-7deg) translateY(-7px) translateX(8px) scale(1.28);
+  }
+  45% {
+    opacity: 1;
+    background: var(--accent);
+  }
+  100% {
+    opacity: 1;
+    background: var(--n6);
+    transform: skewX(-7deg) translateY(0) translateX(0) scale(1);
+  }
+}
+
+@keyframes charSlashIn {
+  0% {
+    opacity: 0;
+    color: #ffffff;
+    transform: translateY(-7px) translateX(8px) scale(1.22);
+  }
+  45% {
+    opacity: 1;
+    color: var(--accent);
+  }
+  100% {
+    opacity: 1;
+    color: var(--n6);
+    transform: translateY(0) translateX(0) scale(1);
+  }
+}
+
+/* Curseur visuel déterministe (pour captures hors-focus clavier) */
+.fake-caret {
+  display: inline-block;
+  width: 3px;
+  height: 28px;
+  background: var(--tone);
+  margin-left: 2px;
+  flex-shrink: 0;
+  animation: caretBlink 1.1s steps(1) infinite;
+}
+
+@keyframes caretBlink {
+  0%, 55% { opacity: 1; }
+  56%, 100% { opacity: 0.15; }
+}
+
+#lockscreen[data-state="verifying"] .fake-caret,
+#lockscreen[data-state="unlocked"] .fake-caret {
+  display: none;
+}
+
+/* Contrôles à droite de la ligne d'input (alignés -7°) */
+.input-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+#caps-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--warn-soft);
+  border: 1px solid var(--warn);
+  color: var(--warn);
+  font: 500 12px/1 var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  transform: skewX(-7deg);
+}
+
+#caps-badge > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transform: skewX(7deg);
+}
+
+#caps-badge svg {
+  width: 13px;
+  height: 13px;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  background: var(--n3);
+  border: 1px solid var(--n4);
+  color: var(--n5);
+  transform: skewX(-7deg);
+  transition: background var(--t-feedback) var(--ease), color var(--t-feedback) var(--ease), border-color var(--t-feedback) var(--ease);
+}
+
+.icon-btn svg {
+  width: 16px;
+  height: 16px;
+  transform: skewX(7deg);
+}
+
+.icon-btn:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--n1);
+}
+
+#submit-btn {
+  width: 40px;
+  border-color: var(--tone);
+  color: var(--tone);
+}
+
+#submit-btn.ready {
+  background: var(--tone);
+  border-color: var(--tone);
+  color: var(--n1);
+}
+
+#submit-btn.ready:hover {
+  background: var(--n6);
+  border-color: var(--n6);
+  color: var(--n1);
+}
+
+#lockscreen[data-state="verifying"] .icon-btn,
+#lockscreen[data-state="unlocked"] .icon-btn {
+  pointer-events: none;
+  opacity: 0.65;
+}
+
+/* ---- ZONE FEEDBACK / ERREUR SOUS LE CHAMP (POSITION ABSOLUE = ZÉRO LAYOUT SHIFT) ---- */
+.feedback-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 18px);
+}
+
+/* Bandeau d'erreur stylisé Milotic (-7°, bordure gauche 5 px corail, 3 traits 31°) */
+#error-banner {
+  position: relative;
+  background: rgba(34, 17, 25, 0.96);
+  border: 2px solid var(--err);
+  border-left: 5px solid var(--err);
+  transform: skewX(-7deg);
+  padding: 14px 20px;
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -5px 5px 0 0 var(--ink),
+    0 14px 32px rgba(3, 11, 23, 0.72);
+  animation: bannerIn 200ms var(--ease) both;
+}
+
+#error-banner::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  right: 14px;
+  top: -6px;
+  width: 62px;
+  height: 7px;
+  transform: skewX(-24deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0 7%,
+    var(--err) 7% 11%,
+    var(--ink) 11% 15%,
+    var(--err) 15% 23%,
+    var(--ink) 23% 27%,
+    var(--err) 27%
+  );
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.banner-inner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  transform: skewX(7deg);
+}
+
+.banner-tile {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--err-soft);
+  border: 2px solid var(--err);
+  color: var(--err);
+}
+
+.banner-tile svg {
+  width: 20px;
+  height: 20px;
+}
+
+.banner-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.banner-title {
+  font: italic 900 22px/1 var(--display);
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--err);
+}
+
+.banner-detail {
+  margin-top: 4px;
+  font: 500 13px/1.3 var(--mono);
+  color: var(--n6);
+}
+
+.attempt-pill {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  background: var(--err-soft);
+  border: 1px solid var(--err);
+  font: 500 12px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--err);
+  white-space: nowrap;
+}
+
+/* Bandeau de vérification PAM (surface Milotic -7° cyan, cohérent avec error/unlocked) */
+#verify-banner {
+  position: relative;
+  background: rgba(8, 22, 35, 0.96);
+  border: 2px solid var(--accent);
+  border-left: 5px solid var(--accent);
+  transform: skewX(-7deg);
+  padding: 14px 20px;
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -5px 5px 0 0 var(--ink),
+    0 14px 32px rgba(3, 11, 23, 0.72);
+  animation: bannerIn 200ms var(--ease) both;
+}
+
+#verify-banner::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  right: 14px;
+  top: -6px;
+  width: 62px;
+  height: 7px;
+  transform: skewX(-24deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0 7%,
+    var(--accent) 7% 11%,
+    var(--ink) 11% 15%,
+    var(--accent) 15% 23%,
+    var(--ink) 23% 27%,
+    var(--accent) 27%
+  );
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+#verify-banner .banner-tile {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+#verify-banner .banner-title {
+  color: var(--accent);
+}
+
+.verify-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  font: 500 12px/1 var(--mono);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.verify-dot {
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  animation: dotPulse 700ms var(--ease) infinite alternate;
+}
+
+@keyframes dotPulse {
+  from { opacity: 0.35; }
+  to   { opacity: 1; }
+}
+
+/* Bandeau de succès (déverrouillage accepté) */
+#success-banner {
+  position: relative;
+  background: rgba(10, 30, 31, 0.96);
+  border: 2px solid var(--succes);
+  border-left: 5px solid var(--succes);
+  transform: skewX(-7deg);
+  padding: 14px 20px;
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -5px 5px 0 0 var(--ink),
+    0 14px 32px rgba(3, 11, 23, 0.72);
+  animation: bannerIn 200ms var(--ease) both;
+}
+
+#success-banner::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  right: 14px;
+  top: -6px;
+  width: 62px;
+  height: 7px;
+  transform: skewX(-24deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0 7%,
+    var(--succes) 7% 11%,
+    var(--ink) 11% 15%,
+    var(--succes) 15% 23%,
+    var(--ink) 23% 27%,
+    var(--succes) 27%
+  );
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+#success-banner .banner-tile {
+  background: var(--succes-soft);
+  border-color: var(--succes);
+  color: var(--succes);
+}
+
+#success-banner .banner-title {
+  color: var(--succes);
+}
+
+@keyframes bannerIn {
+  from {
+    opacity: 0;
+    transform: skewX(-7deg) translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: skewX(-7deg) translateY(0);
+  }
+}
+
+/* ============================================================================
+   PIED DE PAGE MINIMAL (SANS CONTENEUR — COMME LE LANCEUR)
+   ============================================================================ */
+.footer-left {
+  position: fixed;
+  left: 34px;
+  bottom: 26px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font: 500 13px/1 var(--mono);
+  color: var(--n5);
+  text-shadow: 2px 2px 0 var(--ink);
+}
+
+.kbd-layout {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  background: rgba(8, 22, 35, 0.85);
+  border: 1px solid #3c5970;
+  color: var(--n6);
+  transform: skewX(-7deg);
+}
+
+.kbd-layout > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transform: skewX(7deg);
+}
+
+.kbd-layout svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
+.footer-hints {
+  position: fixed;
+  right: 34px;
+  bottom: 26px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font: 500 13px/1 var(--mono);
+  color: var(--n5);
+  text-shadow: 2px 2px 0 var(--ink);
+}
+
+.hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hint kbd {
+  padding: 4px 8px;
+  background: rgba(8, 22, 35, 0.88);
+  border: 1px solid #3c5970;
+  color: var(--n6);
+  font: 500 12px/1 var(--mono);
+}
+
+/* Réduction du mouvement */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+</style>
+</head>
+<body>
+<div id="wall" aria-hidden="true"></div>
+<div id="veil" aria-hidden="true"></div>
+
+<main id="lockscreen" data-state="idle" data-smeargle-id="lockscreen" aria-label="Écran de verrouillage">
+  <div class="center-anchor">
+    <!-- Horloge & identité de session -->
+    <header class="clock-block" data-smeargle-id="clock-block">
+      <div class="session-eyebrow">
+        <i id="eyebrow-icon" data-icon="lock" data-size="15"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+  <path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg></i>
+        <span>MONZEY</span>
+        <span class="sep">//</span>
+        <span class="host">GARDEVOIR</span>
+      </div>
+      <time id="clock" datetime="17:43">17<i>:</i>43</time>
+      <div id="date">samedi 26 décembre 2026</div>
+    </header>
+
+    <!-- Champ mot de passe centré en plein milieu -->
+    <form id="field" data-smeargle-id="password-field" autocomplete="off" novalidate>
+      <div class="search-wrap" id="search-wrap" data-smeargle-id="password-input-line">
+        <span class="input-icon" id="lock-icon" aria-hidden="true">
+          <i id="icon-locked" data-icon="lock-keyhole" data-size="22"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="16" r="1" />
+  <rect x="3" y="10" width="18" height="12" rx="2" />
+  <path d="M7 10V7a5 5 0 0 1 10 0v3" /></svg></i>
+          <i id="icon-error" data-icon="shield-alert" data-size="22" hidden><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+  <path d="M12 8v4" />
+  <path d="M12 16h.01" /></svg></i>
+          <i id="icon-unlocked" data-icon="lock-keyhole-open" data-size="22" hidden><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="16" r="1" />
+  <rect width="18" height="12" x="3" y="10" rx="2" />
+  <path d="M7 10V7a5 5 0 0 1 9.33-2.5" /></svg></i>
+        </span>
+
+        <div class="pass-stage">
+          <div id="pass-mirror" aria-hidden="true"></div>
+          <input
+            id="password"
+            type="password"
+            placeholder="Mot de passe…"
+            aria-label="Mot de passe de la session"
+            autocomplete="current-password"
+            spellcheck="false"
+            autofocus
+          >
+        </div>
+
+        <div class="input-actions">
+          <span id="caps-badge" data-smeargle-id="caps-lock-badge" hidden role="status">
+            <span><i data-icon="triangle-alert" data-size="13"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+  <path d="M12 9v4" />
+  <path d="M12 17h.01" /></svg></i> VERR. MAJ</span>
+          </span>
+          <button type="button" id="reveal-btn" class="icon-btn" data-smeargle-id="reveal-btn" aria-label="Afficher le mot de passe" aria-pressed="false">
+            <i id="eye-show" data-icon="eye" data-size="16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+  <circle cx="12" cy="12" r="3" /></svg></i>
+            <i id="eye-hide" data-icon="eye-off" data-size="16" hidden><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49" />
+  <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+  <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+  <path d="m2 2 20 20" /></svg></i>
+          </button>
+          <button type="submit" id="submit-btn" class="icon-btn" data-smeargle-id="submit-btn" aria-label="Déverrouiller">
+            <i data-icon="arrow-right" data-size="16"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" />
+  <path d="m12 5 7 7-7 7" /></svg></i>
+          </button>
+        </div>
+      </div>
+    </form>
+
+    <!-- Slot d'erreur / statut sous le champ (sans décaler le champ centré) -->
+    <div class="feedback-slot" aria-live="polite">
+      <div id="error-banner" data-smeargle-id="error-banner" role="alert" hidden>
+        <div class="banner-inner">
+          <div class="banner-tile" aria-hidden="true">
+            <i data-icon="shield-alert" data-size="20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+  <path d="M12 8v4" />
+  <path d="M12 16h.01" /></svg></i>
+          </div>
+          <div class="banner-copy">
+            <div class="banner-title" id="error-title">Mot de passe incorrect</div>
+            <div class="banner-detail" id="error-detail">Échec d'authentification PAM · Réessayez</div>
+          </div>
+          <div class="attempt-pill" id="attempt-pill">1 / 3</div>
+        </div>
+      </div>
+
+      <div id="verify-banner" data-smeargle-id="verify-banner" hidden>
+        <div class="banner-inner">
+          <div class="banner-tile" aria-hidden="true">
+            <i data-icon="lock-keyhole" data-size="20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="16" r="1" />
+  <rect x="3" y="10" width="18" height="12" rx="2" />
+  <path d="M7 10V7a5 5 0 0 1 10 0v3" /></svg></i>
+          </div>
+          <div class="banner-copy">
+            <div class="banner-title">Vérification PAM</div>
+            <div class="banner-detail">Authentification de monzey en cours…</div>
+          </div>
+          <div class="verify-pill">
+            <span class="verify-dot" aria-hidden="true"></span>
+            <span>PAM</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="success-banner" data-smeargle-id="success-banner" hidden>
+        <div class="banner-inner">
+          <div class="banner-tile" aria-hidden="true">
+            <i data-icon="lock-keyhole-open" data-size="20"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="16" r="1" />
+  <rect width="18" height="12" x="3" y="10" rx="2" />
+  <path d="M7 10V7a5 5 0 0 1 9.33-2.5" /></svg></i>
+          </div>
+          <div class="banner-copy">
+            <div class="banner-title">Session déverrouillée</div>
+            <div class="banner-detail">Authentification confirmée · Retour au bureau</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div class="footer-left" data-smeargle-id="footer-layout">
+  <span class="kbd-layout">
+    <span><i data-icon="keyboard" data-size="14"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 8h.01" />
+  <path d="M12 12h.01" />
+  <path d="M14 8h.01" />
+  <path d="M16 12h.01" />
+  <path d="M18 8h.01" />
+  <path d="M6 8h.01" />
+  <path d="M7 16h10" />
+  <path d="M8 12h.01" />
+  <rect width="20" height="16" x="2" y="4" rx="2" /></svg></i> FR</span>
+  </span>
+  <span id="footer-status">Session verrouillée</span>
+</div>
+
+<div class="footer-hints" data-smeargle-id="footer-hints">
+  <span class="hint"><kbd>Entrée</kbd> Déverrouiller</span>
+  <span class="hint"><kbd>Échap</kbd> Effacer</span>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const root = $('#lockscreen');
+const field = $('#field');
+const wrap = $('#search-wrap');
+const input = $('#password');
+const mirror = $('#pass-mirror');
+const capsBadge = $('#caps-badge');
+const revealBtn = $('#reveal-btn');
+const submitBtn = $('#submit-btn');
+const errorBanner = $('#error-banner');
+const errorTitle = $('#error-title');
+const errorDetail = $('#error-detail');
+const attemptPill = $('#attempt-pill');
+const verifyBanner = $('#verify-banner');
+const successBanner = $('#success-banner');
+const footerStatus = $('#footer-status');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+let revealed = false;
+let attempts = 0;
+let verifyTimer = null;
+let showFakeCaret = false;
+
+function syncIcons(state) {
+  $('#icon-locked').hidden = state === 'error' || state === 'unlocked';
+  $('#icon-error').hidden = state !== 'error';
+  $('#icon-unlocked').hidden = state !== 'unlocked';
+}
+
+function renderMirror(animate) {
+  const val = input.value;
+  mirror.classList.toggle('revealed', revealed);
+  submitBtn.classList.toggle('ready', val.length > 0);
+
+  const prevCount = mirror.querySelectorAll('.pip, .ch').length;
+  mirror.innerHTML = '';
+
+  if (revealed) {
+    const chars = Array.from(val);
+    chars.forEach((ch, idx) => {
+      const span = document.createElement('span');
+      span.className = animate && idx >= prevCount ? 'ch ch-new' : 'ch';
+      span.textContent = ch;
+      mirror.appendChild(span);
+    });
+  } else {
+    const count = Array.from(val).length;
+    for (let i = 0; i < count; i++) {
+      const pip = document.createElement('span');
+      pip.className = animate && i >= prevCount ? 'pip ch-new' : 'pip';
+      mirror.appendChild(pip);
+    }
+  }
+
+  if (!revealed && showFakeCaret && val.length > 0 && root.dataset.state !== 'error' && root.dataset.state !== 'verifying' && root.dataset.state !== 'unlocked') {
+    const caret = document.createElement('span');
+    caret.className = 'fake-caret';
+    mirror.appendChild(caret);
+  }
+}
+
+function triggerTypingGlint() {
+  if (reduced.matches) return;
+  wrap.classList.remove('typing');
+  void wrap.offsetWidth;
+  wrap.classList.add('typing');
+}
+
+function triggerFieldFeedback(shake) {
+  if (reduced.matches) return;
+  field.classList.remove('shake', 'slash');
+  void field.offsetWidth;
+  if (shake) field.classList.add('shake');
+  field.classList.add('slash');
+}
+
+function setState(state, opts = {}) {
+  clearTimeout(verifyTimer);
+  root.dataset.state = state;
+  syncIcons(state);
+
+  errorBanner.hidden = state !== 'error';
+  verifyBanner.hidden = state !== 'verifying';
+  successBanner.hidden = state !== 'unlocked';
+
+  input.disabled = state === 'verifying' || state === 'unlocked';
+
+  if (typeof opts.caps === 'boolean') {
+    capsBadge.hidden = !opts.caps;
+  }
+  if (typeof opts.value === 'string') {
+    input.value = opts.value;
+  }
+  if (typeof opts.revealed === 'boolean') {
+    revealed = opts.revealed;
+    input.type = revealed ? 'text' : 'password';
+    input.classList.toggle('revealed-caret', revealed);
+    $('#eye-show').hidden = revealed;
+    $('#eye-hide').hidden = !revealed;
+    revealBtn.setAttribute('aria-pressed', String(revealed));
+  }
+  if (typeof opts.fakeCaret === 'boolean') {
+    showFakeCaret = opts.fakeCaret;
+  }
+  if (state === 'unlocked') {
+    footerStatus.textContent = 'Session déverrouillée';
+    footerStatus.style.color = 'var(--succes)';
+  } else if (state === 'verifying') {
+    footerStatus.textContent = 'Authentification…';
+    footerStatus.style.color = 'var(--accent)';
+  } else {
+    footerStatus.textContent = 'Session verrouillée';
+    footerStatus.style.color = '';
+  }
+  if (state === 'error') {
+    const n = opts.attempt ?? Math.max(1, attempts);
+    errorTitle.textContent = opts.title || (n >= 3 ? 'Compte temporairement verrouillé' : 'Mot de passe incorrect');
+    errorDetail.textContent = opts.detail || (n >= 3
+      ? 'Trop de tentatives échouées · Patientez 30 s avant de réessayer'
+      : 'Échec d\'authentification PAM · Vérifiez votre saisie');
+    attemptPill.textContent = `${n} / 3`;
+  }
+
+  renderMirror(false);
+}
+
+input.addEventListener('input', () => {
+  showFakeCaret = true;
+  if (root.dataset.state === 'error') {
+    setState('typing');
+  } else if (root.dataset.state === 'idle' && input.value.length > 0) {
+    root.dataset.state = 'typing';
+  } else if (input.value.length === 0) {
+    root.dataset.state = 'idle';
+  }
+  renderMirror(!reduced.matches);
+  triggerTypingGlint();
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'F5') {
+    e.preventDefault();
+    window.__setLockState('typing');
+    return;
+  }
+  if (e.key === 'F6') {
+    e.preventDefault();
+    window.__setLockState('caps-lock');
+    return;
+  }
+  if (e.key === 'F7') {
+    e.preventDefault();
+    window.__setLockState('verifying');
+    return;
+  }
+  if (e.key === 'F8') {
+    e.preventDefault();
+    window.__setLockState('unlocked');
+    return;
+  }
+  if (e.key === 'F9') {
+    e.preventDefault();
+    window.__setLockState('error');
+    return;
+  }
+  if (e.getModifierState) {
+    const caps = e.getModifierState('CapsLock');
+    if (caps !== !capsBadge.hidden && !window.__lockDemoState) {
+      capsBadge.hidden = !caps;
+    }
+  }
+  if (e.key === 'Escape' && root.dataset.state !== 'verifying' && root.dataset.state !== 'unlocked') {
+    input.value = '';
+    setState('idle', { value: '' });
+    input.focus();
+  }
+});
+
+revealBtn.addEventListener('click', () => {
+  setState(root.dataset.state, { revealed: !revealed });
+  input.focus();
+});
+
+field.addEventListener('submit', e => {
+  e.preventDefault();
+  if (root.dataset.state === 'verifying' || root.dataset.state === 'unlocked') return;
+  const val = input.value;
+  if (!val) {
+    triggerFieldFeedback(true);
+    return;
+  }
+  setState('verifying');
+  verifyTimer = setTimeout(() => {
+    if (val === 'greninja' || val === 'milotic') {
+      attempts = 0;
+      setState('unlocked');
+      triggerFieldFeedback(false);
+    } else {
+      attempts = Math.min(3, attempts + 1);
+      setState('error', { attempt: attempts });
+      triggerFieldFeedback(true);
+      input.focus();
+      input.select();
+    }
+  }, 520);
+});
+
+// Horloge déterministe pour les captures (17:43) ou live si ?live=1
+const params = new URLSearchParams(location.search);
+if (params.get('live') === '1') {
+  const tick = () => {
+    const now = new Date();
+    const hm = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    $('#clock').innerHTML = hm.replace(':', '<i>:</i>');
+    $('#clock').dateTime = hm;
+    $('#date').textContent = now.toLocaleDateString('fr-FR', {
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+    });
+  };
+  tick();
+  setInterval(tick, 10000);
+}
+
+// API de pilotage pour smeargle capture
+window.__setLockState = (preset) => {
+  window.__lockDemoState = preset;
+  switch (preset) {
+    case 'idle':
+      setState('idle', { value: '', caps: false, revealed: false, fakeCaret: false });
+      break;
+    case 'typing':
+      setState('typing', { value: 'greninja42', caps: false, revealed: false, fakeCaret: true });
+      break;
+    case 'caps-lock':
+      setState('typing', { value: 'GRENINJA', caps: true, revealed: false, fakeCaret: true });
+      break;
+    case 'error':
+      attempts = 1;
+      setState('error', { value: 'mauvaismdp', caps: false, revealed: false, fakeCaret: false, attempt: 1 });
+      break;
+    case 'verifying':
+      setState('verifying', { value: 'greninja42', caps: false, revealed: false, fakeCaret: false });
+      break;
+    case 'unlocked':
+      setState('unlocked', { value: 'greninja', caps: false, revealed: false, fakeCaret: false });
+      break;
+  }
+};
+
+const initial = params.get('state');
+if (initial) {
+  window.__setLockState(initial);
+}
+</script>
+</body>
+</html>

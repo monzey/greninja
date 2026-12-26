@@ -41,6 +41,9 @@ pub enum Command {
         timeout_ms: Option<i32>,
     },
     Dnd(Option<bool>),
+    Lock {
+        reduced: bool,
+    },
     Quit,
 }
 fn parse_osd(args: &[&str]) -> Result<Command, String> {
@@ -187,6 +190,8 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         ["dnd"] | ["dnd", "toggle"] => Ok(Command::Dnd(None)),
         ["dnd", "on"] => Ok(Command::Dnd(Some(true))),
         ["dnd", "off"] => Ok(Command::Dnd(Some(false))),
+        ["lock"] => Ok(Command::Lock { reduced: false }),
+        ["lock", "--reduced-motion"] => Ok(Command::Lock { reduced: true }),
         ["spaces"] => Ok(Command::Spaces(None)),
         ["spaces", "--output", name] if !name.is_empty() => {
             Ok(Command::Spaces(Some((*name).into())))

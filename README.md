@@ -15,9 +15,10 @@
 Greninja remplace les composants d'un shell de bureau Hyprland par un binaire natif unique, pilotable au clavier, aux bords d'écran (`wlr-layer-shell`) et par CLI/socket :
 
 - **Sélecteur d'espaces de travail** — Bord gauche ou `greninja spaces` : cartes inclinées `-7°` rendues par shader WGSL SDF analytique, portraits, fenêtres Hyprland confirmées par IPC et navigation clavier (`Tab`, flèches, `1–5`, `Entrée`, `Échap`).
-- **Panneau Système** — Bord haut ou `greninja system` : horloge/date, métriques temps réel CPU/RAM (`sysinfo`), GPU (NVIDIA et Intel/AMD DRM), réseau, contrôle volume PipeWire (`wpctl`) et actions session (`hyprlock`, redémarrage, extinction avec confirmation intégrée pour les trois actions).
+- **Panneau Système** — Bord haut ou `greninja system` : horloge/date, métriques temps réel CPU/RAM (`sysinfo`), GPU (NVIDIA et Intel/AMD DRM), réseau, contrôle volume PipeWire (`wpctl`) et actions session (`greninja lock`, redémarrage, extinction avec confirmation intégrée pour les trois actions).
 - **Lanceur & Picker générique** — Bord bas / `greninja launcher` pour rechercher applications `.desktop` et fenêtres Hyprland ; bord droit / `greninja picker` pour ouvrir une palette générique alimentée en JSON par n'importe quel outil externe (ex. Openvide) ou `~/.config/greninja/panels.json`.
 - **OSD & Notifications natives** — `greninja osd` (volume/luminosité, transparent aux événements) et démon DBus `org.freedesktop.Notifications` (`zbus`) avec urgence, actions inline et mode Ne pas déranger (`greninja dnd`).
+- **Écran de verrouillage natif** — `greninja lock [--reduced-motion]` (`ext-session-lock-v1` via `iced_sessionlock`) : remplace `hyprlock`, horloge et identité de session centrées, dalle de saisie fixe sans saut vertical, glyphes masqués `-7°`, bandeaux d'état (`Vérification PAM`, `Mot de passe incorrect` avec verrouillage temporaire `3 / 3`, `Session déverrouillée`) et authentification PAM asynchrone (`libpam.so.0`).
 - **Rendu GPU sobre au repos** — Shaders WGSL (`Ligne.wgsl` + `plate.wgsl`), 0 % CPU/GPU lorsque les panneaux sont fermés, respect de la préférence système `reduced-motion`.
 
 ### Navigation rapide
@@ -63,6 +64,7 @@ greninja notify --title "Build" --body "Terminé" --urgency normal
 greninja dnd toggle
 
 # Contrôle
+greninja lock
 greninja focus --output DP-1
 greninja quit
 ```
@@ -85,3 +87,4 @@ devenv shell -- cargo run --release -p greninja
 Les sources visuelles et maquettes de référence vivent dans `tokens/brand.tokens.json`, `.agents/skills/brand-director/references/` et `docs/design/`.
 
 La [maquette Système et saisie](docs/design/system-input/handoff.md) sert de référence pour le lecteur MPRIS, les cartes réseau et audio, les confirmations et la commande `input`. [Inventaire des fonctions et contrat de saisie](shell/README.md#inventaire-système-et-saisie).
+La [maquette Écran de verrouillage](docs/design/lock-screen/handoff.md) sert de référence pour `greninja lock` (6 états, ancrage central fixe, glyphes `-7°` et authentification PAM).

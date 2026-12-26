@@ -149,6 +149,21 @@ pub enum Mode {
         base: Color,
         edge: Color,
     },
+    LockBanner {
+        bg: Color,
+    },
+    /// Lock screen rule: `sweep` < 0 disables the PAM sweep.
+    LockRule {
+        sweep: f32,
+    },
+    /// Lock screen masked glyphs. `pose` (border, slice, edge, brightness) = caret RGBA.
+    LockPips {
+        count: f32,
+        new_from: f32,
+        raw_t: f32,
+        eased_t: f32,
+        caret: f32,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -404,6 +419,15 @@ impl shader::Primitive for PlatePrimitive {
                 base,
                 edge,
             } => (17.0, lit, direction, [edge.r, edge.g, edge.b, base.a]),
+            Mode::LockBanner { bg } => (18.0, 0.0, 0.0, [bg.r, bg.g, bg.b, bg.a]),
+            Mode::LockRule { sweep } => (19.0, 0.0, 0.0, [sweep, 0.0, 0.0, 0.0]),
+            Mode::LockPips {
+                count,
+                new_from,
+                raw_t,
+                eased_t,
+                caret,
+            } => (20.0, eased_t, 0.0, [count, new_from, raw_t, caret]),
         };
         let (pose_x, pose_y, pose_z, pose_w) = match p.mode {
             Mode::TransportPlate { base, .. } => (base.r, base.g, base.b, base.a),
