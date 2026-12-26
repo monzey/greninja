@@ -2714,7 +2714,7 @@ pub(crate) fn search_rule_widget<'a, M: 'static>(
             s,
             inset: 0.0,
             line: 3.0 * s,
-            alpha: 1.0,
+            alpha: accent.a,
             border: 0.0,
             slice: typing.unwrap_or(0.0),
             edge: 0.0,

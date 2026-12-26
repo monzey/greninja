@@ -4196,6 +4196,9 @@ pub fn input(
                 }),
         );
         let alpha = motion.backdrop_close_visibility() * motion.panel_fade();
+        if alpha <= 0.01 {
+            return idle_layer();
+        }
         let background = iced::widget::image(ligne::city())
             .content_fit(iced::ContentFit::Cover)
             .width(Fill)
@@ -4207,6 +4210,9 @@ pub fn input(
             .style(move |_| {
                 container::background(iced::color!(0x030b17).scale_alpha(0.74 * alpha))
             });
+        if field_alpha <= 0.02 {
+            return stack![background, shade].into();
+        }
         let offset = if d.reduced {
             0.
         } else {
