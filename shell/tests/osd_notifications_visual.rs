@@ -343,3 +343,107 @@ fn wgpu_lot4_osd_notifications_candidates_1920() {
     );
     save_png(&dir, "lot4-dnd-active-1920.png", &shot_dnd);
 }
+
+#[test]
+fn long_notifications_overlay() {
+    if support::isolated("long_notifications_overlay") {
+        return;
+    }
+    let mut design = Design::brand().unwrap();
+    design.reduced = true;
+    let now = Instant::now();
+    for font in support::settings().fonts {
+        iced_test::renderer::graphics::text::font_system()
+            .write()
+            .unwrap()
+            .load_font(font);
+    }
+    let mut store = NotificationStore::default();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/visual-candidates");
+    std::fs::create_dir_all(&dir).unwrap();
+    for i in 0..3 {
+        store.notify(IncomingNotification {
+            app_name: "Messagerie de l’équipe de développement".into(),
+            summary: "Publication des résultats de la compilation sur le serveur de développement".into(),
+            body: "Compilation terminée. Les rapports sont disponibles dans le dossier de sortie.\n".repeat(10),
+            urgency: if i == 2 {Urgency::Critical} else {Urgency::Normal},
+            time_label: Some("12:45".into()),
+            ..Default::default()
+        }, now);
+    }
+    for (count, name) in ["compact", "expanded", "scroll", "left", "right"]
+        .into_iter()
+        .enumerate()
+    {
+        if count == 4 {
+            store.swipe_move(640.0, now);
+        } else if count == 3 {
+            store.swipe_start(store.items[0].id, 500.0, now);
+            store.swipe_move(0.0, now);
+            assert_eq!(
+                store.swipe.as_ref().unwrap().dx,
+                -notifications::SWIPE_LEFT_MAX
+            );
+        } else if count > 0 {
+            store.toggle_expanded(store.items[count - 1].id, now, true);
+        }
+        store.set_settled_for_snapshot();
+        let shot = support::render(
+            notifications::overlay_view(&store, &design),
+            600.,
+            900.,
+            1.,
+            None,
+        );
+        if count == 4 {
+            // Le fond doit être dessiné jusqu’au dernier pixel de la surface.
+            let pixel = |x: usize| &shot.rgba[(240 * 600 + x) * 4..][..3];
+            assert_eq!(pixel(599), pixel(570));
+            assert_ne!(pixel(599), &[0, 0, 0]);
+        }
+        save_png(&dir, &format!("notifications-{name}.png"), &shot);
+        if count == 2 {
+            use iced::{Event, mouse};
+            let mut ui = support::ui(notifications::overlay_view(&store, &design), 600., 900.);
+            ui.point_at(iced::Point::new(280., 210.));
+            let wheel = |y| {
+                Event::Mouse(mouse::Event::WheelScrolled {
+                    delta: mouse::ScrollDelta::Lines { x: 0., y },
+                })
+            };
+            // Le premier cran atteint la fin du texte, le second celle de la pile.
+            let states = ui.simulate([wheel(-30.), wheel(-30.), wheel(-30.)]);
+            assert_eq!(
+                states,
+                [
+                    iced::event::Status::Captured,
+                    iced::event::Status::Captured,
+                    iced::event::Status::Ignored
+                ]
+            );
+        }
+        if count == 1 {
+            use iced::{Event, mouse, window};
+            design.reduced = false;
+            let mut ui = support::ui(notifications::overlay_view(&store, &design), 600., 600.);
+            ui.point_at(iced::Point::new(280., 100.));
+            let start = ui.find("URGENT").unwrap().bounds().y;
+            ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+                delta: mouse::ScrollDelta::Lines { x: 0., y: -1. },
+            })]);
+            let now = Instant::now();
+            let mut y_at = |ms| {
+                ui.simulate([Event::Window(window::Event::RedrawRequested(
+                    now + std::time::Duration::from_millis(ms),
+                ))]);
+                ui.find("URGENT").unwrap().bounds().y
+            };
+            let mid = y_at(50);
+            let end = y_at(210);
+            assert!(start > mid && mid > end, "{start} → {mid} → {end}");
+            assert!((start - end - 48.).abs() < 0.1);
+            drop(ui);
+            design.reduced = true;
+        }
+    }
+}

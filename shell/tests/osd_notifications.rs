@@ -590,3 +590,34 @@ fn dbus_notifications_isolated_on_private_bus_and_graceful_fallback() {
         task2.abort();
     });
 }
+
+#[test]
+fn long_notifications_reflow_pause_and_resume() {
+    let now = Instant::now();
+    let mut store = NotificationStore::default();
+    let notify = |body: &str| IncomingNotification {
+        summary: "Journal".into(),
+        body: body.into(),
+        expire_timeout_ms: Some(5000),
+        ..Default::default()
+    };
+    store.notify(notify("é"), now);
+    let short = store.overlay_input_height();
+    let (id, _) = store.notify(notify("un\ndeux\ntrois\nquatre"), now);
+    store.set_settled_for_snapshot();
+    let folded = store.overlay_input_height();
+    assert!(folded > short);
+    let previous_y = store.items[1].y_to;
+    store.toggle_expanded(id, now, true);
+    assert!(store.items[1].y_to > previous_y);
+    assert!(store.overlay_input_height() > folded);
+    store.tick_timeouts(6000, now + Duration::from_secs(6));
+    assert_eq!(store.items[0].elapsed_ms, 0);
+    store.toggle_expanded(id, now + Duration::from_secs(6), true);
+    assert_eq!(
+        store
+            .tick_timeouts(5000, now + Duration::from_secs(11))
+            .len(),
+        1
+    );
+}

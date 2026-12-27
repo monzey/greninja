@@ -61,3 +61,26 @@ Points d'ancrage dans le dépôt :
 - `shell/src/tokens.rs`, `shell/src/motif.rs`, `shell/src/motion.rs`, `shell/src/plate.wgsl`, `shell/src/plate_shader.rs` : tokens Ondée, motif 3 traits `31°`, primitives inclinées `-7°` SDF.
 - `shell/src/wayland.rs` & `shell/src/main.rs` : surfaces `layer-shell` dédiées (couche `Overlay`, sans prise de focus clavier pour OSD et toasts, ancrage bas-centre pour OSD et haut-droite pour la pile).
 - Nouveaux modules : `shell/src/osd.rs` (sources audio PipeWire/wpctl + backlight/brightnessctl) et `shell/src/notifications.rs` (démon D-Bus `org.freedesktop.Notifications`, actions, timeouts, mode DND).
+
+---
+
+## 5. Révision — textes longs, pile pleine hauteur, glissement gauche
+
+Références : `long-text-sheet.png` (pile repliée, une carte étendue, deux cartes étendues avec défilement, glissement gauche), `long-text-final.png`, `long-text-prototype.html` (sans icônes inlinées ; source lisible).
+
+### Textes longs
+1. Titre et corps en **pleine largeur** sous l'en-tête (plus de retrait de 44 px sous la tuile).
+2. Titre : 21 px, ou 18 px au-delà de 38 caractères ; **2 lignes max** replié.
+3. Corps replié : **3 lignes max** avec `…`. Bascule `+ VOIR PLUS` / `− RÉDUIRE` (IBM Plex Mono 10.5, accent, `#FF887F` sur urgente) alignée à droite du pied de carte, sur la rangée des actions s'il y en a.
+4. Corps étendu : bloc `#0C1C2C` à 65 %, filet gauche 2 px `#7192AB` à 60 % (erreur sur urgente), texte `#CFE0EE`, sauts de ligne conservés, hauteur max 12 lignes (≈ 236 px) puis défilement interne. Étendre une carte met son timeout en pause.
+5. Nom d'app tronqué par `…` pour garder l'heure et `×` visibles.
+6. Géométrie −7° : le rectangle droit inscrit dans une carte de hauteur `h` perd `h·tan 7°` de largeur. La boîte d'une carte s'élargit vers la gauche de `h·tan 7°` (bord haut-droit commun à toute la pile) et le contenu reçoit ce retrait à gauche et à droite.
+7. La hauteur d'une carte vient du retour à la ligne réel (IBM Plex Mono à chasse fixe), pas d'une estimation par longueur.
+
+### Pile pleine hauteur
+- Surface `Anchor::Top | Bottom | Right`, hauteur 0 (étirée), marges 12 px haut et bas ; au-delà de la hauteur de l'écran, la pile défile verticalement sans barre visible, avec la transition de 200 ms du sélecteur d’espaces.
+
+### Glissement gauche
+- Résistance douce bornée à −28 px ; réserve gauche dans la surface pour que la carte la plus haute ne soit jamais rognée.
+
+Finitions non traitées : retour visuel pendant la saisie du glissement gauche ; zigzag des bords gauches quand une carte étendue est très haute (conséquence de l'ancrage haut-droit).

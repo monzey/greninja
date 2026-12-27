@@ -75,11 +75,11 @@ pub fn osd_surface(output: String) -> NewLayerShellSettings {
 /// Surface dédiée à la pile de notifications (haut-droite, Layer::Overlay, sans focus clavier).
 pub fn notifications_surface(output: String) -> NewLayerShellSettings {
     NewLayerShellSettings {
-        size: Some((500, 780)),
+        size: Some((crate::notifications::NOTIF_SURFACE_WIDTH, 0)),
         layer: Layer::Overlay,
-        anchor: Anchor::Top | Anchor::Right,
+        anchor: Anchor::Top | Anchor::Bottom | Anchor::Right,
         exclusive_zone: Some(0),
-        margin: Some((12, 0, 0, 0)),
+        margin: Some((12, 0, 12, 0)),
         keyboard_interactivity: KeyboardInteractivity::None,
         output_option: OutputOption::OutputName(output),
         events_transparent: false,

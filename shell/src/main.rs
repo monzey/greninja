@@ -1156,7 +1156,7 @@ impl App {
                 };
                 let callback = iced_layershell::actions::ActionCallback::new(move |region| {
                     if h > 0 {
-                        region.add(0, 0, 500, h);
+                        region.add(0, 0, notifications::NOTIF_SURFACE_WIDTH as i32, h);
                     }
                 });
                 Task::done(Message::SetInputRegion { id, callback })
@@ -2098,6 +2098,10 @@ impl App {
                     }
                     notifications::Message::HoverControl(ctrl) => {
                         self.notifications.set_hovered_control(ctrl);
+                    }
+                    notifications::Message::ToggleExpand(id) => {
+                        self.notifications
+                            .toggle_expanded(id, now, self.design.reduced);
                     }
                     notifications::Message::SwipeStart(id) => {
                         let x = self.notifications.last_cursor_x;

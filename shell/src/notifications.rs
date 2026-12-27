@@ -2,12 +2,12 @@
 //! Pile de toasts Layer::Overlay (haut-droite, exclusive_zone: 0, sans focus clavier),
 //! démon D-Bus zbus avec dégradation propre si un autre démon (ex. Caelestia) possède déjà le nom.
 use crate::{
-    motion::cubic,
+    motion::{Transition, cubic},
     plate_shader::{Mode, PlateProgram},
     tokens::Design,
 };
 use iced::{
-    Alignment, Color, Element, Length, Padding, Point, Rectangle, Size, Subscription,
+    Alignment, Color, Element, Length, Padding, Pixels, Point, Rectangle, Size, Subscription,
     advanced::{
         Clipboard, Layout, Shell, Widget, layout, renderer,
         widget::{Operation, Tree},
@@ -15,8 +15,9 @@ use iced::{
     futures::SinkExt,
     mouse,
     widget::{
-        Canvas, Space, canvas, column, container, mouse_area, rich_text, row, shader, span, stack,
-        text,
+        Canvas, Space, canvas, column, container, mouse_area, rich_text, row, scrollable, shader,
+        span, stack, text,
+        text::{LineHeight, Wrapping},
     },
 };
 use std::{
@@ -37,6 +38,13 @@ pub const NOTIF_STACK_WIDTH: f32 = 424.0;
 pub const NOTIF_BLEED: f32 = 14.0;
 pub const NOTIF_TOP_OFFSET: f32 = 26.0;
 pub const NOTIF_RIGHT_OFFSET: f32 = 30.0;
+/// Largeur logique de la surface Wayland des notifications (étirée en hauteur).
+pub const NOTIF_SURFACE_WIDTH: u32 = 600;
+/// Réserve à gauche de la pile : élargissement −7° des cartes hautes + glissement gauche.
+pub const NOTIF_RESERVE_LEFT: f32 = 108.0;
+// La marge droite est incluse dans le calque de dessin pour le balayage.
+/// Recul maximal (px) d'une carte tirée vers la gauche (résistance douce bornée).
+pub const SWIPE_LEFT_MAX: f32 = 28.0;
 
 const LEAN: f32 = 0.122_784_56; // tan(7 deg)
 const TAN31: f32 = 0.600_860_6; // tan(31 deg)
@@ -52,7 +60,7 @@ const TOAST_SWIPE_LEAVE_DURATION: f64 = 0.155;
 const TOAST_SWIPE_RETURN_DURATION: f64 = 0.180;
 const TOAST_HOVER_DURATION: f64 = 0.180;
 const TOAST_FLIP_DURATION: f64 = 0.200;
-const TOAST_SLIDE_PAD: f32 = 30.0;
+
 pub const SWIPE_THRESHOLD: f32 = 105.0;
 pub const SWIPE_FLICK_MIN_DX: f32 = 48.0;
 pub const SWIPE_FLICK_VX_PX_PER_MS: f32 = 0.55;
@@ -156,6 +164,7 @@ pub enum HoveredControl {
     ClearAll,
     Close(u32),
     Action(u32, String),
+    Expand(u32),
 }
 
 #[derive(Debug, Clone)]
@@ -182,6 +191,9 @@ pub struct Notification {
     pub elapsed_ms: u64,
     pub elapsed_secs: f64,
     pub hovered: bool,
+    /// Corps long affiché en entier (met le timeout en pause, comme le survol).
+    pub expanded: bool,
+    layout: ToastLayout,
     pub hover_from: f32,
     pub hover_to: f32,
     pub hover_start: Option<Instant>,
@@ -366,6 +378,7 @@ pub enum Message {
     Hover(u32, bool),
     HoverControl(Option<HoveredControl>),
     SwipeStart(u32),
+    ToggleExpand(u32),
     ToggleDnd,
     ClearAll,
 }
@@ -442,6 +455,7 @@ impl NotificationStore {
         };
 
         let notif = Notification {
+            layout: ToastLayout::new(&incoming),
             id,
             app_name: if incoming.app_name.trim().is_empty() {
                 "Système".into()
@@ -457,6 +471,7 @@ impl NotificationStore {
             elapsed_ms: 0,
             elapsed_secs: 0.0,
             hovered: false,
+            expanded: false,
             hover_from: 0.0,
             hover_to: 0.0,
             hover_start: None,
@@ -693,6 +708,15 @@ impl NotificationStore {
         self.hovered_control = control;
     }
 
+    /// Bascule l'affichage complet d'une notification longue et réorganise la pile.
+    pub fn toggle_expanded(&mut self, id: u32, now: Instant, reduced: bool) {
+        self.now = now;
+        if let Some(n) = self.items.iter_mut().find(|n| n.id == id) {
+            n.expanded = !n.expanded;
+            self.recompute_targets(now, reduced);
+        }
+    }
+
     pub fn swipe_start(&mut self, id: u32, x: f32, now: Instant) {
         self.now = now;
         self.last_cursor_x = x;
@@ -720,8 +744,12 @@ impl NotificationStore {
         self.last_cursor_x = x;
         if let Some(s) = &mut self.swipe {
             let raw_dx = x - s.start_x;
-            // Suivi 1:1 vers la droite, résistance douce vers la gauche
-            s.dx = if raw_dx >= 0.0 { raw_dx } else { raw_dx * 0.22 };
+            // Suivi 1:1 vers la droite, résistance douce et bornée vers la gauche
+            s.dx = if raw_dx >= 0.0 {
+                raw_dx
+            } else {
+                (raw_dx * 0.22).max(-SWIPE_LEFT_MAX)
+            };
             let dt_ms = now
                 .saturating_duration_since(s.last_t)
                 .as_secs_f32()
@@ -815,6 +843,7 @@ impl NotificationStore {
                 && n.urgency != Urgency::Critical
                 && n.expire_timeout_ms > 0
                 && !n.hovered
+                && !n.expanded
         })
     }
 
@@ -910,7 +939,12 @@ impl NotificationStore {
                 return true;
             }
 
-            if is_vis && n.urgency != Urgency::Critical && n.expire_timeout_ms > 0 && !n.hovered {
+            if is_vis
+                && n.urgency != Urgency::Critical
+                && n.expire_timeout_ms > 0
+                && !n.hovered
+                && !n.expanded
+            {
                 n.elapsed_secs += dt_secs;
                 n.elapsed_ms = (n.elapsed_secs * 1000.0).round() as u64;
                 if n.elapsed_ms >= n.expire_timeout_ms {
@@ -947,7 +981,12 @@ impl NotificationStore {
             if is_vis {
                 vis_seen += 1;
             }
-            if !is_vis || n.urgency == Urgency::Critical || n.expire_timeout_ms == 0 || n.hovered {
+            if !is_vis
+                || n.urgency == Urgency::Critical
+                || n.expire_timeout_ms == 0
+                || n.hovered
+                || n.expanded
+            {
                 return true;
             }
             n.elapsed_ms = n.elapsed_ms.saturating_add(dt_ms);
@@ -1613,24 +1652,186 @@ fn dnd_banner_view<'a>(store: &NotificationStore, design: &Design) -> Element<'a
         .into()
 }
 
+// La pente empiète sur le texte. Réserver le retrait de la plus haute
+// carte repliée évite que la mesure dépende de sa propre hauteur.
+const PREVIEW_WIDTH: f32 = NOTIF_STACK_WIDTH - 42.0 - 240.0 * LEAN;
+const BODY_LINE: f32 = 18.0;
+
+#[derive(Debug, Clone)]
+struct ToastLayout {
+    app: String,
+    title: String,
+    title_size: f32,
+    title_height: f32,
+    preview: String,
+    preview_height: f32,
+    detail_height: f32,
+    truncated: bool,
+}
+
+// Mesurer avec le même moteur et les mêmes paramètres que le widget Text.
+// La recherche dichotomique ne s'exécute qu'à la réception d'un texte trop long.
+fn preview(
+    value: &str,
+    font: iced::Font,
+    size: f32,
+    line: f32,
+    width: f32,
+    limit: usize,
+) -> (String, f32, bool) {
+    use iced::advanced::text::{self as layout, Paragraph, Renderer};
+    let measure = |content: &str| {
+        <iced::Renderer as Renderer>::Paragraph::with_text(layout::Text {
+            content,
+            font,
+            size: Pixels(size),
+            line_height: LineHeight::Absolute(Pixels(line)),
+            bounds: Size::new(width, f32::INFINITY),
+            align_x: layout::Alignment::Default,
+            align_y: iced::alignment::Vertical::Top,
+            shaping: layout::Shaping::Advanced,
+            wrapping: Wrapping::WordOrGlyph,
+        })
+        .min_height()
+    };
+    let height = measure(value);
+    let max = line * limit as f32;
+    if height <= max {
+        return (value.to_owned(), height, false);
+    }
+    let ends: Vec<_> = value.char_indices().map(|(i, _)| i).collect();
+    let count = ends.partition_point(|&i| measure(&format!("{}…", value[..i].trim_end())) <= max);
+    let short = format!("{}…", value[..ends[count.saturating_sub(1)]].trim_end());
+    (short, height, true)
+}
+
+impl ToastLayout {
+    fn new(incoming: &IncomingNotification) -> Self {
+        use crate::tokens::brand_font;
+        let summary = &incoming.summary;
+        let body = &incoming.body;
+        let name = if incoming.app_name.trim().is_empty() {
+            "Système"
+        } else {
+            &incoming.app_name
+        };
+        let app = preview(
+            &name.to_uppercase().replace(['\n', '\r'], " "),
+            brand_font("Chakra Petch", 700, false),
+            12.0,
+            16.0,
+            if incoming.urgency == Urgency::Critical {
+                150.0
+            } else {
+                214.0
+            },
+            1,
+        )
+        .0;
+        let size = if summary.chars().count() > 38 {
+            18.0
+        } else {
+            21.0
+        };
+        let (title, title_height, title_cut) = preview(
+            &summary.to_uppercase(),
+            brand_font("Barlow Condensed", 900, true),
+            size,
+            24.0,
+            PREVIEW_WIDTH,
+            2,
+        );
+        let (preview, body_height, body_cut) = preview(
+            body,
+            brand_font("IBM Plex Mono", 500, false),
+            12.5,
+            BODY_LINE,
+            PREVIEW_WIDTH,
+            3,
+        );
+        Self {
+            app,
+            title,
+            title_size: size,
+            title_height,
+            preview,
+            preview_height: body_height.min(3.0 * BODY_LINE),
+            detail_height: if title_cut {
+                12.0 * BODY_LINE
+            } else {
+                body_height.min(12.0 * BODY_LINE)
+            },
+            truncated: title_cut || body_cut,
+        }
+    }
+}
+
 fn toast_height(notif: &Notification) -> f32 {
-    let mut h = 34.0 + 13.0 + 12.0 + 8.0; // header + padding + gap
-    h += 24.0; // title
-    if !notif.body.is_empty() {
-        // Estime 1 ou 2 lignes selon la longueur du texte mono
-        let lines = if notif.body.len() > 44 { 2.0 } else { 1.0 };
-        h += 4.0 + lines * 18.0;
+    let layout = &notif.layout;
+    let mut h = 34.0 + 13.0 + 12.0 + 8.0;
+    if notif.expanded {
+        h += 20.0 + layout.detail_height;
+        if layout.title_height <= 48.0 {
+            h += layout.title_height + 4.0;
+        }
+    } else {
+        h += layout.title_height.min(48.0);
+    }
+    if !notif.expanded && !notif.body.is_empty() {
+        h += 4.0 + layout.preview_height;
     }
     if notif.urgency == Urgency::Critical {
-        h += 18.0; // note "SANS TIMEOUT AUTOMATIQUE · ACTION REQUISE"
+        h += 18.0;
+    } else {
+        h += 4.0;
     }
-    if !notif.actions.is_empty() {
-        h += 38.0; // rangée de boutons inline
-    }
-    if notif.urgency != Urgency::Critical {
-        h += 4.0; // barre de timeout 2px
+    if !notif.actions.is_empty() || layout.truncated {
+        h += 38.0;
     }
     h
+}
+
+// Même courbe et même durée que le sélecteur d'espaces. La cible accumule
+// les crans successifs même quand la transition précédente est en cours.
+struct ScrollMotion {
+    origin: Instant,
+    offset: Transition,
+    position: f32,
+}
+
+impl ScrollMotion {
+    fn new() -> Self {
+        Self {
+            origin: Instant::now(),
+            offset: Transition::new(0.0),
+            position: 0.0,
+        }
+    }
+
+    fn advance(&mut self, now: Instant, max: f32, delta: f32, reduced: bool) -> bool {
+        let t = now.saturating_duration_since(self.origin).as_secs_f64();
+        let target = (self.offset.target() - delta).clamp(0.0, max);
+        let moved = target != self.offset.target();
+        if moved || (reduced && self.position != target) {
+            self.offset.retarget(target, t, 0.200, EASE_OUT, reduced);
+        }
+        self.position = self.offset.value(t).min(max);
+        moved
+    }
+}
+
+fn vertical_scroll<'a>(
+    content: impl Into<Element<'a, Message>>,
+    height: Length,
+    reduced: bool,
+) -> Element<'a, Message> {
+    Element::new(RigidTranslate {
+        content: content.into(),
+        origin: Point::ORIGIN,
+        size: Size::new(Length::Fill, height),
+        scroll: true,
+        reduced,
+    })
 }
 
 fn toast_view<'a>(
@@ -1662,8 +1863,10 @@ fn toast_view<'a>(
         a: 0.16 * alpha,
     };
 
+    let layout = &notif.layout;
     let card_h = toast_height(notif);
-    let total_w = NOTIF_STACK_WIDTH + 2.0 * NOTIF_BLEED;
+    let lean = card_h * LEAN;
+    let total_w = NOTIF_STACK_WIDTH + lean + 2.0 * NOTIF_BLEED;
     let total_h = card_h + 2.0 * NOTIF_BLEED;
     let timeout_progress = notif.timeout_progress();
 
@@ -1735,9 +1938,11 @@ fn toast_view<'a>(
         with_alpha(design.muted, alpha)
     };
     let mut head_meta = row![
-        text(notif.app_name.to_uppercase())
+        text(layout.app.clone())
+            .shaping(text::Shaping::Advanced)
             .font(design.control_font)
             .size(12)
+            .wrapping(Wrapping::None)
             .color(app_name_color),
     ]
     .spacing(8)
@@ -1827,23 +2032,73 @@ fn toast_view<'a>(
         .align_y(Alignment::Center)
         .width(Length::Fill);
 
-    // Titre + corps + note critique
-    let mut content_col = column![
-        text(notif.summary.to_uppercase())
+    let title = |label: String| {
+        text(label)
             .font(design.display_font)
-            .size(22)
-            .color(with_alpha(design.text, alpha)),
-    ]
-    .spacing(4)
-    .width(Length::Fill);
-
-    if !notif.body.is_empty() {
+            .size(layout.title_size)
+            .line_height(LineHeight::Absolute(Pixels(24.0)))
+            .shaping(text::Shaping::Advanced)
+            .wrapping(Wrapping::WordOrGlyph)
+            .color(with_alpha(design.text, alpha))
+    };
+    let body = |label: String, color| {
+        text(label)
+            .font(design.mono_font)
+            .size(12.5)
+            .line_height(LineHeight::Absolute(Pixels(BODY_LINE)))
+            .shaping(text::Shaping::Advanced)
+            .wrapping(Wrapping::WordOrGlyph)
+            .color(color)
+    };
+    let mut content_col = column![].spacing(4).width(Length::Fill);
+    if !notif.expanded || layout.title_height <= 48.0 {
+        content_col = content_col.push(title(layout.title.clone()));
+    }
+    if notif.expanded {
+        let mut details = column![].width(Length::Fill);
+        if layout.title_height > 48.0 {
+            details = details.push(title(notif.summary.to_uppercase()));
+        }
+        if !notif.body.is_empty() {
+            details = details.push(body(
+                notif.body.clone(),
+                Color::from_rgba8(207, 224, 238, alpha),
+            ));
+        }
+        let edge = if is_urgent {
+            design.error
+        } else {
+            Color::from_rgb8(113, 146, 171)
+        };
+        let block = container(vertical_scroll(
+            details,
+            Length::Fixed(layout.detail_height),
+            design.reduced,
+        ))
+        .padding(10)
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Color::from_rgba8(12, 28, 44, 0.65 * alpha).into()),
+            ..Default::default()
+        });
         content_col = content_col.push(
-            text(notif.body.clone())
-                .font(design.mono_font)
-                .size(12.5)
-                .color(with_alpha(design.muted, alpha)),
+            row![
+                container(Space::new())
+                    .width(2)
+                    .height(Length::Fill)
+                    .style(move |_| container::Style {
+                        background: Some(with_alpha(edge, 0.6 * alpha).into()),
+                        ..Default::default()
+                    }),
+                block
+            ]
+            .height(20.0 + layout.detail_height),
         );
+    } else if !notif.body.is_empty() {
+        content_col = content_col.push(body(
+            layout.preview.clone(),
+            with_alpha(design.muted, alpha),
+        ));
     }
 
     if is_urgent {
@@ -1855,17 +2110,8 @@ fn toast_view<'a>(
         );
     }
 
-    let content_padded = container(content_col).padding(Padding {
-        top: 0.0,
-        right: 4.0,
-        bottom: 0.0,
-        left: 44.0,
-    });
-
-    let mut body_col = column![head, content_padded].spacing(8).width(Length::Fill);
-
-    // Boutons d'action inline alignés sur -7°
-    if !notif.actions.is_empty() {
+    let mut body_col = column![head, content_col].spacing(8).width(Length::Fill);
+    if !notif.actions.is_empty() || layout.truncated {
         let mut actions_row = row![].spacing(8).align_y(Alignment::Center);
         for action in &notif.actions {
             let show_ext = action.primary
@@ -1951,12 +2197,47 @@ fn toast_view<'a>(
             actions_row = actions_row.push(btn);
         }
 
-        body_col = body_col.push(container(actions_row).padding(Padding {
-            top: 2.0,
-            right: 0.0,
-            bottom: 0.0,
-            left: 44.0,
-        }));
+        let mut footer = row![]
+            .align_y(Alignment::Center)
+            .height(30)
+            .width(Length::Fill);
+        if !notif.actions.is_empty() {
+            footer = footer.push(
+                scrollable(actions_row)
+                    .direction(scrollable::Direction::Horizontal(
+                        scrollable::Scrollbar::hidden(),
+                    ))
+                    .width(Length::Fill),
+            );
+        } else {
+            footer = footer.push(Space::new().width(Length::Fill));
+        }
+        if layout.truncated {
+            let label = if notif.expanded {
+                "− RÉDUIRE"
+            } else {
+                "+ VOIR PLUS"
+            };
+            let color = if is_urgent {
+                design.error
+            } else {
+                design.accent
+            };
+            footer = footer.push(
+                mouse_area(
+                    container(
+                        text(label)
+                            .font(design.mono_font)
+                            .size(10.5)
+                            .color(with_alpha(color, alpha)),
+                    )
+                    .padding([6, 8]),
+                )
+                .interaction(mouse::Interaction::Pointer)
+                .on_press(Message::ToggleExpand(notif.id)),
+            );
+        }
+        body_col = body_col.push(footer);
     }
 
     let inner = container(body_col)
@@ -1964,9 +2245,9 @@ fn toast_view<'a>(
         .height(Length::Fixed(total_h))
         .padding(Padding {
             top: NOTIF_BLEED + 13.0,
-            right: NOTIF_BLEED + 18.0,
+            right: NOTIF_BLEED + 18.0 + lean,
             bottom: NOTIF_BLEED + 12.0,
-            left: NOTIF_BLEED + 24.0,
+            left: NOTIF_BLEED + 24.0 + lean,
         });
 
     let card = stack![bg, inner]
@@ -1986,9 +2267,8 @@ fn toast_view<'a>(
         .on_middle_press(Message::Close(id))
         .into();
 
-    let base_left = 18.0_f32;
-    let card_x = base_left + dx;
-    let full_w = total_w + TOAST_SLIDE_PAD;
+    let card_x = NOTIF_RESERVE_LEFT - lean + dx;
+    let full_w = NOTIF_SURFACE_WIDTH as f32;
 
     let mut row_layers: Vec<Element<'a, Message>> =
         vec![translate(interactive, card_x, 0.0, full_w, total_h)];
@@ -2035,9 +2315,8 @@ pub fn stack_view<'a>(store: &NotificationStore, design: &'a Design) -> Element<
         return Space::new().width(0).height(0).into();
     }
 
-    let total_w = NOTIF_STACK_WIDTH + 2.0 * NOTIF_BLEED;
-    let full_w = total_w + TOAST_SLIDE_PAD;
-    let base_left = 18.0_f32;
+    let full_w = NOTIF_SURFACE_WIDTH as f32;
+    let base_left = NOTIF_RESERVE_LEFT;
     let gap = 12.0_f32;
     let mut max_bottom = 38.0 + 2.0 * NOTIF_BLEED;
 
@@ -2088,21 +2367,25 @@ pub fn stack_view<'a>(store: &NotificationStore, design: &'a Design) -> Element<
         ));
     }
 
-    iced::widget::Stack::with_children(layers)
-        .width(Length::Fixed(full_w))
-        .height(Length::Fixed(max_bottom))
-        .into()
+    container(vertical_scroll(
+        iced::widget::Stack::with_children(layers)
+            .width(Length::Fixed(full_w))
+            .height(Length::Fixed(max_bottom)),
+        Length::Shrink,
+        design.reduced,
+    ))
+    .width(full_w)
+    .into()
 }
 
-/// Conteneur de translation rigide : contrairement à `pin()` ou `padding`, l'enfant
-/// est toujours mesuré avec sa largeur/hauteur complète sans jamais se comprimer
-/// lorsqu'il sort du bord de l'écran.
+/// Fenêtre de découpe commune aux translations de cartes et au défilement.
+/// Le déplacement du nœud conserve les coordonnées de clic pendant l’animation.
 struct RigidTranslate<'a, M> {
     content: Element<'a, M>,
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
+    origin: Point,
+    size: Size<Length>,
+    scroll: bool,
+    reduced: bool,
 }
 
 fn translate<'a, M: 'a>(
@@ -2114,24 +2397,32 @@ fn translate<'a, M: 'a>(
 ) -> Element<'a, M> {
     Element::new(RigidTranslate {
         content: content.into(),
-        x,
-        y,
-        width,
-        height,
+        origin: Point::new(x, y),
+        size: Size::new(Length::Fixed(width), Length::Fixed(height)),
+        scroll: false,
+        reduced: false,
     })
 }
 
 impl<M> Widget<M, iced::Theme, iced::Renderer> for RigidTranslate<'_, M> {
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fixed(self.width), Length::Fixed(self.height))
+        self.size
     }
 
     fn tag(&self) -> iced::advanced::widget::tree::Tag {
-        self.content.as_widget().tag()
+        if self.scroll {
+            iced::advanced::widget::tree::Tag::of::<ScrollMotion>()
+        } else {
+            iced::advanced::widget::tree::Tag::stateless()
+        }
     }
 
     fn state(&self) -> iced::advanced::widget::tree::State {
-        self.content.as_widget().state()
+        if self.scroll {
+            iced::advanced::widget::tree::State::new(ScrollMotion::new())
+        } else {
+            iced::advanced::widget::tree::State::None
+        }
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -2148,17 +2439,29 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for RigidTranslate<'_, M> {
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        let size = limits.resolve(
-            Length::Fixed(self.width),
-            Length::Fixed(self.height),
-            Size::ZERO,
-        );
-        let child_limits = layout::Limits::new(Size::ZERO, Size::INFINITE);
-        let child = self
-            .content
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, &child_limits)
-            .move_to(Point::new(self.x, self.y));
+        let width = if self.scroll {
+            limits.max().width
+        } else {
+            f32::INFINITY
+        };
+        let child_limits = layout::Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+        let mut child =
+            self.content
+                .as_widget_mut()
+                .layout(&mut tree.children[0], renderer, &child_limits);
+        let size = limits.resolve(self.size.width, self.size.height, child.size());
+        let mut origin = self.origin;
+        if self.scroll {
+            let state = tree.state.downcast_mut::<ScrollMotion>();
+            let max = (child.size().height - size.height).max(0.0);
+            if state.offset.target() > max || state.position > max {
+                let target = state.offset.target().min(max);
+                state.offset = Transition::new(target);
+                state.position = target;
+            }
+            origin.y -= state.position;
+        }
+        child.move_to_mut(origin);
         layout::Node::with_children(size, vec![child])
     }
 
@@ -2204,6 +2507,13 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for RigidTranslate<'_, M> {
         viewport: &Rectangle,
     ) {
         if let Some(child_layout) = layout.children().next() {
+            let bounds = layout.bounds();
+            let clipped = bounds.intersection(viewport).unwrap_or_default();
+            let cursor = if self.scroll && !cursor.is_over(clipped) {
+                mouse::Cursor::Unavailable
+            } else {
+                cursor
+            };
             self.content.as_widget_mut().update(
                 &mut tree.children[0],
                 event,
@@ -2212,8 +2522,40 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for RigidTranslate<'_, M> {
                 renderer,
                 clipboard,
                 shell,
-                viewport,
+                &clipped,
             );
+            if !self.scroll || shell.is_event_captured() {
+                return;
+            }
+            // Le corps reçoit la molette en premier. À sa limite, la pile prend le relais.
+            let (now, delta) = match event {
+                iced::Event::Mouse(mouse::Event::WheelScrolled { delta })
+                    if cursor.is_over(clipped) =>
+                {
+                    let dy = match delta {
+                        mouse::ScrollDelta::Lines { y, .. } => y * 48.0,
+                        mouse::ScrollDelta::Pixels { y, .. } => *y,
+                    };
+                    (Instant::now(), dy)
+                }
+                iced::Event::Window(iced::window::Event::RedrawRequested(now)) => (*now, 0.0),
+                _ => return,
+            };
+            let state = tree.state.downcast_mut::<ScrollMotion>();
+            let max = (child_layout.bounds().height - bounds.height).max(0.0);
+            let previous = state.position;
+            if state.advance(now, max, delta, self.reduced) {
+                shell.capture_event();
+            }
+            if previous != state.position {
+                shell.invalidate_layout();
+                shell.request_redraw();
+            } else if state
+                .offset
+                .active(now.saturating_duration_since(state.origin).as_secs_f64())
+            {
+                shell.request_redraw();
+            }
         }
     }
 
@@ -2225,6 +2567,9 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for RigidTranslate<'_, M> {
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
+        if self.scroll && !cursor.is_over(layout.bounds()) {
+            return mouse::Interaction::None;
+        }
         layout
             .children()
             .next()
@@ -2265,12 +2610,6 @@ pub fn overlay_view<'a>(store: &NotificationStore, design: &'a Design) -> Elemen
         .height(Length::Fill)
         .align_x(Alignment::End)
         .align_y(Alignment::Start)
-        .padding(Padding {
-            top: 6.0,
-            right: 0.0,
-            bottom: 0.0,
-            left: 0.0,
-        })
         .into()
 }
 

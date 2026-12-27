@@ -155,7 +155,13 @@ pour le volume (avec sourdine `#FF887F` et niveau fantôme) ou la luminosité.
 déjà le nom sur la session, le shell bascule proprement en mode passif sans planter
 tout en conservant la CLI `greninja notify`. Les notifications `critical`
 utilisent l'accent `#FF887F`, le motif 3 traits `31°` et n'expirent jamais
-automatiquement ; les autres affichent une barre de timeout mise en pause au survol
+automatiquement. La pile défile sur la hauteur disponible de l’écran.
+La molette fait défiler le texte ouvert puis la pile quand le texte atteint sa limite.
+Le défilement sans barre reprend la transition de 200 ms du sélecteur d’espaces
+et devient immédiat en mode mouvement réduit. Les cartes
+affichent deux lignes de titre et trois lignes de corps en aperçu. « + Voir plus »
+ouvre le texte défilant et suspend le délai d’expiration jusqu’à la réduction.
+Les autres notifications affichent une barre de délai mise en pause au survol
 et des boutons d'action inline émettant `ActionInvoked` / `NotificationClosed`.
 
 `spaces`, `system` et `launcher` basculent l’ouverture/fermeture du panneau correspondant
