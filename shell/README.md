@@ -68,6 +68,53 @@ absent ou la préférence inconnue, le mouvement reste actif. L’option
 `--reduced-motion` impose le rendu fixe pour toute la session. La ville reste
 visible dans les deux modes.
 
+## Indicateur de chargement
+
+### Depuis un script
+
+```sh
+greninja loading -- sleep 3
+greninja loading --texte "Génération de la scène" -- curl -sf --max-time 90 "$url"
+```
+
+Le séparateur `--` est obligatoire. Le client lance directement le programme avec ses
+arguments. Il conserve les trois flux standard et renvoie le code de sortie de l’enfant
+(128 + numéro du signal en cas d’interruption, 127 si le programme est introuvable,
+126 si son lancement échoue autrement). Il relaie INT, TERM, HUP et QUIT à l’enfant direct.
+Le programme s’exécute aussi quand le shell est indisponible.
+
+Après 200 ms d’attente, le cartouche apparaît sur l’écran actif. Le texte par défaut
+est « Chargement ». Le libellé personnalisé accepte jusqu’à 512 octets UTF-8.
+Chaque écran affiche la tâche la plus récente, puis reprend la précédente si elle
+est encore active. L’OSD du volume ou de la luminosité est prioritaire.
+
+Le client ouvre une connexion privée au socket de contrôle avec une ligne JSON
+`{"version":1,"command":"loading","label":"Génération de la scène"}`.
+Le serveur répond `{"ok":true}`. La fermeture du flux déclenche la sortie du
+cartouche, même si le client est interrompu. Le serveur reçoit uniquement le libellé
+et les champs de protocole. La durée du traitement peut dépasser le délai de transport.
+
+### Depuis un composant Iced
+
+Conserver un `greninja::loader::Loader::default()` dans l’état du composant appelant.
+La vue remplit son parent et dessine le cartouche en bas au centre sur fond transparent.
+Dans la vue Iced, la placer en dernier dans la pile pour laisser le contenu accessible.
+
+```rust
+iced::widget::stack![contenu, self.loader.view(&self.design)].into()
+```
+
+Dans la mise à jour, appeler `self.loader.show("", now)` au début de la tâche,
+`self.loader.show("Synchronisation des paramètres", now)` pour changer le texte et
+`self.loader.finish(now)` à la fin, y compris en cas d’erreur ou d’annulation.
+Utiliser `std::time::Instant::now()` pour chaque événement. Le texte vide donne
+« Chargement ». Conserver la vue dans la pile pendant la sortie. Le composant demande
+ses propres images pendant l’animation. Il respecte `design.reduced`.
+
+La marge basse par défaut est celle de l’OSD (44 px logiques).
+`self.loader.overlay(&self.design, 64.0)` permet de la modifier.
+[Maquette et animations](../docs/design/loader/handoff.md).
+
 ## Inventaire Système et saisie
 
 | Zone | Fonctionnalités |

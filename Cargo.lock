@@ -1354,6 +1354,7 @@ dependencies = [
  "iced_sessionlock",
  "iced_test",
  "png",
+ "rustix 1.1.6",
  "serde_json",
  "sysinfo",
  "tiny-skia",

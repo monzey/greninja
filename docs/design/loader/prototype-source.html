@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Greninja · Chargement</title>
+<style>
+@font-face { font-family: Chakra; font-weight:700; src:url(../ligne-de-nuit/fonts/chakrapetch.ttf) }
+:root {
+  --ink:#07121f;
+  --surface:#0c1c2c;
+  --steel:#7192ab;
+  --text:#eefaff;
+  --accent:#45faff;
+  --ease:cubic-bezier(.15,.82,.22,1);
+}
+body {
+  margin:0;
+  display:grid;
+  --bottom:44px;
+  box-sizing:border-box;
+  place-items:end center;
+  padding-bottom:var(--bottom);
+  height:100dvh;
+  pointer-events:none;
+  background:transparent;
+}
+.loader {
+  position:relative;
+  display:flex;
+  align-items:center;
+  gap:16px;
+  padding:16px 76px 16px 24px;
+  max-width:min(360px, 100vw - 130px);
+  color:var(--text);
+  font:700 18px/24px Chakra,sans-serif;
+  animation:enter 280ms var(--ease) both;
+}
+.plate {
+  position:absolute;
+  inset:0;
+  transform:skewX(-7deg);
+  background:linear-gradient(110deg,var(--surface),var(--ink));
+  border:1px solid var(--steel);
+  box-shadow:-4px 4px var(--ink),0 10px 24px #030b1733;
+  overflow:hidden;
+}
+.mark {
+  display:flex;
+  gap:4px;
+  transform:skewX(-31deg);
+  margin:0 4px;
+}
+i {
+  width:6px;
+  height:22px;
+  background:var(--accent);
+  animation:wave 1440ms ease-in-out infinite;
+}
+i:nth-child(2) { animation-delay:-960ms }
+i:nth-child(3) { animation-delay:-480ms }
+.label { position:relative; min-width:0; overflow:hidden; white-space:nowrap }
+.label span { display:block; width:max-content }
+.mark { flex:none }
+.loader[hidden] { display:none }
+.cut {
+  position:absolute;
+  right:0;
+  top:0;
+  height:100%;
+  width:62px;
+  overflow:hidden;
+}
+.cut svg { height:100%; position:absolute; right:0; width:100% }
+.shards { animation:snap 240ms var(--ease) 40ms both }
+.edge { stroke-dasharray:100; animation:draw 260ms var(--ease) 55ms both }
+.glint { stroke-dasharray:20 100; animation:flash 1440ms linear infinite }
+@keyframes wave {
+  0%,72%,100% { opacity:.42; transform:scaleY(.65) }
+  34% { opacity:1; transform:scaleY(1.2) }
+}
+@keyframes enter {
+  from { opacity:0; transform:translate(22px,-28px) }
+  to { opacity:1; transform:none }
+}
+@keyframes snap {
+  from { transform:translateX(38px); opacity:0 }
+  to { transform:none; opacity:1 }
+}
+@keyframes draw {
+  from { stroke-dashoffset:100; stroke:white }
+  to { stroke-dashoffset:0; stroke:var(--accent) }
+}
+@keyframes flash {
+  0%,24% { stroke-dashoffset:20 }
+  88%,100% { stroke-dashoffset:-100 }
+}
+.loader.leaving { animation:exit 240ms cubic-bezier(.4,0,1,1) forwards }
+.leaving span { animation:fade 120ms var(--ease) forwards }
+@keyframes fade { to { opacity:0 } }
+@keyframes exit {
+  from { clip-path:polygon(-5% -50%,120% -50%,105% 150%,-20% 150%) }
+  to { clip-path:polygon(-5% -50%,-6% -50%,-21% 150%,-20% 150%); transform:translate(-12px,6px); opacity:0 }
+}
+@media (prefers-reduced-motion:reduce) {
+  .loader,.loader.leaving,.leaving span,i,.shards,.edge,.glint { animation:none }
+  .label { white-space:normal; overflow-wrap:anywhere }
+  .label span { width:auto }
+  .glint,.loader.leaving { opacity:0 }
+}
+</style>
+<div class="loader" role="status" data-smeargle-id="loader">
+  <div class="plate" aria-hidden="true">
+<div class="cut" aria-hidden="true" data-smeargle-id="cutout">
+<svg viewBox="220 0 200 180" preserveAspectRatio="none">
+  <g class="shards">
+    <polygon fill="#030b17" points="262,0 420,0 420,180 222,180 256,128 228,114 274,58 246,48"/>
+    <polygon fill="#0c263b" points="272,0 420,0 420,180 232,180 266,126 238,112 284,56 256,46"/>
+    <polygon fill="#123852" points="324,0 420,0 420,118 306,154 338,88 298,74"/>
+    <polygon fill="#030b17" points="316,180 420,96 420,180"/>
+    <polygon fill="var(--accent)" opacity=".24" points="348,180 420,122 420,180"/>
+  </g>
+  <g fill="none" stroke="var(--accent)">
+    <polyline pathLength="100" class="edge" stroke-width="4" points="272,0 256,46 284,56 238,112 266,126 232,180"/>
+    <polyline pathLength="100" class="glint" stroke="white" stroke-width="7" points="272,0 256,46 284,56 238,112 266,126 232,180"/>
+  </g>
+</svg>
+</div>
+</div>
+  <div class="mark" aria-hidden="true" data-smeargle-id="mark"><i></i><i></i><i></i></div>
+  <div class="label" data-smeargle-id="label"><span>Chargement</span></div>
+</div>
+<script>
+const label = document.querySelector('span')
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const viewport = label.parentElement
+let animations = []
+function updateScroll() {
+  animations.forEach(animation => animation.cancel())
+  animations = []
+  const distance = label.offsetWidth - viewport.clientWidth
+  if (distance <= 0 || reduced.matches) return
+
+  const travel = distance / 30
+  const pause = 0.88
+  const duration = travel + pause
+  const timing = { duration:duration * 1000, direction:'alternate', iterations:Infinity }
+  const start = pause / duration
+  const fade = Math.min(8, distance / 2)
+  const ramp = fade / 30 / duration
+  const mask = 'linear-gradient(to right, transparent, black 8px, black calc(100% - 8px), transparent)'
+  const maskSize = 'calc(100% + 8px) 100%'
+  animations = [
+    label.animate([
+      { transform:'translateX(0)' },
+      { transform:'translateX(0)', offset:start },
+      { transform:'translateX(-' + distance + 'px)' }
+    ], timing),
+    viewport.animate([
+      { maskImage:mask, maskSize, maskPosition:'100% 0', offset:0 },
+      { maskImage:mask, maskSize, maskPosition:'100% 0', offset:start },
+      { maskImage:mask, maskSize:'100% 100%', maskPosition:'100% 0', offset:start + ramp },
+      { maskImage:mask, maskSize:'100% 100%', maskPosition:'0% 0', offset:1 - ramp },
+      { maskImage:mask, maskSize, maskPosition:'0% 0', offset:1 }
+    ], timing)
+  ]
+}
+const observer = new ResizeObserver(updateScroll)
+observer.observe(label)
+observer.observe(viewport)
+reduced.addEventListener('change', updateScroll)
+function setLabel(text) {
+  label.textContent = text?.trim() || 'Chargement'
+}
+setLabel(new URLSearchParams(location.search).get('texte'))
+const loader = document.querySelector('.loader')
+function finish() {
+  observer.disconnect()
+  reduced.removeEventListener('change', updateScroll)
+  animations.forEach(animation => animation.pause())
+  loader.classList.add('leaving')
+  return Promise.all(loader.getAnimations().map(a => a.finished.catch(() => {})))
+    .then(() => loader.hidden = true)
+}
+if (new URLSearchParams(location.search).has('demo')) {
+  setTimeout(finish, 3200)
+}
+</script>
+</html>

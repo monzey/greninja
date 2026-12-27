@@ -1,3 +1,5 @@
+mod loading_client;
+
 use greninja::{
     Edge, Effect, Event, Gesture, Output, ShellState, bar,
     card_panel::{self, CardPanelSpec, CardPanelState, Outcome, PickerResult},
@@ -208,6 +210,7 @@ struct App {
     metrics: SystemMetrics,
     metrics_source: Arc<dyn MetricsSource>,
     executor: Arc<dyn SystemExecutor>,
+    loading: BTreeMap<u32, greninja::loader::Sessions>,
     osd: OsdState,
     osd_surfaces: BTreeMap<u32, window::Id>,
     osd_output: Option<u32>,
@@ -443,6 +446,7 @@ impl App {
                     {
                         tasks.push(Task::done(Message::RemoveWindow(panel.id)));
                     }
+                    self.loading.remove(&key);
                     if let Some(id) = self.osd_surfaces.remove(&key) {
                         tasks.push(Task::done(Message::RemoveWindow(id)));
                     }
@@ -1253,6 +1257,23 @@ impl App {
             Message::Tick => {
                 if self.clock.now() {
                     return self.accessible();
+                }
+                Task::none()
+            }
+            Message::Control(ControlEvent::LoadingStarted { serial, label }) => {
+                if let Some(key) = self.resolve_output(None) {
+                    self.loading.entry(key).or_default().start(
+                        serial,
+                        label,
+                        std::time::Instant::now(),
+                    );
+                }
+                Task::none()
+            }
+            Message::Control(ControlEvent::LoadingEnded(serial)) => {
+                let now = std::time::Instant::now();
+                for sessions in self.loading.values_mut() {
+                    sessions.end(serial, now);
                 }
                 Task::none()
             }
@@ -2127,10 +2148,20 @@ impl App {
     }
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         if let Some((&key, _)) = self.osd_surfaces.iter().find(|&(_, &win)| win == id) {
-            if !self.osd.is_visible() || self.osd_output != Some(key) {
-                return panel::idle_layer();
+            if self.osd.is_visible() && self.osd_output == Some(key) {
+                return osd::overlay_view(&self.osd, &self.design);
             }
-            return osd::overlay_view(&self.osd, &self.design);
+            if let Some(sessions) = self.loading.get(&key)
+                && sessions
+                    .loader()
+                    .visible(std::time::Instant::now(), self.design.reduced)
+            {
+                return sessions.loader().overlay(
+                    &self.design,
+                    osd::OSD_BOTTOM_OFFSET - wayland::OSD_MARGIN as f32,
+                );
+            }
+            return panel::idle_layer();
         }
         if let Some((&key, _)) = self.notif_surfaces.iter().find(|&(_, &win)| win == id) {
             let target = self.notif_output.or_else(|| self.resolve_output(None));
@@ -2275,17 +2306,28 @@ fn fonts(
     Ok(())
 }
 fn run() -> Result<(), (u8, String)> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
+    let mut args = std::env::args_os().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "loading") {
+        let code = loading_client::run(&args.collect::<Vec<_>>())?;
+        std::process::exit(code.into());
+    }
+    let args: Vec<_> = args
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| (2, "Argument UTF-8 invalide".to_owned()))
+        })
+        .collect::<Result<_, _>>()?;
     let command = control::parse(&args).map_err(|e| (2, e))?;
     let force_reduced = matches!(command, Command::RunReduced | Command::RunReducedNoDbus);
     let enable_notif_dbus = !matches!(command, Command::RunNoDbus | Command::RunReducedNoDbus);
     match command {
         Command::Help => {
             println!(
-                "greninja [--reduced-motion|--no-notifications-dbus|--help|--version|lock [--reduced-motion]|spaces [--output NOM]|system [--output NOM]|input [--title TITRE] [--placeholder EXEMPLE] [--output NOM]|launcher [--output NOM]|panel [ID] [--output NOM]|picker [--output NOM] [--spec JSON]|osd --kind volume|brightness --value <0..100> [--muted] [--subtitle TEXT] [--output NOM]|notify --title TITRE [--body CORPS] [--app NOM] [--urgency low|normal|critical] [--action CLE:LIBELLE] [--timeout MS]|dnd [on|off|toggle]|focus --output NOM|quit]\nLancement volontaire ; aucun autostart ni réglage Hyprland installé."
+                "greninja [--reduced-motion|--no-notifications-dbus|--help|--version|lock [--reduced-motion]|spaces [--output NOM]|system [--output NOM]|input [--title TITRE] [--placeholder EXEMPLE] [--output NOM]|launcher [--output NOM]|panel [ID] [--output NOM]|picker [--output NOM] [--spec JSON]|loading [--texte TEXTE] -- COMMANDE [ARG…]|osd --kind volume|brightness --value <0..100> [--muted] [--subtitle TEXT] [--output NOM]|notify --title TITRE [--body CORPS] [--app NOM] [--urgency low|normal|critical] [--action CLE:LIBELLE] [--timeout MS]|dnd [on|off|toggle]|focus --output NOM|quit]\nLancement volontaire ; aucun autostart ni réglage Hyprland installé."
             );
             return Ok(());
         }
+        Command::Loading(_) => unreachable!("traité avant le décodage UTF-8 des arguments"),
         Command::Lock { reduced } => return run_lock(reduced),
         Command::Version => {
             println!("greninja {}", env!("CARGO_PKG_VERSION"));
@@ -2417,6 +2459,7 @@ fn run() -> Result<(), (u8, String)> {
         metrics: SystemMetrics::default(),
         metrics_source: Arc::new(system::LiveMetrics::new()),
         executor: Arc::new(system::LiveExecutor),
+        loading: BTreeMap::new(),
         osd: OsdState::default(),
         osd_surfaces: BTreeMap::new(),
         osd_output: None,

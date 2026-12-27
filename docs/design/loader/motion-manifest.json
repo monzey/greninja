@@ -1,0 +1,52 @@
+{
+  "spec": "loader",
+  "mode": "web-prototype",
+  "keyframes": [
+    "draw",
+    "enter",
+    "exit",
+    "fade",
+    "flash",
+    "snap",
+    "wave"
+  ],
+  "cssAnimations": [
+    {
+      "id": "loader",
+      "animationName": "enter",
+      "duration": "0.28s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "g",
+      "animationName": "snap",
+      "duration": "0.24s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "polyline",
+      "animationName": "draw",
+      "duration": "0.26s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "polyline",
+      "animationName": "flash",
+      "duration": "1.44s",
+      "timingFunction": "linear",
+      "iterationCount": "infinite"
+    },
+    {
+      "id": "i",
+      "animationName": "wave",
+      "duration": "1.44s",
+      "timingFunction": "ease-in-out",
+      "iterationCount": "infinite"
+    }
+  ],
+  "cssTransitions": [],
+  "shaders": []
+}

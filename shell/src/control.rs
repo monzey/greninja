@@ -25,6 +25,7 @@ pub enum Command {
         output: Option<String>,
         spec: Option<String>,
     },
+    Loading(String),
     Osd {
         kind: OsdKind,
         value: u8,
@@ -185,6 +186,10 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         ["--help"] => Ok(Command::Help),
         ["--version"] => Ok(Command::Version),
         ["quit"] => Ok(Command::Quit),
+        ["loading"] => Ok(Command::Loading(String::new())),
+        ["loading", "--texte", label] if label.len() <= LOADING_LABEL_LIMIT => {
+            Ok(Command::Loading((*label).into()))
+        }
         ["osd", rest @ ..] => parse_osd(rest),
         ["notify", rest @ ..] => parse_notify(rest),
         ["dnd"] | ["dnd", "toggle"] => Ok(Command::Dnd(None)),
@@ -297,6 +302,8 @@ use tokio::{
     sync::oneshot,
 };
 
+const LOADING_LABEL_LIMIT: usize = 512;
+const LOADING_DELAY: Duration = Duration::from_millis(200);
 pub const LIMIT: u64 = 4096;
 pub const PICKER_LIMIT: u64 = 256 * 1024;
 pub const TRANSPORT: Duration = Duration::from_secs(2);
@@ -329,6 +336,18 @@ fn decode_with_limit(bytes: &[u8], max_len: u64) -> Result<Command, &'static str
     }
     match cmd {
         Some("quit") => Ok(Command::Quit),
+        Some("loading") => {
+            let label = value
+                .get("label")
+                .and_then(Value::as_str)
+                .ok_or("invalid-request")?;
+            if label.len() > LOADING_LABEL_LIMIT
+                || value.as_object().is_none_or(|obj| obj.len() != 3)
+            {
+                return Err("invalid-request");
+            }
+            Ok(Command::Loading(label.to_owned()))
+        }
         Some("spaces") => Ok(Command::Spaces(
             value
                 .get("output")
@@ -531,6 +550,8 @@ impl Request {
 pub enum ControlEvent {
     Request(Arc<Request>),
     Cancel(u64),
+    LoadingStarted { serial: u64, label: String },
+    LoadingEnded(u64),
     Stopped,
 }
 
@@ -643,6 +664,28 @@ impl Service {
                                 Ok(c) => c,
                                 Err(e) => return write(&mut stream, &response(Some(e))).await,
                             };
+                            if let Command::Loading(label) = command {
+                                // Le délai de transport couvre uniquement la négociation. La
+                                // connexion reste ensuite ouverte aussi longtemps que le client.
+                                tokio::time::timeout(
+                                    TRANSPORT,
+                                    write(&mut stream, &response(None)),
+                                )
+                                .await
+                                .map_err(|_| "timeout".to_string())??;
+                                if tokio::time::timeout(LOADING_DELAY, stream.read_u8())
+                                    .await
+                                    .is_err()
+                                {
+                                    output
+                                        .send(ControlEvent::LoadingStarted { serial, label })
+                                        .await
+                                        .map_err(|e| e.to_string())?;
+                                    let _ = stream.read_u8().await;
+                                    let _ = output.send(ControlEvent::LoadingEnded(serial)).await;
+                                }
+                                return Ok(());
+                            }
                             let focus = matches!(command, Command::Focus(_));
                             let picker =
                                 matches!(command, Command::Picker { .. } | Command::Input { .. });
@@ -769,6 +812,24 @@ pub async fn client(path: &Path, command: &Command) -> Result<Value, String> {
             .await
             .map_err(|_| "Délai de contrôle dépassé".to_string())?
     }
+}
+
+/// Seul le libellé est envoyé au shell. Le propriétaire du flux détermine
+/// la durée de vie de l'indicateur en fermant son extrémité.
+pub async fn loading_session(path: &Path, label: &str) -> Result<UnixStream, String> {
+    let request = json!({"version":1,"command":"loading","label":label});
+    tokio::time::timeout(TRANSPORT, async {
+        let mut stream = UnixStream::connect(path).await.map_err(|e| e.to_string())?;
+        write(&mut stream, &request).await?;
+        let reply: Value =
+            serde_json::from_slice(&line(&mut stream, LIMIT).await?).map_err(|e| e.to_string())?;
+        if reply["ok"] != true {
+            return Err(reply.to_string());
+        }
+        Ok(stream)
+    })
+    .await
+    .map_err(|_| "timeout".to_string())?
 }
 
 /// Register both shutdown signals before returning the future to the runtime.

@@ -57,14 +57,17 @@ pub fn fullscreen_panel(output: String) -> NewLayerShellSettings {
     }
 }
 
-/// Surface dédiée à l'OSD (bas-centre, Layer::Overlay, totalement transparente aux événements).
+/// Marge externe de la surface Wayland, incluse dans la distance au bord inférieur.
+pub const OSD_MARGIN: i32 = 16;
+
+/// Surface OSD et chargement partagée, sans focus ni interception du pointeur.
 pub fn osd_surface(output: String) -> NewLayerShellSettings {
     NewLayerShellSettings {
         size: Some((520, 152)),
         layer: Layer::Overlay,
         anchor: Anchor::Bottom,
         exclusive_zone: Some(0),
-        margin: Some((0, 0, 16, 0)),
+        margin: Some((0, 0, OSD_MARGIN, 0)),
         keyboard_interactivity: KeyboardInteractivity::None,
         output_option: OutputOption::OutputName(output),
         events_transparent: true,

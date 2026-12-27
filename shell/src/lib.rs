@@ -722,6 +722,7 @@ pub mod hyprland;
 pub mod icon_raster;
 pub mod launcher;
 pub mod ligne;
+pub mod loader;
 pub mod lock;
 pub mod notifications;
 pub mod osd;
