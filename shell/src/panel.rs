@@ -918,23 +918,21 @@ pub fn animated_spaces<'a>(
         let all_workspaces: Vec<_> = state.snapshot.workspaces.iter().collect();
         let items = state.filtered_workspaces(output);
         let width = size.width;
-        let side_pad = size.width * 0.05;
-        let h = (size.height * 0.578).min(size.width * 0.325);
-        let lean = h * LEAN;
-        let gap = 22. * s;
-        let pad = card_inset(s);
-        // Fixed portrait-matched card width (~310x624 at 1080p) so 1..N workspaces never squash portraits.
-        let step = (h * 0.532).max(280. * s);
-        let card_w = step - gap + lean + 2. * pad;
+        let track = SpacesTrack::new(width, size.height, items.len());
+        let SpacesTrack {
+            side_pad,
+            h,
+            lean,
+            pad,
+            step,
+            card_w,
+            total_w,
+            ..
+        } = track;
         let card_h = h + 2. * pad;
-        let total_w = if items.is_empty() {
-            width
-        } else {
-            side_pad * 2. + step * items.len() as f32 + lean - gap + 2. * pad
-        };
         let scroll_x = motion
             .spaces_scroll_value(d.reduced)
-            .clamp(0.0, (total_w - width).max(0.0));
+            .clamp(0., track.max_scroll());
         let origin = card_w.ceil();
         let track_w = (total_w.max(width) + origin * 2.0).ceil();
         let mut hits = Vec::with_capacity(items.len());
@@ -1959,6 +1957,51 @@ fn tile_padded<'a>(
 const CAST: &[u8] = include_bytes!("../../docs/design/ligne-de-nuit/assets/cast.png");
 // CSS skewX(-7deg). The same slope drives the portrait mask, outline,
 // pointer projection and rail spacing.
+/// Shared geometry for drawing, keyboard navigation and wheel scrolling.
+pub struct SpacesTrack {
+    pub viewport: f32,
+    pub step: f32,
+    pub card_w: f32,
+    side_pad: f32,
+    h: f32,
+    lean: f32,
+    pad: f32,
+    total_w: f32,
+}
+
+impl SpacesTrack {
+    pub fn new(width: f32, height: f32, count: usize) -> Self {
+        let s = (width / 1920.).min(height / 1080.).max(0.36);
+        let side_pad = width * 0.05;
+        let viewport = width - 2. * side_pad;
+        let h = (height * 0.578).min(width * 0.325);
+        let lean = h * LEAN;
+        let gap = 22. * s;
+        let pad = card_inset(s);
+        let step = (h * 0.532).max(280. * s);
+        let card_w = step - gap + lean + 2. * pad;
+        let total_w = if count == 0 {
+            width
+        } else {
+            side_pad * 2. + step * (count - 1) as f32 + card_w
+        };
+        Self {
+            viewport,
+            step,
+            card_w,
+            side_pad,
+            h,
+            lean,
+            pad,
+            total_w,
+        }
+    }
+
+    pub fn max_scroll(&self) -> f32 {
+        (self.total_w - 2. * self.side_pad - self.viewport).max(0.)
+    }
+}
+
 pub(crate) const LEAN: f32 = 0.12278456; // -tan(-7°): x decreases as y increases.
 
 // Keep the outer edge fixed while the border grows inward. Allow for

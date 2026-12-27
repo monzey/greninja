@@ -688,14 +688,7 @@ impl ShellState {
     }
 
     /// Scroll horizontal anticipé pour le switcher de workspaces (même logique que CardPanel).
-    pub fn ensure_spaces_look_ahead(
-        &mut self,
-        output: u32,
-        viewport_width: f32,
-        step: f32,
-        card_w: f32,
-        total_content_w: f32,
-    ) {
+    pub fn ensure_spaces_look_ahead(&mut self, output: u32, track: &panel::SpacesTrack) {
         let items = self.filtered_workspaces(output);
         if items.is_empty() {
             self.spaces_scroll = 0.0;
@@ -707,19 +700,18 @@ impl ShellState {
             .filter(|(k, _)| *k == output)
             .and_then(|(_, id)| items.iter().position(|w| &w.id == id))
             .unwrap_or(0);
-        let el_left = selected_idx as f32 * step;
-        let el_right = el_left + card_w;
-        let buffer_right = (step * 1.65).round();
-        let buffer_left = (step * 1.15).round();
+        let el_left = selected_idx as f32 * track.step;
+        let el_right = el_left + track.card_w;
+        let buffer_right = (track.step * 1.65).round();
+        let buffer_left = (track.step * 1.15).round();
 
         let mut target = self.spaces_scroll;
-        if el_right + buffer_right > target + viewport_width {
-            target = (el_right + buffer_right) - viewport_width;
+        if el_right + buffer_right > target + track.viewport {
+            target = (el_right + buffer_right) - track.viewport;
         } else if el_left - buffer_left < target {
             target = el_left - buffer_left;
         }
-        let max_scroll = (total_content_w - viewport_width).max(0.0);
-        self.spaces_scroll = target.clamp(0.0, max_scroll);
+        self.spaces_scroll = target.clamp(0.0, track.max_scroll());
     }
 }
 pub mod bar;

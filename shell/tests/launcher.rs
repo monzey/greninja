@@ -517,9 +517,20 @@ fn workspace_switcher_search_and_horizontal_look_ahead_scroll() {
     state.spaces_query.clear();
     assert_eq!(state.filtered_workspaces(1).len(), 10);
     state.focused_workspace = Some((1, 5.into()));
-    state.ensure_spaces_look_ahead(1, 1728.0, 320.0, 380.0, 3260.0);
+    let track = greninja::panel::SpacesTrack::new(1920., 1080., 10);
+    state.ensure_spaces_look_ahead(1, &track);
     assert!(
         state.spaces_scroll > 0.0,
         "horizontal look-ahead scroll should advance before reaching the right edge"
     );
+    state.focused_workspace = Some((1, 10.into()));
+    for (width, height) in [(1920., 1080.), (1366., 768.), (3440., 1440.)] {
+        let track = greninja::panel::SpacesTrack::new(width, height, 10);
+        state.ensure_spaces_look_ahead(1, &track);
+        let right = width * 0.05 + 9. * track.step + track.card_w - state.spaces_scroll;
+        assert!(
+            (right - width * 0.95).abs() < 0.01,
+            "right edge at {right} for {width}"
+        );
+    }
 }

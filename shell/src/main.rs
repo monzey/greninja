@@ -804,29 +804,18 @@ impl App {
             .map(|()| Message::Noop)
             .chain(self.accessible())
     }
-    fn sync_spaces_look_ahead(&mut self, output: u32) {
+    fn spaces_track(&self, output: u32) -> panel::SpacesTrack {
         let (w, h) = self
             .active_panel
             .as_ref()
             .filter(|p| p.output == output && p.size.0 > 0 && p.size.1 > 0)
             .map(|p| (p.size.0 as f32, p.size.1 as f32))
             .unwrap_or((1920.0, 1080.0));
-        let s = (w / 1920.0).min(h / 1080.0).max(0.5);
-        let viewport_w = w * 0.9;
-        let card_h = (h * 0.50).min(w * 0.30);
-        let lean = card_h * 0.122_784_56;
-        let gap = w * 0.0068;
-        let pad = (18.0 * s).ceil();
-        let step = (card_h * 0.58).max(270.0 * s);
-        let card_w = step - gap + lean + 2.0 * pad;
-        let count = self.state.filtered_workspaces(output).len();
-        let total_w = if count == 0 {
-            viewport_w
-        } else {
-            step * count as f32 + lean - gap + 2.0 * pad
-        };
-        self.state
-            .ensure_spaces_look_ahead(output, viewport_w, step, card_w, total_w);
+        panel::SpacesTrack::new(w, h, self.state.filtered_workspaces(output).len())
+    }
+    fn sync_spaces_look_ahead(&mut self, output: u32) {
+        let track = self.spaces_track(output);
+        self.state.ensure_spaces_look_ahead(output, &track);
     }
     fn open_spaces(&mut self, output: u32) -> Task<Message> {
         self.focus_epoch += 1;
@@ -964,23 +953,8 @@ impl App {
                         }
                     }
                 };
-                let (w, h) = self
-                    .active_panel
-                    .as_ref()
-                    .filter(|p| p.output == output && p.size.0 > 0 && p.size.1 > 0)
-                    .map(|p| (p.size.0 as f32, p.size.1 as f32))
-                    .unwrap_or((1920.0, 1080.0));
-                let s = (w / 1920.0).min(h / 1080.0).max(0.5);
-                let viewport_w = w * 0.9;
-                let card_h = (h * 0.50).min(w * 0.30);
-                let lean = card_h * 0.122_784_56;
-                let gap = w * 0.0068;
-                let pad = (18.0 * s).ceil();
-                let step = (card_h * 0.58).max(270.0 * s);
-                let count = self.state.filtered_workspaces(output).len();
-                let total_w = (step * count as f32 + lean - gap + 2.0 * pad).max(viewport_w);
-                self.state.spaces_scroll =
-                    (self.state.spaces_scroll - d).clamp(0.0, (total_w - viewport_w).max(0.0));
+                let max_scroll = self.spaces_track(output).max_scroll();
+                self.state.spaces_scroll = (self.state.spaces_scroll - d).clamp(0.0, max_scroll);
                 Task::none()
             }
             iced::mouse::Event::WheelScrolled { delta }
