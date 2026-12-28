@@ -75,6 +75,17 @@ pub fn osd_surface(output: String) -> NewLayerShellSettings {
     }
 }
 
+/// Passive preview. Keep the actual input region on the narrow trigger strip.
+pub fn hint_surface(output: String) -> NewLayerShellSettings {
+    NewLayerShellSettings {
+        size: Some(crate::edge_hint::SIZE),
+        anchor: Anchor::Top,
+        margin: Some((0, 0, 0, 0)),
+        namespace: Some("greninja-edge-hint".into()),
+        ..osd_surface(output)
+    }
+}
+
 /// Surface dédiée à la pile de notifications (haut-droite, Layer::Overlay, sans focus clavier).
 pub fn notifications_surface(output: String) -> NewLayerShellSettings {
     NewLayerShellSettings {

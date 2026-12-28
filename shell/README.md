@@ -1,11 +1,11 @@
 # Shell Greninja pour Hyprland
 
-Le package `greninja` fournit, par écran, quatre surfaces de bord Wayland
-hors zone réservée (`exclusive_zone: 0`, bande transparente de 4 px physiques) :
+Le package `greninja` fournit, par écran, des surfaces de bord Wayland
+hors zone réservée (`exclusive_zone: 0`, bande transparente de 1 px physique par défaut) :
 le haut ouvre le panneau système, la gauche le sélecteur d’espaces, le bas le
 lanceur d’applications et d’espaces/fenêtres, et la droite le panneau générique
 externe (configuré par `~/.config/greninja/panels.json` ou piloté via la
-CLI `picker`). Le coin haut-gauche appartient au haut. Un survol de 120 ms ou un
+CLI `picker`). Le coin haut-gauche appartient au haut. Un survol de 280 ms ou un
 clic ouvre ; sortir avant le délai annule. Tous les panneaux s’excluent mutuellement.
 Le clavier est pris à l’ouverture et rendu sur Échap ou activation
 confirmée. À l’ouverture d’un panneau (et dès qu’une touche est pressée), le
@@ -164,6 +164,10 @@ Les zones de déclenchement à la souris sont configurables dans `~/.config/gren
 ```
 
 Valeurs acceptées pour `system_edge` et `spaces_edge` : `"top"`, `"bottom"`, `"left"`, `"right"`, `"none"` (désactive le déclencheur souris pour ce panneau).
+
+Quand `system_edge` vaut `top`, **SYSTÈME** apparaît dans les 64 derniers pixels logiques avant le bord supérieur de chaque écran. Une surface sans focus laisse passer les clics. Tant que les panneaux sont fermés et Hyprland connecté, le shell lit `j/cursorpos` toutes les 80 ms et utilise la géométrie des écrans du dernier relevé `j/monitors`. Seule la bande Wayland déclenche l’ouverture, même si la lecture du pointeur échoue.
+
+Dans le panneau Système, **FERMER** apparaît à 64 px du bas. Maintenir le pointeur au bord inférieur ferme le panneau sur cet écran. La fermeture utilise les mêmes `strip_px` et `delay_ms` que l’ouverture. Quitter la bande interrompt la jauge et annule le délai. La saisie et la confirmation de session suspendent le geste. Le mouvement réduit garde le délai et affiche le signal de contact fixe.
 
 ### Saisie
 

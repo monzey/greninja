@@ -266,7 +266,43 @@ struct Activation {
     id: WorkspaceId,
     generation: u64,
 }
+// Hyprland cursorpos and the monitor origins use global logical coordinates.
+// Keep the geometry from the existing snapshot instead of querying it on each move.
+#[derive(Debug)]
+struct TopBand {
+    name: String,
+    x: f64,
+    y: f64,
+    width: f64,
+}
+
+impl TopBand {
+    fn parse(monitor: &Value) -> Option<Self> {
+        let scale = monitor["scale"].as_f64()?;
+        let dimension = if monitor["transform"].as_u64().unwrap_or(0) % 2 == 1 {
+            "height"
+        } else {
+            "width"
+        };
+        if scale <= 0. {
+            return None;
+        }
+        Some(Self {
+            name: monitor["name"].as_str()?.into(),
+            x: monitor["x"].as_f64()?,
+            y: monitor["y"].as_f64()?,
+            width: (monitor[dimension].as_f64()? / scale).round(),
+        })
+    }
+
+    fn contains(&self, x: f64, y: f64) -> bool {
+        (self.x..self.x + self.width).contains(&x)
+            && (self.y..self.y + f64::from(crate::edge_hint::RANGE)).contains(&y)
+    }
+}
+
 struct Inner {
+    bands: Mutex<Vec<TopBand>>,
     directory: Option<PathBuf>,
     commands: mpsc::Sender<Activation>,
     receiver: Mutex<Option<mpsc::Receiver<Activation>>>,
@@ -293,6 +329,7 @@ impl Service {
     fn configured(directory: Option<PathBuf>) -> Self {
         let (tx, rx) = mpsc::channel(1);
         Self(Arc::new(Inner {
+            bands: Mutex::default(),
             directory,
             commands: tx,
             receiver: Mutex::new(Some(rx)),
@@ -313,6 +350,58 @@ impl Service {
             })
             .map_err(|_| "Commande déjà en cours".into())
     }
+    fn directory(&self) -> Option<PathBuf> {
+        self.0.directory.clone().or_else(|| {
+            std::env::var_os("XDG_RUNTIME_DIR")
+                .zip(std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok())
+                .filter(|(_, instance)| {
+                    !instance.is_empty() && !instance.contains('/') && instance != ".."
+                })
+                .map(|(runtime, instance)| PathBuf::from(runtime).join("hypr").join(instance))
+        })
+    }
+
+    /// Wayland only delivers pointer events inside our one-pixel strip.
+    /// Sample passively, notify Iced only when entering/leaving the approach zone.
+    pub fn top_approach(&self) -> Subscription<Option<String>> {
+        Subscription::run_with(self.clone(), |service| {
+            let service = service.clone();
+            iced::stream::channel(1, async move |mut output| {
+                let Some(directory) = service.directory() else {
+                    return;
+                };
+                let mut previous = None;
+                loop {
+                    let cursor = request(&directory, "j/cursorpos")
+                        .await
+                        .ok()
+                        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+                    let cursor_available = cursor.is_some();
+                    let current = cursor.and_then(|point| {
+                        let x = point["x"].as_f64()?;
+                        let y = point["y"].as_f64()?;
+                        service
+                            .0
+                            .bands
+                            .lock()
+                            .unwrap()
+                            .iter()
+                            .find(|band| band.contains(x, y))
+                            .map(|band| band.name.clone())
+                    });
+                    if current != previous {
+                        if output.send(current.clone()).await.is_err() {
+                            return;
+                        }
+                        previous = current;
+                    }
+                    let interval = if cursor_available { 80 } else { 2000 };
+                    tokio::time::sleep(Duration::from_millis(interval)).await;
+                }
+            })
+        })
+    }
+
     pub fn subscription(&self) -> Subscription<IpcEvent> {
         Subscription::run_with(self.clone(), |service| {
             let service = service.clone();
@@ -323,19 +412,17 @@ impl Service {
                 };
                 let mut generation = 1;
                 loop {
-                    let directory = service.0.directory.clone().or_else(|| {
-                        std::env::var_os("XDG_RUNTIME_DIR")
-                            .zip(std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok())
-                            .filter(|(_, instance)| {
-                                !instance.is_empty() && !instance.contains('/') && instance != ".."
-                            })
-                            .map(|(runtime, instance)| {
-                                PathBuf::from(runtime).join("hypr").join(instance)
-                            })
-                    });
+                    let directory = service.directory();
                     let result = match directory {
                         Some(directory) => {
-                            session(&directory, generation, &mut commands, &mut output).await
+                            session(
+                                &directory,
+                                generation,
+                                &mut commands,
+                                &mut output,
+                                &service.0.bands,
+                            )
+                            .await
                         }
                         None => Err("Instance Hyprland absente".into()),
                     };
@@ -385,6 +472,7 @@ async fn session(
     generation: u64,
     commands: &mut mpsc::Receiver<Activation>,
     output: &mut iced::futures::channel::mpsc::Sender<IpcEvent>,
+    bands: &Mutex<Vec<TopBand>>,
 ) -> Result<(), String> {
     let socket = tokio::time::timeout(
         REQUEST_TIMEOUT,
@@ -440,27 +528,28 @@ async fn session(
             let read = async {
                 let monitors = request(directory, "j/monitors").await?;
                 let workspaces = request(directory, "j/workspaces").await?;
-                let modern = serde_json::from_slice::<Value>(&monitors)
-                    .ok()
-                    .and_then(|v| v.as_array().cloned())
-                    .is_some_and(|monitors| {
-                        monitors.iter().any(|m| {
-                            m.get("activeWorkspace")
-                                .and_then(|w| w.get("address"))
-                                .is_some()
-                        })
-                    });
+                let screens: Vec<Value> =
+                    serde_json::from_slice(&monitors).map_err(|e| e.to_string())?;
+                let modern = screens.iter().any(|m| {
+                    m.get("activeWorkspace")
+                        .and_then(|w| w.get("address"))
+                        .is_some()
+                });
+                let top_bands = screens
+                    .iter()
+                    .filter_map(TopBand::parse)
+                    .collect::<Vec<_>>();
                 let mut snapshot = parse_snapshot(&monitors, &workspaces, generation)?;
                 if let Ok(bytes) = request(directory, "j/clients").await
                     && let Ok(windows) = parse_clients(&bytes)
                 {
                     snapshot.windows = windows;
                 }
-                Ok::<_, String>((snapshot, modern))
+                Ok::<_, String>((snapshot, modern, top_bands))
             };
             tokio::pin!(read);
             dirty = false;
-            let (snapshot, modern) = loop {
+            let (snapshot, modern, top_bands) = loop {
                 tokio::select! {
                     result=&mut read=>break result?,
                     notice=events.recv()=>{if notice.is_none(){return Err("Flux fermé".into());}dirty=true;},
@@ -472,6 +561,7 @@ async fn session(
             }
             dirty |= notices.take_overflow();
             if !dirty {
+                *bands.lock().unwrap() = top_bands;
                 lua = modern;
                 let changed = confirmed.as_ref() != Some(&snapshot);
                 confirmed = Some(snapshot.clone());
@@ -582,4 +672,75 @@ pub fn activation_command(id: &WorkspaceId, lua: bool) -> Result<String, String>
     Ok(format!(
         "dispatch hl.dsp.focus({{ workspace = {literal} }})"
     ))
+}
+
+#[cfg(test)]
+mod approach_tests {
+    use super::*;
+    #[test]
+    fn approach_respects_monitor_offsets_fractional_scale_and_rotation() {
+        let rotated = TopBand::parse(&serde_json::json!({
+            "name":"DP-1","x":-1440,"y":-80,"scale":1.5,"transform":1,
+            "width":3840,"height":2160
+        }))
+        .unwrap();
+        assert!(rotated.contains(-1440., -80.));
+        assert!(rotated.contains(-1., -17.));
+        assert!(!rotated.contains(0., -80.));
+        assert!(!rotated.contains(-1., -16.));
+        assert!(TopBand::parse(&serde_json::json!({"name":"DP-1"})).is_none());
+    }
+
+    #[test]
+    fn approach_reports_only_crossings_on_the_selected_instance() {
+        use iced::futures::{StreamExt, stream};
+        use std::os::unix::fs::DirBuilderExt;
+
+        let path = std::env::temp_dir().join(format!("greninja-edge-{}", std::process::id()));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let socket = tokio::net::UnixListener::bind(path.join(".socket.sock")).unwrap();
+            let service = Service::for_instance(path.clone());
+            service.0.bands.lock().unwrap().push(TopBand {
+                name: "DP-1".into(),
+                x: 0.,
+                y: 0.,
+                width: 1920.,
+            });
+            let recipe = iced::advanced::subscription::into_recipes(service.top_approach())
+                .pop()
+                .unwrap();
+            let mut messages = recipe.stream(Box::pin(stream::pending()));
+            let server = async {
+                for y in [128, 40, 9, 65] {
+                    let (mut client, _) = socket.accept().await.unwrap();
+                    let mut request = [0; 11];
+                    client.read_exact(&mut request).await.unwrap();
+                    assert_eq!(&request, b"j/cursorpos");
+                    client
+                        .write_all(serde_json::json!({"x":500,"y":y}).to_string().as_bytes())
+                        .await
+                        .unwrap();
+                }
+            };
+            let observe = async {
+                assert_eq!(messages.next().await, Some(Some("DP-1".into())));
+                assert_eq!(messages.next().await, Some(None));
+            };
+            tokio::time::timeout(Duration::from_secs(3), async {
+                tokio::join!(server, observe)
+            })
+            .await
+            .unwrap();
+        });
+        std::fs::remove_file(path.join(".socket.sock")).unwrap();
+        std::fs::remove_dir(path).unwrap();
+    }
 }

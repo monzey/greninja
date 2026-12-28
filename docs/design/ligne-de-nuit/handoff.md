@@ -4,6 +4,10 @@ Ouvrir Ligne-de-nuit.html dans Chromium avec WebGPU. Les illustrations originale
 
 ## Accès par les bords
 
+Dans le shell Iced, la languette du haut annonce **SYSTÈME** et celle du bas **FERMER**. Le libellé seul est centré dans un cadre de 200 × 30 px incliné à −7°. Les trois traits à 31° se placent à droite sur le côté intérieur, en bas pour l’ouverture et en haut pour la fermeture. Le filet cyan de 3 px progresse depuis le centre contre le bord de l’écran. À 64 px du bord, la languette glisse et apparaît en 120 ms. Le délai de contact vaut 280 ms par défaut. Voir [le réglage des déclencheurs](../../../shell/README.md#déclencheurs-de-bord-configgreninjaconfigjson).
+
+### Gestes du prototype HTML
+
 1. Sur le bureau, maintenir le pointeur sur les quatre premiers pixels du haut pendant 120 ms pour le système ou les quatre premiers pixels de gauche pour les espaces. Le coin supérieur gauche appartient au haut. Sortir de la zone avant le délai annule l’ouverture. Un clic sur la zone ouvre immédiatement. Chaque panneau conserve la main jusqu’à validation, Retour ou Échap. Les contrôles sont internes au navigateur. Utiliser F11 pour faire coïncider les limites et celles du moniteur.
 2. S ouvre le système. Horloge et date locales du navigateur, relevés et historiques fictifs, réseau simulé, volume et sourdine internes à la maquette. La boîte d’arrêt demande une confirmation et ne déclenche aucune commande. Les cartes entrent en 280 ms avec 36 ms de décalage. Le mouvement réduit désactive ces animations.
 3. Espace ouvre le sélecteur. Tab et flèches changent la cible, Entrée active. Accès direct par 1, M, 8, 9, A. L’espace dynamique Milotic est simulé. Le focus passe au clic d’une fenêtre à l’autre. Les coins sont entiers. Les contenus restent illustratifs.

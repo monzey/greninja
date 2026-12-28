@@ -5,6 +5,7 @@ use greninja::{
     card_panel::{self, CardPanelSpec, CardPanelState, Outcome, PickerResult},
     clock::Clock,
     control::{self, Command, ControlEvent, Service},
+    edge_hint::{self, Action as HintAction},
     hyprland::{self, IpcEvent},
     launcher::{
         self, AppRunner, ExternalPanelConfig, ExternalPanelRunner, LauncherAction, LauncherIndex,
@@ -180,6 +181,11 @@ struct App {
     clock: Clock,
     triggers: greninja::TriggerConfig,
     strips: BTreeMap<(u32, Edge), window::Id>,
+    hint_windows: BTreeMap<u32, window::Id>,
+    hint: edge_hint::Hint,
+    approach: Option<String>,
+    bottom_distance: Option<f32>,
+    dragging: bool,
     active_panel: Option<ActivePanel>,
     arm_serial: u64,
     motion: panel::Motion,
@@ -239,6 +245,8 @@ enum Message {
     MediaResult(Result<(), String>),
     AudioResult(Result<(), String>),
     EdgeDue(u64),
+    Approach(Option<String>),
+    CloseDue(std::time::Instant),
     Frame(std::time::Instant),
     Reduced(bool),
     Accessible(u32, NativeActionRequest),
@@ -393,6 +401,14 @@ impl App {
                             created_strip = true;
                         }
                     }
+                    if self.triggers.system_edge == greninja::TriggerEdge::Top {
+                        let id = window::Id::unique();
+                        self.hint_windows.insert(key, id);
+                        tasks.push(Task::done(Message::NewLayerShell {
+                            id,
+                            settings: wayland::hint_surface(output.name.clone()),
+                        }));
+                    }
                     if !created_strip {
                         self.state
                             .apply(Event::SurfaceReady(key), bar::height(&self.design));
@@ -446,6 +462,9 @@ impl App {
                     {
                         tasks.push(Task::done(Message::RemoveWindow(panel.id)));
                     }
+                    if let Some(id) = self.hint_windows.remove(&key) {
+                        tasks.push(Task::done(Message::RemoveWindow(id)));
+                    }
                     self.loading.remove(&key);
                     if let Some(id) = self.osd_surfaces.remove(&key) {
                         tasks.push(Task::done(Message::RemoveWindow(id)));
@@ -478,6 +497,8 @@ impl App {
                                     iced_layershell::reexport::OutputOption::Output(handle.clone());
                             }
                             self.perf.panel_request(edge);
+                            self.dragging = false;
+                            self.bottom_distance = None;
                             self.active_panel = Some(ActivePanel {
                                 output,
                                 edge,
@@ -877,6 +898,55 @@ impl App {
         }
         task
     }
+    fn preview_top(&self) -> bool {
+        self.triggers.system_edge == greninja::TriggerEdge::Top
+            && self.state.panel.is_none()
+            && self.active_panel.is_none()
+            && self.state.connection == greninja::ConnectionState::Ready
+    }
+
+    fn sync_hint(&mut self, now: std::time::Instant) -> Task<Message> {
+        let delay = Duration::from_millis(self.triggers.delay_ms);
+        let mut action = None;
+        let mut touching = false;
+        if self.preview_top() {
+            if let Some(arm) = self.state.arm.filter(|a| a.edge == Edge::Top) {
+                action = Some(HintAction::Open(arm.output));
+                touching = true;
+            } else if let Some(name) = self.approach.as_deref()
+                && let Some(key) = self.resolve_output(Some(name))
+                && self.state.hold != Some((key, Edge::Top))
+            {
+                action = Some(HintAction::Open(key));
+            }
+        } else {
+            self.approach = None;
+        }
+        if let Some((key, Edge::Top)) = self.state.panel
+            && self.input.is_none()
+            && self.state.pending_session.is_none()
+            && let Some(distance) = self.bottom_distance
+            && let Some(surface) = self.state.surfaces.get(&key)
+        {
+            let px = wayland::strip_px_for(self.triggers.strip_px, surface.output.scale) as f32;
+            if distance <= edge_hint::RANGE.max(px) {
+                action = Some(HintAction::Close(key));
+                touching = distance <= px;
+            }
+        } else {
+            self.bottom_distance = None;
+        }
+        let previous = self.hint.contact();
+        self.hint.update(action, touching, now, self.design.reduced);
+        if matches!(action, Some(HintAction::Close(_)))
+            && let Some(start) = self.hint.contact()
+            && previous != Some(start)
+        {
+            return Task::perform(tokio::time::sleep(delay), move |_| Message::CloseDue(start));
+        }
+        Task::none()
+    }
+
     fn pointer(&mut self, id: window::Id, event: iced::mouse::Event) -> Task<Message> {
         if self.notif_surfaces.values().any(|&win| win == id) {
             let now = std::time::Instant::now();
@@ -901,9 +971,23 @@ impl App {
             match event {
                 iced::mouse::Event::CursorMoved { position } => {
                     panel.pointer.on_move(position);
+                    if panel.edge == Edge::Top
+                        && panel.pointer.awake
+                        && !self.dragging
+                        && panel.size.1 > 0
+                    {
+                        self.bottom_distance = Some((panel.size.1 as f32 - position.y).max(0.));
+                    }
                 }
                 iced::mouse::Event::ButtonPressed(_) | iced::mouse::Event::WheelScrolled { .. } => {
+                    self.dragging = matches!(event, iced::mouse::Event::ButtonPressed(_));
+                    self.bottom_distance = None;
                     panel.pointer.wake();
+                }
+                iced::mouse::Event::ButtonReleased(_) => self.dragging = false,
+                iced::mouse::Event::CursorLeft => {
+                    self.bottom_distance = None;
+                    self.dragging = false;
                 }
                 _ => {}
             }
@@ -1108,7 +1192,8 @@ impl App {
         run.chain(self.accessible())
     }
     fn is_overlay_window(&self, id: window::Id) -> bool {
-        self.osd_surfaces.values().any(|&win| win == id)
+        self.hint_windows.values().any(|&win| win == id)
+            || self.osd_surfaces.values().any(|&win| win == id)
             || self.notif_surfaces.values().any(|&win| win == id)
     }
     fn sync_osd_surface(&mut self, preferred_output: Option<u32>) -> Task<Message> {
@@ -1197,9 +1282,11 @@ impl App {
         } else if self.input.is_none() {
             self.closing_input = None;
         }
-        if self.state.expire_session(self.armed_at.elapsed()) {
-            return task.chain(self.accessible());
-        }
+        let task = if self.state.expire_session(self.armed_at.elapsed()) {
+            task.chain(self.accessible())
+        } else {
+            task
+        };
         self.motion.sync(&self.state, self.design.reduced, now);
         let mut extra = vec![task];
         if self.state.panel.is_none()
@@ -1229,6 +1316,7 @@ impl App {
         if !closed_notifs.is_empty() {
             extra.push(self.sync_notif_surface());
         }
+        extra.push(self.sync_hint(now));
         Task::batch(extra)
     }
 
@@ -1831,6 +1919,7 @@ impl App {
                     return Task::none();
                 };
                 if let Some(panel) = self.active_panel.as_mut() {
+                    self.bottom_distance = None;
                     panel.pointer.sleep();
                 }
                 if edge == Edge::Top && self.input.is_some() && self.composing {
@@ -1963,6 +2052,22 @@ impl App {
                 }
             }
             Message::Native(id, iced::Event::Mouse(event)) => self.pointer(id, event),
+            Message::Approach(name) => {
+                self.approach = name;
+                Task::none()
+            }
+            Message::CloseDue(start) => {
+                if self.hint.contact() == Some(start)
+                    && matches!(
+                        self.hint.visible(std::time::Instant::now()),
+                        Some(HintAction::Close(_))
+                    )
+                {
+                    self.act(Gesture::Dismiss)
+                } else {
+                    Task::none()
+                }
+            }
             Message::EdgeDue(at) => {
                 let output = self
                     .state
@@ -2147,6 +2252,16 @@ impl App {
         }
     }
     fn view(&self, id: window::Id) -> Element<'_, Message> {
+        let now = std::time::Instant::now();
+        let delay = Duration::from_millis(self.triggers.delay_ms);
+        if self.hint_windows.values().any(|&win| win == id) {
+            if let Some(HintAction::Open(key)) = self.hint.visible(now)
+                && self.hint_windows.get(&key) == Some(&id)
+            {
+                return self.hint.view(&self.design, now, delay);
+            }
+            return panel::idle_layer();
+        }
         if let Some((&key, _)) = self.osd_surfaces.iter().find(|&(_, &win)| win == id) {
             if self.osd.is_visible() && self.osd_output == Some(key) {
                 return osd::overlay_view(&self.osd, &self.design);
@@ -2230,6 +2345,14 @@ impl App {
                 }
             }
         };
+        let content = if self.hint.visible(now) == Some(HintAction::Close(key))
+            && edge == Edge::Top
+            && self.input.is_none()
+        {
+            iced::widget::stack![content, self.hint.view(&self.design, now, delay)].into()
+        } else {
+            content
+        };
         if panel.pointer.awake {
             content
         } else {
@@ -2262,7 +2385,13 @@ impl App {
                 .card_panel
                 .as_ref()
                 .is_some_and(|c| c.motion.needs_frames(self.design.reduced, true));
-        if self.motion.needs_frames(self.design.reduced)
+        if self.preview_top() {
+            subscriptions.push(self.ipc.top_approach().map(Message::Approach));
+        }
+        if self
+            .hint
+            .needs_frames(std::time::Instant::now(), self.design.reduced)
+            || self.motion.needs_frames(self.design.reduced)
             || (self.state.pending_session.is_some() && !self.design.reduced)
             || card_animating
             || self.osd.needs_frames(self.design.reduced)
@@ -2429,6 +2558,11 @@ fn run() -> Result<(), (u8, String)> {
         clock,
         triggers: greninja::TriggerConfig::load(),
         strips: BTreeMap::new(),
+        hint_windows: BTreeMap::new(),
+        hint: edge_hint::Hint::default(),
+        approach: None,
+        bottom_distance: None,
+        dragging: false,
         active_panel: None,
         arm_serial: 0,
         motion: panel::Motion::default(),

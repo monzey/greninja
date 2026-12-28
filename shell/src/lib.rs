@@ -2,6 +2,7 @@
 pub mod wayland;
 
 pub mod accessibility;
+pub mod edge_hint;
 pub mod focus;
 pub mod motif;
 pub mod motion;
