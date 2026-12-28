@@ -1,13 +1,13 @@
 //! Cached 256-level antialiased CPU rasterizer (`tiny-skia`) for vector icons
-//! and `MetricGraph` histograms when Iced's global MSAA4 is disabled (`gpu_aa: true`).
+//! and system metric curves for Iced.
 //!
 //! Each icon is rasterized once at 2x resolution into a straight-RGBA
-//! `image::Handle` keyed by `(icon_key, px, rgb8)`. Opacity is applied on GPU
+//! `image::Handle` keyed by `(source, px)`. Opacity is applied on GPU
 //! via `image::Image::opacity`, so fade animations never invalidate the cache.
 
 use iced::{Color, Element, Length, widget::image};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     hash::{Hash, Hasher},
     sync::{LazyLock, Mutex},
 };
@@ -18,13 +18,17 @@ use tiny_skia::{
 
 const ICON_CACHE_CAP: usize = 256;
 const GRAPH_CACHE_CAP: usize = 32;
-const LEAN: f32 = 0.122_784_56;
 
 #[derive(Hash, PartialEq, Eq, Clone, Copy)]
 struct IconCacheKey {
-    kind: u64,
+    source: Source,
     px: u32,
-    rgb: [u8; 3],
+}
+
+#[derive(Hash, PartialEq, Eq, Clone, Copy)]
+pub(crate) enum Source {
+    Mask(u64, [u8; 3]),
+    Glyph(crate::icons::Icon, Option<[u8; 3]>),
 }
 
 static ICON_CACHE: LazyLock<Mutex<HashMap<IconCacheKey, image::Handle>>> =
@@ -36,13 +40,14 @@ struct GraphCacheKey {
     h_px: u32,
     rgb: [u8; 3],
     slots: usize,
+    radius: u32,
     values_hash: u64,
 }
 
 static GRAPH_CACHE: LazyLock<Mutex<HashMap<GraphCacheKey, image::Handle>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn rgb8(c: Color) -> [u8; 3] {
+pub(crate) fn rgb8(c: Color) -> [u8; 3] {
     [
         (c.r.clamp(0.0, 1.0) * 255.0).round() as u8,
         (c.g.clamp(0.0, 1.0) * 255.0).round() as u8,
@@ -65,30 +70,34 @@ pub fn icon_widget<'a, M: 'a>(
     color: Color,
     draw: impl FnOnce(&mut Pixmap, f32),
 ) -> Element<'a, M> {
-    let px = (side * 2.0).ceil().clamp(16.0, 256.0) as u32;
-    let rgb = rgb8(color);
-    let key = IconCacheKey { kind, px, rgb };
+    cached_image(Source::Mask(kind, rgb8(color)), side, draw)
+        .opacity(color.a.clamp(0.0, 1.0))
+        .into()
+}
 
+/// Convert tiny-skia premultiplied pixels to Iced straight RGBA once per cache miss.
+pub(crate) fn cached_image(
+    source: Source,
+    side: f32,
+    draw: impl FnOnce(&mut Pixmap, f32),
+) -> image::Image {
+    let px = (side * 2.0).ceil().clamp(16.0, 256.0) as u32;
+    let key = IconCacheKey { source, px };
     let handle = if let Some(cached) = ICON_CACHE.lock().ok().and_then(|c| c.get(&key).cloned()) {
         cached
     } else {
         let mut pm = Pixmap::new(px, px).expect("non-zero icon pixmap");
         draw(&mut pm, px as f32);
-        let src = pm.data();
-        let mut rgba = vec![0u8; src.len()];
-        for (dst_px, src_px) in rgba
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(src.as_chunks::<4>().0)
-        {
-            let a = src_px[3];
-            if a > 0 {
-                dst_px[0] = rgb[0];
-                dst_px[1] = rgb[1];
-                dst_px[2] = rgb[2];
-                dst_px[3] = a;
-            }
+        let mut rgba = Vec::with_capacity(pm.data().len());
+        for pixel in pm.pixels() {
+            let rgb = match source {
+                Source::Mask(_, rgb) => rgb,
+                Source::Glyph(..) => {
+                    let c = pixel.demultiply();
+                    [c.red(), c.green(), c.blue()]
+                }
+            };
+            rgba.extend_from_slice(&[rgb[0], rgb[1], rgb[2], pixel.alpha()]);
         }
         let handle = image::Handle::from_rgba(px, px, rgba);
         if let Ok(mut cache) = ICON_CACHE.lock() {
@@ -103,8 +112,6 @@ pub fn icon_widget<'a, M: 'a>(
     image(handle)
         .width(Length::Fixed(side))
         .height(Length::Fixed(side))
-        .opacity(color.a.clamp(0.0, 1.0))
-        .into()
 }
 
 pub fn push_line(pb: &mut PathBuilder, x0: f32, y0: f32, x1: f32, y1: f32) {
@@ -180,10 +187,9 @@ pub fn fill_path(pm: &mut Pixmap, path: &Path, transform: Transform) {
     pm.fill_path(path, &paint, FillRule::Winding, transform, None);
 }
 
-/// Rasterizes the skewed `-7 deg` `MetricGraph` histogram with tiny-skia AA
-/// and vertical gradients, cached by quantized values (1 Hz updates, 0 cost on fade).
+/// Draw the newest reading on the right, keeping the time scale fixed during startup.
 pub fn metric_graph_widget<'a, M: 'a>(
-    values: &[f32],
+    values: &VecDeque<f32>,
     color: Color,
     s: f32,
     width: f32,
@@ -202,6 +208,7 @@ pub fn metric_graph_widget<'a, M: 'a>(
     let h_px = (height * scale).ceil().clamp(2.0, 512.0) as u32;
     let rgb = rgb8(color);
 
+    let radius = (4. * s * scale).max(2.).min(w_px.min(h_px) as f32 * 0.25);
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for &v in values {
         let q = (v.clamp(0.0, 100.0) * 4.0).round() as u16;
@@ -212,6 +219,7 @@ pub fn metric_graph_widget<'a, M: 'a>(
         h_px,
         rgb,
         slots,
+        radius: radius.to_bits(),
         values_hash: hasher.finish(),
     };
 
@@ -219,148 +227,11 @@ pub fn metric_graph_widget<'a, M: 'a>(
         cached
     } else {
         let mut pm = Pixmap::new(w_px, h_px).expect("non-zero graph pixmap");
-        let w = w_px as f32;
-        let h = h_px as f32;
-        let s_px = s * scale;
-        let total_slots = slots.max(values.len());
-        let gap = (3.2 * s_px).max(1.0);
-        let skew_max = h * LEAN;
-        let usable_w = (w - skew_max).max(1.0);
-        let bar_w = ((usable_w - gap * (total_slots.saturating_sub(1)) as f32)
-            / total_slots as f32)
-            .max(1.5);
-        let offset_slots = total_slots.saturating_sub(values.len());
-        let cap_h = (2.4 * s_px).max(1.5);
-
-        let bright = tiny_skia::Color::from_rgba(color.r, color.g, color.b, 1.0)
-            .unwrap_or(tiny_skia::Color::WHITE);
-        let dark_r = color.r + (7.0 / 255.0 - color.r) * 0.76;
-        let dark_g = color.g + (21.0 / 255.0 - color.g) * 0.76;
-        let dark_b = color.b + (35.0 / 255.0 - color.b) * 0.76;
-        let base_dark = tiny_skia::Color::from_rgba(dark_r, dark_g, dark_b, 1.0)
-            .unwrap_or(tiny_skia::Color::BLACK);
-
-        // 1px baseline (2px at 2x)
-        if let Some(rect) = Rect::from_xywh(0.0, (h - scale).max(0.0), usable_w, scale) {
-            let mut pb = PathBuilder::new();
-            pb.push_rect(rect);
-            if let Some(path) = pb.finish() {
-                let mut paint = Paint::default();
-                paint.set_color(
-                    tiny_skia::Color::from_rgba(color.r, color.g, color.b, 0.32)
-                        .unwrap_or(tiny_skia::Color::WHITE),
-                );
-                paint.anti_alias = true;
-                pm.fill_path(
-                    &path,
-                    &paint,
-                    FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
-            }
-        }
-
-        let mut cap_paint = Paint::default();
-        cap_paint.set_color(bright);
-        cap_paint.anti_alias = true;
-
-        for (i, &raw) in values.iter().enumerate() {
-            let pct = raw.clamp(0.0, 100.0) / 100.0;
-            let bar_h = if pct > 0.005 {
-                (pct * h).max(cap_h + 1.0)
-            } else {
-                0.0
-            };
-            if bar_h <= 0.0 {
-                continue;
-            }
-            let slot = offset_slots + i;
-            let x_bot = slot as f32 * (bar_w + gap);
-            let y_top = h - bar_h;
-            let x_top = x_bot + bar_h * LEAN;
-
-            let mut pb = PathBuilder::new();
-            push_polygon(
-                &mut pb,
-                &[
-                    (x_top, y_top),
-                    (x_top + bar_w, y_top),
-                    (x_bot + bar_w, h),
-                    (x_bot, h),
-                ],
-            );
-            if let Some(bar_path) = pb.finish() {
-                let mut paint = Paint {
-                    anti_alias: true,
-                    ..Paint::default()
-                };
-                if let Some(shader) = LinearGradient::new(
-                    Point::from_xy(0.0, y_top),
-                    Point::from_xy(0.0, h),
-                    vec![
-                        GradientStop::new(0.0, bright),
-                        GradientStop::new(1.0, base_dark),
-                    ],
-                    SpreadMode::Pad,
-                    Transform::identity(),
-                ) {
-                    paint.shader = shader;
-                } else {
-                    paint.set_color(bright);
-                }
-                pm.fill_path(
-                    &bar_path,
-                    &paint,
-                    FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
-            }
-
-            let cap_bot = (y_top + cap_h).min(h);
-            let cap_dx = (cap_bot - y_top) * LEAN;
-            let mut cpb = PathBuilder::new();
-            push_polygon(
-                &mut cpb,
-                &[
-                    (x_top, y_top),
-                    (x_top + bar_w, y_top),
-                    (x_top - cap_dx + bar_w, cap_bot),
-                    (x_top - cap_dx, cap_bot),
-                ],
-            );
-            if let Some(cap_path) = cpb.finish() {
-                pm.fill_path(
-                    &cap_path,
-                    &cap_paint,
-                    FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
-            }
-        }
-
-        // Unpremultiply tiny-skia premultiplied RGBA into straight RGBA for Iced.
-        let src = pm.data();
-        let mut rgba = vec![0u8; src.len()];
-        for (dst_px, src_px) in rgba
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(src.as_chunks::<4>().0)
-        {
-            let a = src_px[3];
-            if a == 255 {
-                dst_px.copy_from_slice(src_px);
-            } else if a > 0 {
-                let a16 = u16::from(a);
-                let half = a16 / 2;
-                dst_px[0] = ((u16::from(src_px[0]) * 255 + half) / a16).min(255) as u8;
-                dst_px[1] = ((u16::from(src_px[1]) * 255 + half) / a16).min(255) as u8;
-                dst_px[2] = ((u16::from(src_px[2]) * 255 + half) / a16).min(255) as u8;
-                dst_px[3] = a;
-            }
+        draw_curve(&mut pm, values, slots, radius);
+        // Only opacity varies across the gradient and antialiased edges.
+        let mut rgba = pm.take();
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            pixel[..3].copy_from_slice(&rgb);
         }
         let handle = image::Handle::from_rgba(w_px, h_px, rgba);
         if let Ok(mut cache) = GRAPH_CACHE.lock() {
@@ -377,4 +248,62 @@ pub fn metric_graph_widget<'a, M: 'a>(
         .height(Length::Fixed(height))
         .opacity(alpha.clamp(0.0, 1.0))
         .into()
+}
+
+fn draw_curve(pm: &mut Pixmap, values: &VecDeque<f32>, slots: usize, radius: f32) {
+    let w = pm.width() as f32;
+    let h = pm.height() as f32;
+    let bottom = h - radius;
+    let span = w - 2. * radius;
+    let step = span / (slots.max(values.len()) - 1).max(1) as f32;
+    let last_x = w - radius;
+    let start_x = last_x - step * (values.len() - 1) as f32;
+    let y = |value: f32| bottom - (bottom - radius) * value.clamp(0., 100.) / 100.;
+    let paint = white_paint();
+    let transform = Transform::identity();
+    let mut path = PathBuilder::new();
+    let mut prev_y = y(values[0]);
+    path.move_to(start_x, prev_y);
+    for (i, &value) in values.iter().enumerate().skip(1) {
+        let x = start_x + i as f32 * step;
+        let next_y = y(value);
+        // Horizontal tangents keep every segment between its two samples.
+        path.cubic_to(x - 0.6 * step, prev_y, x - 0.4 * step, next_y, x, next_y);
+        prev_y = next_y;
+    }
+
+    if values.len() > 1 {
+        let curve = path.clone().finish().expect("at least two readings");
+        path.line_to(last_x, h);
+        path.line_to(start_x, h);
+        path.close();
+        if let Some(area) = path.finish()
+            && let Some(shader) = LinearGradient::new(
+                Point::from_xy(0., 0.),
+                Point::from_xy(0., h),
+                vec![
+                    GradientStop::new(0., tiny_skia::Color::from_rgba8(255, 255, 255, 107)),
+                    GradientStop::new(1., tiny_skia::Color::TRANSPARENT),
+                ],
+                SpreadMode::Pad,
+                transform,
+            )
+        {
+            let fill = Paint {
+                shader,
+                ..Paint::default()
+            };
+            pm.fill_path(&area, &fill, FillRule::Winding, transform, None);
+        }
+        let stroke = Stroke {
+            width: radius * 0.7,
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Stroke::default()
+        };
+        pm.stroke_path(&curve, &paint, &stroke, transform, None);
+    }
+    if let Some(dot) = PathBuilder::from_circle(last_x, prev_y, radius) {
+        pm.fill_path(&dot, &paint, FillRule::Winding, transform, None);
+    }
 }

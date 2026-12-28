@@ -321,6 +321,60 @@ fn system_entrance_and_input_animation_render_between_keyframes() {
 }
 
 #[test]
+fn system_icons_keep_the_play_tip_and_keyhole_at_native_size() {
+    use greninja::icons::Icon;
+    if support::isolated("system_icons_keep_the_play_tip_and_keyhole_at_native_size") {
+        return;
+    }
+    let view = iced::widget::row![
+        Icon::Play.image(32.),
+        Icon::Lock.image(32.),
+        Icon::Lock.tinted(32., iced::Color::WHITE),
+    ];
+    let shot = support::render::<()>(view.into(), 96., 32., 1., None);
+    let pixel = |x: usize, y: usize| {
+        let start = (y * 96 + x) * 4;
+        &shot.rgba[start..start + 3]
+    };
+    // Both ends of the vertical edge extend to the same distance from the centre.
+    assert!(pixel(6, 3)[1] > 100 && pixel(6, 28)[1] > 100);
+    assert!(pixel(27, 16)[1] > 100);
+    assert_eq!(pixel(32 + 9, 19), &[0x45, 0xfa, 0xff]);
+    assert_eq!(pixel(64 + 9, 19), &[255, 255, 255]);
+    for left in [32, 64] {
+        assert_eq!(pixel(left + 16, 19), &[0, 0, 0]);
+    }
+}
+
+#[test]
+fn metric_curves_keep_the_latest_sample_on_the_right() {
+    if support::isolated("metric_curves_keep_the_latest_sample_on_the_right") {
+        return;
+    }
+    let graph = |samples: &[f32]| {
+        greninja::icon_raster::metric_graph_widget::<()>(
+            &samples.iter().copied().collect(),
+            iced::Color::WHITE,
+            1.,
+            128.,
+            48.,
+            1.,
+            4,
+        )
+    };
+    let view = iced::widget::column![graph(&[]), graph(&[0.]), graph(&[0., 100.])];
+    let shot = support::render(view.into(), 128., 144., 1., None);
+    let brightness = |x: usize, y: usize| shot.rgba[(y * 128 + x) * 4];
+    assert_eq!(brightness(124, 44), 0);
+    assert_eq!(brightness(84, 48 + 44), 0);
+    assert!(brightness(124, 48 + 44) > 200);
+    // The two samples occupy only the final interval, joined at half height.
+    assert_eq!(brightness(64, 96 + 24), 0);
+    assert!(brightness(104, 96 + 24) > 150);
+    assert!(brightness(124, 96 + 4) > 200);
+}
+
+#[test]
 fn system_input_sheet() {
     if support::isolated("system_input_sheet") {
         return;

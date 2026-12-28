@@ -1,4 +1,5 @@
 //! System panel and workspace selector. No live thumbnails.
+use crate::icons::Icon as Glyph;
 use crate::media::{Player, Transport};
 use crate::motion::{Transition, cubic};
 use crate::system::{HISTORY_LEN, SessionAction, SystemMetrics};
@@ -1371,25 +1372,25 @@ pub fn system_view<'a>(
             (
                 "CPU",
                 d.accent,
-                Symbol::Cpu,
+                Glyph::Cpu,
                 metrics.cpu.as_ref().map(|c| c.percent),
-                metrics.cpu_history.iter().copied().collect::<Vec<f32>>(),
+                &metrics.cpu_history,
                 metrics.cpu_subtitle(),
             ),
             (
                 "RAM",
                 iced::color!(0xcdabff),
-                Symbol::Ram,
+                Glyph::Ram,
                 metrics.ram.as_ref().map(|r| r.percent),
-                metrics.ram_history.iter().copied().collect::<Vec<f32>>(),
+                &metrics.ram_history,
                 metrics.ram_subtitle(),
             ),
             (
                 "GPU",
                 d.cool,
-                Symbol::Gpu,
+                Glyph::Gpu,
                 metrics.gpu.as_ref().map(|g| g.percent),
-                metrics.gpu_history.iter().copied().collect::<Vec<f32>>(),
+                &metrics.gpu_history,
                 metrics.gpu_subtitle(),
             ),
         ];
@@ -1420,30 +1421,18 @@ pub fn system_view<'a>(
             let graph_h = (size.height * 0.097).min(110.4 * s);
             let graph_y = (25.34 + 44.16 + 40.32) * s;
             let caption_y = graph_y + graph_h + 16.32 * s;
-            let graph_w = m_w - 2. * sys_pad - m_lean - 57.6 * s + graph_h * LEAN;
-            let graph: View<'static> = if d.gpu_aa {
-                crate::icon_raster::metric_graph_widget(
-                    &history,
-                    color,
-                    s,
-                    graph_w,
-                    graph_h,
-                    alpha,
-                    HISTORY_LEN,
-                )
-            } else {
-                Canvas::new(MetricGraph {
-                    values: history,
-                    color,
-                    s,
-                    alpha,
-                })
-                .width(graph_w)
-                .height(graph_h)
-                .into()
-            };
+            let graph_w = m_w - 2. * sys_pad - 88. * s;
+            let graph: View<'static> = crate::icon_raster::metric_graph_widget(
+                history,
+                color,
+                s,
+                graph_w,
+                graph_h,
+                alpha,
+                HISTORY_LEN,
+            );
             let heading = row![
-                symbol(kind, color.scale_alpha(alpha), 34.56 * s, d.gpu_aa),
+                kind.image(34.56 * s).opacity(alpha),
                 label(name, d.display_font, 44.16 * s, color.scale_alpha(alpha))
                     .line_height(text::LineHeight::Relative(1.)),
             ]
@@ -1457,7 +1446,7 @@ pub fn system_view<'a>(
                         .top(sys_pad + 15.74 * s)
                         .right(sys_pad + 31.1 * s + 52.7 * s * LEAN)
                 ),
-                pin(graph).x(left(graph_y + graph_h)).y(sys_pad + graph_y),
+                pin(graph).x(sys_pad + 44. * s).y(sys_pad + graph_y),
                 pin(label(
                     subtitle,
                     d.mono_font,
@@ -1490,13 +1479,13 @@ pub fn system_view<'a>(
         ];
 
         for (i, (name, icon, link)) in [
-            ("ETHERNET", Symbol::Network, &metrics.network.ethernet),
+            ("ETHERNET", Glyph::Ethernet, &metrics.network.ethernet),
             (
                 "WI-FI",
                 if metrics.network.wifi.connected {
-                    Symbol::Wifi
+                    Glyph::Wifi
                 } else {
-                    Symbol::WifiOff
+                    Glyph::WifiOff
                 },
                 &metrics.network.wifi,
             ),
@@ -1524,11 +1513,7 @@ pub fn system_view<'a>(
                 )
             };
             let body = row![
-                boxed_icon(
-                    symbol(icon, color.scale_alpha(alpha), 28. * s, d.gpu_aa),
-                    color.scale_alpha(alpha),
-                    s
-                ),
+                icon.image(34. * s).opacity(alpha),
                 column![
                     label(name, d.display_font, 34. * s, d.text.scale_alpha(alpha)),
                     label(detail, d.mono_font, 17. * s, d.text.scale_alpha(alpha))
@@ -1565,19 +1550,20 @@ pub fn system_view<'a>(
             mix(d.accent, Color::WHITE, mute_lit * 0.4)
         }
         .scale_alpha(vol_alpha);
+        let speaker = if audio.muted {
+            Glyph::VolumeMuted
+        } else {
+            Glyph::Volume
+        };
+        let side = (34. + 4.08 * mute_lit) * s * pulse_scale(mute_tick);
+        let volume_icon = if audio.available {
+            speaker.image(side).opacity(vol_alpha)
+        } else {
+            speaker.tinted(side, vol_icon_color)
+        };
         let mute_btn = hover(
             target(
-                container(symbol(
-                    if audio.muted {
-                        Symbol::VolumeMuted
-                    } else {
-                        Symbol::Volume
-                    },
-                    vol_icon_color,
-                    (28. + 3.36 * mute_lit) * s * pulse_scale(mute_tick),
-                    d.gpu_aa,
-                ))
-                .center(44. * s),
+                container(volume_icon).center(44. * s),
                 "audio-mute".into(),
                 if audio.muted {
                     "Réactiver le son".into()
@@ -1638,7 +1624,7 @@ pub fn system_view<'a>(
                 .into()
         };
         let audio_body = row![
-            boxed_icon(mute_btn, vol_icon_color, s),
+            mute_btn,
             column![
                 label(
                     "VOLUME",
@@ -1712,25 +1698,39 @@ pub fn system_view<'a>(
             let level = if pending { 1. } else { lit };
             let fg = mix(if power { tone } else { d.text }, d.canvas, level)
                 .scale_alpha(session_alpha * arrive);
-            let icon: View = match action {
-                SessionAction::Lock => {
-                    system_icon_widget(Symbol::Lock, fg, progress, 38. * s, d.gpu_aa)
-                }
-                SessionAction::Reboot => {
-                    system_icon_widget(Symbol::Reboot, fg, progress, 38. * s, d.gpu_aa)
-                }
-                SessionAction::PowerOff => {
-                    let (zoom, opacity) = if progress > 0. {
-                        (pulse_scale(progress), 0.5 + 0.5 * progress)
-                    } else {
-                        (1., 1.)
-                    };
-                    let side = 38. * zoom * s;
-                    power_icon_widget(fg.scale_alpha(opacity), side, d.gpu_aa)
-                }
-            };
             let mut body = column![].align_x(Center).spacing(3. * s);
             if !pending {
+                let side = 38. * s;
+                let (glyph, side, opacity) = match action {
+                    SessionAction::Lock => (Glyph::Lock, side, 1.),
+                    SessionAction::Reboot => (Glyph::Reboot, side, 1.),
+                    SessionAction::PowerOff if progress > 0. => (
+                        Glyph::PowerOff,
+                        side * pulse_scale(progress),
+                        0.5 + 0.5 * progress,
+                    ),
+                    SessionAction::PowerOff => (Glyph::PowerOff, side, 1.),
+                };
+                let image = if lit >= 0.5 {
+                    glyph.tinted(side, d.canvas)
+                } else {
+                    glyph.image(side)
+                }
+                .opacity(session_alpha * arrive * opacity);
+                let icon: View = match action {
+                    SessionAction::Lock => {
+                        let lift = if progress < 0.45 {
+                            progress / 0.45
+                        } else {
+                            (1. - progress) / 0.55
+                        };
+                        shifted(image, 0., -3. * s * lift)
+                    }
+                    SessionAction::Reboot => {
+                        image.rotation(progress * std::f32::consts::TAU).into()
+                    }
+                    SessionAction::PowerOff => image.into(),
+                };
                 body = body.push(icon);
             } else {
                 body = body
@@ -1848,12 +1848,7 @@ pub fn system_view<'a>(
         let head = system_entry(
             column![
                 row![
-                    symbol(
-                        Symbol::Cpu,
-                        d.accent.scale_alpha(head_alpha),
-                        26. * s,
-                        d.gpu_aa,
-                    ),
+                    Glyph::Cpu.image(26. * s).opacity(head_alpha),
                     label(
                         &output,
                         d.control_font,
@@ -2915,567 +2910,6 @@ impl<Message> iced::widget::canvas::Program<Message> for Mark {
     }
 }
 
-struct MetricGraph {
-    values: Vec<f32>,
-    color: Color,
-    s: f32,
-    alpha: f32,
-}
-
-impl canvas::Program<Message> for MetricGraph {
-    type State = ();
-
-    fn draw(
-        &self,
-        _: &(),
-        renderer: &iced::Renderer,
-        _: &iced::Theme,
-        bounds: iced::Rectangle,
-        _: iced::mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        if self.alpha <= 0. || self.values.is_empty() || bounds.width <= 1. || bounds.height <= 1. {
-            return Vec::new();
-        }
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let w = bounds.width;
-        let h = bounds.height;
-        let slots = HISTORY_LEN.max(self.values.len());
-        let gap = (3.2 * self.s).max(1.0);
-        let skew_max = h * LEAN;
-        let usable_w = (w - skew_max).max(1.);
-        let bar_w = ((usable_w - gap * (slots.saturating_sub(1)) as f32) / slots as f32).max(1.5);
-        let offset_slots = slots.saturating_sub(self.values.len());
-        let base_dark = mix(self.color, iced::color!(0x071523), 0.76).scale_alpha(self.alpha);
-        let bright = self.color.scale_alpha(self.alpha);
-        let cap_h = (2.4 * self.s).max(1.5);
-
-        // Fine 1 px baseline under the histogram, matching sheet.png.
-        frame.fill_rectangle(
-            Point::new(0., h - 1.),
-            Size::new(usable_w, 1.),
-            self.color.scale_alpha(0.32 * self.alpha),
-        );
-
-        for (i, &raw) in self.values.iter().enumerate() {
-            let pct = raw.clamp(0., 100.) / 100.;
-            let bar_h = if pct > 0.005 {
-                (pct * h).max(cap_h + 1.)
-            } else {
-                0.
-            };
-            if bar_h <= 0. {
-                continue;
-            }
-            let slot = offset_slots + i;
-            let x_bot = slot as f32 * (bar_w + gap);
-            let y_top = h - bar_h;
-            let x_top = x_bot + bar_h * LEAN;
-            let bar = canvas::Path::new(|p| {
-                p.move_to(Point::new(x_top, y_top));
-                p.line_to(Point::new(x_top + bar_w, y_top));
-                p.line_to(Point::new(x_bot + bar_w, h));
-                p.line_to(Point::new(x_bot, h));
-                p.close();
-            });
-            let grad = canvas::gradient::Linear::new(Point::new(0., y_top), Point::new(0., h))
-                .add_stop(0., bright)
-                .add_stop(1., base_dark);
-            frame.fill(&bar, grad);
-
-            let cap_bot = (y_top + cap_h).min(h);
-            let cap_dx = (cap_bot - y_top) * LEAN;
-            let cap = canvas::Path::new(|p| {
-                p.move_to(Point::new(x_top, y_top));
-                p.line_to(Point::new(x_top + bar_w, y_top));
-                p.line_to(Point::new(x_top - cap_dx + bar_w, cap_bot));
-                p.line_to(Point::new(x_top - cap_dx, cap_bot));
-                p.close();
-            });
-            frame.fill(&cap, bright);
-        }
-        vec![frame.into_geometry()]
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Symbol {
-    Cpu,
-    Ram,
-    Gpu,
-    Network,
-    Wifi,
-    WifiOff,
-    Volume,
-    VolumeMuted,
-    Lock,
-    Reboot,
-}
-
-fn symbol(kind: Symbol, color: Color, side: f32, gpu_aa: bool) -> View<'static> {
-    system_icon_widget(kind, color, 0., side, gpu_aa)
-}
-
-fn system_icon_widget(
-    kind: Symbol,
-    color: Color,
-    progress: f32,
-    side: f32,
-    gpu_aa: bool,
-) -> View<'static> {
-    if gpu_aa {
-        let step = if matches!(kind, Symbol::Reboot | Symbol::Lock) && progress > 0. {
-            (progress.clamp(0., 1.) * 60.).round() as u64
-        } else {
-            0
-        };
-        let key = 0x5359_5349_0000_0000_u64 | ((kind as u64) << 8) | step;
-        let prog = step as f32 / 60.;
-        return crate::icon_raster::icon_widget(key, side, color, |pm, px| {
-            use tiny_skia::{LineCap, LineJoin, PathBuilder, Transform};
-            let mut transform = Transform::from_scale(px / 24., px / 24.);
-            if kind == Symbol::Reboot && prog > 0. {
-                transform = Transform::from_translate(-12., -12.)
-                    .post_rotate(prog * 360.)
-                    .post_translate(12., 12.)
-                    .post_concat(transform);
-            }
-            if kind == Symbol::Lock && prog > 0. {
-                let lift = if prog < 0.45 {
-                    prog / 0.45
-                } else {
-                    (1. - prog) / 0.55
-                };
-                transform = Transform::from_translate(0., -1.9 * lift).post_concat(transform);
-            }
-            let mut pb = PathBuilder::new();
-            match kind {
-                Symbol::Cpu => {
-                    crate::icon_raster::push_rect(&mut pb, 5., 5., 14., 14.);
-                    crate::icon_raster::push_rect(&mut pb, 9., 9., 6., 6.);
-                    for i in [8., 12., 16.] {
-                        crate::icon_raster::push_line(&mut pb, i, 2., i, 5.);
-                        crate::icon_raster::push_line(&mut pb, i, 19., i, 22.);
-                        crate::icon_raster::push_line(&mut pb, 2., i, 5., i);
-                        crate::icon_raster::push_line(&mut pb, 19., i, 22., i);
-                    }
-                }
-                Symbol::Ram => {
-                    crate::icon_raster::push_rect(&mut pb, 2., 6., 20., 10.);
-                    for i in [5., 9., 13., 17.] {
-                        crate::icon_raster::push_line(&mut pb, i, 9., i, 13.);
-                        crate::icon_raster::push_line(&mut pb, i, 16., i, 19.);
-                    }
-                }
-                Symbol::Gpu => {
-                    crate::icon_raster::push_rect(&mut pb, 3., 5., 19., 13.);
-                    pb.push_circle(10., 11.5, 4.);
-                    crate::icon_raster::push_line(&mut pb, 16., 10., 20., 10.);
-                    crate::icon_raster::push_line(&mut pb, 16., 13., 20., 13.);
-                    crate::icon_raster::push_line(&mut pb, 1., 2., 3., 5.);
-                    crate::icon_raster::push_line(&mut pb, 6., 20., 15., 20.);
-                }
-                Symbol::Network => {
-                    crate::icon_raster::push_polygon(
-                        &mut pb,
-                        &[
-                            (2., 4.),
-                            (22., 4.),
-                            (22., 16.),
-                            (18., 16.),
-                            (18., 20.),
-                            (6., 20.),
-                            (6., 16.),
-                            (2., 16.),
-                        ],
-                    );
-                    for i in [6., 10., 14., 18.] {
-                        crate::icon_raster::push_line(&mut pb, i, 7., i, 11.);
-                    }
-                }
-                Symbol::Wifi => {
-                    pb.push_circle(12., 19.5, 1.0);
-                    for radius in [5., 9.5, 14.] {
-                        crate::icon_raster::push_arc(&mut pb, 12., 19.5, radius, -2.356, -0.785);
-                    }
-                }
-                Symbol::WifiOff => {
-                    pb.push_circle(12., 19.5, 1.0);
-                    for radius in [5., 9.5] {
-                        crate::icon_raster::push_arc(&mut pb, 12., 19.5, radius, -2.356, -0.785);
-                    }
-                    crate::icon_raster::push_line(&mut pb, 3., 3., 21., 21.);
-                }
-                Symbol::Volume => {
-                    crate::icon_raster::push_polygon(
-                        &mut pb,
-                        &[
-                            (2., 9.),
-                            (6., 9.),
-                            (11., 5.),
-                            (11., 19.),
-                            (6., 15.),
-                            (2., 15.),
-                        ],
-                    );
-                    for radius in [6., 10.] {
-                        crate::icon_raster::push_arc(&mut pb, 11., 12., radius, -0.644, 0.644);
-                    }
-                }
-                Symbol::VolumeMuted => {
-                    crate::icon_raster::push_polygon(
-                        &mut pb,
-                        &[
-                            (2., 9.),
-                            (6., 9.),
-                            (11., 5.),
-                            (11., 19.),
-                            (6., 15.),
-                            (2., 15.),
-                        ],
-                    );
-                    crate::icon_raster::push_line(&mut pb, 16., 9., 22., 15.);
-                    crate::icon_raster::push_line(&mut pb, 22., 9., 16., 15.);
-                }
-                Symbol::Lock => {
-                    crate::icon_raster::push_rect(&mut pb, 4., 11., 16., 10.);
-                    crate::icon_raster::push_line(&mut pb, 7., 11., 7., 7.);
-                    crate::icon_raster::push_arc(
-                        &mut pb,
-                        12.,
-                        7.,
-                        5.,
-                        std::f32::consts::PI,
-                        std::f32::consts::TAU,
-                    );
-                    crate::icon_raster::push_line(&mut pb, 17., 7., 17., 11.);
-                }
-                Symbol::Reboot => {
-                    crate::icon_raster::push_arc(&mut pb, 12., 12., 8., -1.2, 4.2);
-                    crate::icon_raster::push_line(&mut pb, 15., 3., 16.5, 7.5);
-                    crate::icon_raster::push_line(&mut pb, 16.5, 7.5, 11.5, 7.8);
-                }
-            }
-            if let Some(path) = pb.finish() {
-                crate::icon_raster::stroke_path(
-                    pm,
-                    &path,
-                    2.0,
-                    LineCap::Round,
-                    LineJoin::Round,
-                    transform,
-                );
-            }
-        });
-    }
-    Canvas::new(SystemIcon(kind, color, progress))
-        .width(side)
-        .height(side)
-        .into()
-}
-
-fn power_icon_widget(color: Color, side: f32, gpu_aa: bool) -> View<'static> {
-    if gpu_aa {
-        let key = 0x504F_5752_0000_0001_u64;
-        return crate::icon_raster::icon_widget(key, side, color, |pm, px| {
-            use tiny_skia::{LineCap, LineJoin, PathBuilder, Transform};
-            let mut pb = PathBuilder::new();
-            crate::icon_raster::push_arc(&mut pb, px * 0.5, px * 0.56, px * 0.39, -0.88, 4.02);
-            crate::icon_raster::push_line(&mut pb, px * 0.5, 0., px * 0.5, px * 0.52);
-            if let Some(path) = pb.finish() {
-                crate::icon_raster::stroke_path(
-                    pm,
-                    &path,
-                    px * 0.08,
-                    LineCap::Butt,
-                    LineJoin::Miter,
-                    Transform::identity(),
-                );
-            }
-        });
-    }
-    Canvas::new(PowerIcon(color))
-        .width(side)
-        .height(side)
-        .into()
-}
-
-fn transport_glyph_widget(
-    action: Transport,
-    playing: bool,
-    color: Color,
-    side: f32,
-) -> View<'static> {
-    let variant: u64 = match (action, playing) {
-        (Transport::Previous, _) => 1,
-        (Transport::Next, _) => 2,
-        (Transport::Toggle, true) => 3,
-        (Transport::Toggle, false) => 4,
-        (Transport::Seek(_), _) => 0,
-    };
-    let key = 0x5452_4E53_0000_0000_u64 | variant;
-    crate::icon_raster::icon_widget(key, side, color, |pm, px| {
-        use tiny_skia::{PathBuilder, Transform};
-        let mut pb = PathBuilder::new();
-        match action {
-            Transport::Previous => {
-                crate::icon_raster::push_polygon(
-                    &mut pb,
-                    &[(3., 5.), (7., 5.), (7., 27.), (3., 27.)],
-                );
-                crate::icon_raster::push_polygon(&mut pb, &[(18., 5.), (18., 27.), (7., 16.)]);
-                crate::icon_raster::push_polygon(&mut pb, &[(30., 5.), (30., 27.), (19., 16.)]);
-            }
-            Transport::Next => {
-                crate::icon_raster::push_polygon(
-                    &mut pb,
-                    &[(25., 5.), (29., 5.), (29., 27.), (25., 27.)],
-                );
-                crate::icon_raster::push_polygon(&mut pb, &[(2., 5.), (2., 27.), (13., 16.)]);
-                crate::icon_raster::push_polygon(&mut pb, &[(14., 5.), (14., 27.), (25., 16.)]);
-            }
-            Transport::Toggle if playing => {
-                for x in [6., 19.] {
-                    crate::icon_raster::push_polygon(
-                        &mut pb,
-                        &[(x, 4.), (x + 8., 4.), (x + 6., 28.), (x - 2., 28.)],
-                    );
-                }
-            }
-            Transport::Toggle => {
-                crate::icon_raster::push_polygon(&mut pb, &[(6., 3.), (29., 16.), (6., 29.)]);
-            }
-            Transport::Seek(_) => {}
-        }
-        if let Some(path) = pb.finish() {
-            crate::icon_raster::fill_path(pm, &path, Transform::from_scale(px / 32., px / 32.));
-        }
-    })
-}
-
-struct SystemIcon(Symbol, Color, f32);
-impl canvas::Program<Message> for SystemIcon {
-    type State = CachedCanvas<(Symbol, [u32; 4], u32)>;
-    fn draw(
-        &self,
-        cache: &CachedCanvas<(Symbol, [u32; 4], u32)>,
-        renderer: &iced::Renderer,
-        _: &iced::Theme,
-        bounds: iced::Rectangle,
-        _: iced::mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let geom = cache.draw(
-            (self.0, color_key(self.1), self.2.to_bits()),
-            renderer,
-            bounds.size(),
-            |frame| {
-                frame.scale(bounds.width / 24.);
-                if self.0 == Symbol::Reboot {
-                    frame.translate(Vector::new(12., 12.));
-                    frame.rotate(iced::Radians(self.2 * std::f32::consts::TAU));
-                    frame.translate(Vector::new(-12., -12.));
-                }
-                if self.0 == Symbol::Lock {
-                    let lift = if self.2 < 0.45 {
-                        self.2 / 0.45
-                    } else {
-                        (1. - self.2) / 0.55
-                    };
-                    frame.translate(Vector::new(0., -1.9 * lift));
-                }
-                let path = canvas::Path::new(|p| {
-                    let line = |p: &mut canvas::path::Builder, x, y, u, v| {
-                        p.move_to(Point::new(x, y));
-                        p.line_to(Point::new(u, v));
-                    };
-                    match self.0 {
-                        Symbol::Cpu => {
-                            p.rectangle(Point::new(5., 5.), Size::new(14., 14.));
-                            p.rectangle(Point::new(9., 9.), Size::new(6., 6.));
-                            for i in [8., 12., 16.] {
-                                line(p, i, 2., i, 5.);
-                                line(p, i, 19., i, 22.);
-                                line(p, 2., i, 5., i);
-                                line(p, 19., i, 22., i);
-                            }
-                        }
-                        Symbol::Ram => {
-                            p.rectangle(Point::new(2., 6.), Size::new(20., 10.));
-                            for i in [5., 9., 13., 17.] {
-                                line(p, i, 9., i, 13.);
-                                line(p, i, 16., i, 19.);
-                            }
-                        }
-                        Symbol::Gpu => {
-                            p.rectangle(Point::new(3., 5.), Size::new(19., 13.));
-                            p.circle(Point::new(10., 11.5), 4.);
-                            line(p, 16., 10., 20., 10.);
-                            line(p, 16., 13., 20., 13.);
-                            line(p, 1., 2., 3., 5.);
-                            line(p, 6., 20., 15., 20.);
-                        }
-                        Symbol::Network => {
-                            p.move_to(Point::new(2., 4.));
-                            for (x, y) in [
-                                (22., 4.),
-                                (22., 16.),
-                                (18., 16.),
-                                (18., 20.),
-                                (6., 20.),
-                                (6., 16.),
-                                (2., 16.),
-                            ] {
-                                p.line_to(Point::new(x, y));
-                            }
-                            p.close();
-                            for i in [6., 10., 14., 18.] {
-                                line(p, i, 7., i, 11.);
-                            }
-                        }
-                        Symbol::Wifi => {
-                            p.circle(Point::new(12., 19.5), 1.0);
-                            for radius in [5., 9.5, 14.] {
-                                let start = -2.356_f32;
-                                let end = -0.785_f32;
-                                p.move_to(Point::new(
-                                    12. + radius * start.cos(),
-                                    19.5 + radius * start.sin(),
-                                ));
-                                p.arc(canvas::path::Arc {
-                                    center: Point::new(12., 19.5),
-                                    radius,
-                                    start_angle: iced::Radians(start),
-                                    end_angle: iced::Radians(end),
-                                });
-                            }
-                        }
-                        Symbol::WifiOff => {
-                            p.circle(Point::new(12., 19.5), 1.0);
-                            for radius in [5., 9.5] {
-                                let start = -2.356_f32;
-                                let end = -0.785_f32;
-                                p.move_to(Point::new(
-                                    12. + radius * start.cos(),
-                                    19.5 + radius * start.sin(),
-                                ));
-                                p.arc(canvas::path::Arc {
-                                    center: Point::new(12., 19.5),
-                                    radius,
-                                    start_angle: iced::Radians(start),
-                                    end_angle: iced::Radians(end),
-                                });
-                            }
-                            line(p, 3., 3., 21., 21.);
-                        }
-                        Symbol::Volume => {
-                            p.move_to(Point::new(2., 9.));
-                            for (x, y) in [(6., 9.), (11., 5.), (11., 19.), (6., 15.), (2., 15.)] {
-                                p.line_to(Point::new(x, y));
-                            }
-                            p.close();
-                            for radius in [6., 10.] {
-                                p.move_to(Point::new(11. + radius * 0.8, 12. - radius * 0.6));
-                                p.arc(canvas::path::Arc {
-                                    center: Point::new(11., 12.),
-                                    radius,
-                                    start_angle: iced::Radians(-0.644),
-                                    end_angle: iced::Radians(0.644),
-                                });
-                            }
-                        }
-                        Symbol::VolumeMuted => {
-                            p.move_to(Point::new(2., 9.));
-                            for (x, y) in [(6., 9.), (11., 5.), (11., 19.), (6., 15.), (2., 15.)] {
-                                p.line_to(Point::new(x, y));
-                            }
-                            p.close();
-                            line(p, 16., 9., 22., 15.);
-                            line(p, 22., 9., 16., 15.);
-                        }
-                        Symbol::Lock => {
-                            p.rectangle(Point::new(4., 11.), Size::new(16., 10.));
-                            p.move_to(Point::new(7., 11.));
-                            p.line_to(Point::new(7., 7.));
-                            p.arc(canvas::path::Arc {
-                                center: Point::new(12., 7.),
-                                radius: 5.,
-                                start_angle: iced::Radians(std::f32::consts::PI),
-                                end_angle: iced::Radians(std::f32::consts::TAU),
-                            });
-                            p.line_to(Point::new(17., 11.));
-                        }
-                        Symbol::Reboot => {
-                            let start = -1.2_f32;
-                            let end = 4.2_f32;
-                            p.move_to(Point::new(12. + 8. * start.cos(), 12. + 8. * start.sin()));
-                            p.arc(canvas::path::Arc {
-                                center: Point::new(12., 12.),
-                                radius: 8.,
-                                start_angle: iced::Radians(start),
-                                end_angle: iced::Radians(end),
-                            });
-                            line(p, 15., 3., 16.5, 7.5);
-                            line(p, 16.5, 7.5, 11.5, 7.8);
-                        }
-                    }
-                });
-                frame.stroke(
-                    &path,
-                    canvas::Stroke::default()
-                        .with_width(2.)
-                        .with_color(self.1)
-                        .with_line_cap(canvas::LineCap::Round)
-                        .with_line_join(canvas::LineJoin::Round),
-                );
-            },
-        );
-        vec![geom]
-    }
-}
-struct PowerIcon(Color);
-impl canvas::Program<Message> for PowerIcon {
-    type State = CachedCanvas<[u32; 4]>;
-    fn draw(
-        &self,
-        cache: &CachedCanvas<[u32; 4]>,
-        renderer: &iced::Renderer,
-        _: &iced::Theme,
-        bounds: iced::Rectangle,
-        _: iced::mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let geom = cache.draw(color_key(self.0), renderer, bounds.size(), |frame| {
-            let side = bounds.width;
-            let path = canvas::Path::new(|p| {
-                p.arc(canvas::path::Arc {
-                    center: Point::new(side * 0.5, side * 0.56),
-                    radius: side * 0.39,
-                    start_angle: iced::Radians(-0.88),
-                    end_angle: iced::Radians(4.02),
-                });
-                p.move_to(Point::new(side * 0.5, 0.));
-                p.line_to(Point::new(side * 0.5, side * 0.52));
-            });
-            frame.stroke(
-                &path,
-                canvas::Stroke::default()
-                    .with_color(self.0)
-                    .with_width(side * 0.08),
-            );
-        });
-        vec![geom]
-    }
-}
-
-fn boxed_icon(body: impl Into<View<'static>>, color: Color, s: f32) -> View<'static> {
-    container(body)
-        .center(50. * s)
-        .style(move |_| container::Style {
-            border: iced::Border::default().color(color).width(2. * s),
-            background: Some(color.scale_alpha(0.08).into()),
-            ..Default::default()
-        })
-        .into()
-}
-
 fn pulse_scale(t: f32) -> f32 {
     if t >= 1. {
         1.
@@ -3486,18 +2920,15 @@ fn pulse_scale(t: f32) -> f32 {
     }
 }
 
-struct TransportIcon {
-    action: Transport,
-    playing: bool,
-    tick: f32,
+struct TransportPlate {
+    direction: f32,
     lit: f32,
-    ink: Color,
     base: Color,
     edge: Color,
     tone: Color,
 }
 
-impl canvas::Program<Message> for TransportIcon {
+impl canvas::Program<Message> for TransportPlate {
     type State = ();
     fn draw(
         &self,
@@ -3522,13 +2953,8 @@ impl canvas::Program<Message> for TransportIcon {
         };
         let outline = plate(0., width);
         frame.fill(&outline, self.base);
-        let direction = match self.action {
-            Transport::Previous => -1.,
-            Transport::Next => 1.,
-            Transport::Toggle | Transport::Seek(_) => 0.,
-        };
         if self.lit > 0. {
-            let start = if direction < 0. {
+            let start = if self.direction < 0. {
                 width * (1. - self.lit)
             } else {
                 0.
@@ -3540,44 +2966,6 @@ impl canvas::Program<Message> for TransportIcon {
             canvas::Stroke::default()
                 .with_width(3. * s)
                 .with_color(mix(self.edge, self.tone, self.lit)),
-        );
-        frame.translate(Vector::new(
-            bounds.width / 2. + direction * 5. * s * self.lit,
-            bounds.height / 2.,
-        ));
-        frame.scale(pulse_scale(self.tick) * s * if direction == 0. { 1.02 } else { 0.93 });
-        frame.translate(Vector::new(-16., -16.));
-        let path = canvas::Path::new(|b| {
-            let mut polygon = |points: &[(f32, f32)]| {
-                b.move_to(Point::new(points[0].0, points[0].1));
-                for &(x, y) in &points[1..] {
-                    b.line_to(Point::new(x, y));
-                }
-                b.close();
-            };
-            match self.action {
-                Transport::Previous => {
-                    polygon(&[(3., 5.), (7., 5.), (7., 27.), (3., 27.)]);
-                    polygon(&[(18., 5.), (18., 27.), (7., 16.)]);
-                    polygon(&[(30., 5.), (30., 27.), (19., 16.)]);
-                }
-                Transport::Next => {
-                    polygon(&[(25., 5.), (29., 5.), (29., 27.), (25., 27.)]);
-                    polygon(&[(2., 5.), (2., 27.), (13., 16.)]);
-                    polygon(&[(14., 5.), (14., 27.), (25., 16.)]);
-                }
-                Transport::Toggle if self.playing => {
-                    for x in [6., 19.] {
-                        polygon(&[(x, 4.), (x + 8., 4.), (x + 6., 28.), (x - 2., 28.)]);
-                    }
-                }
-                Transport::Toggle => polygon(&[(6., 3.), (29., 16.), (6., 29.)]),
-                Transport::Seek(_) => {}
-            }
-        });
-        frame.fill(
-            &path,
-            self.ink.scale_alpha(0.5 + 0.5 * cubic(CURVE, self.tick)),
         );
         vec![frame.into_geometry()]
     }
@@ -3691,30 +3079,34 @@ fn player_card(
     let steel = iced::color!(0x7192ab).scale_alpha(alpha);
     let fg = d.text.scale_alpha(alpha);
     let mut controls = row![].align_y(Center).spacing(10. * s).width(Fill);
-    for (action, id, name, highlight) in [
+    for (action, id, name, highlight, glyph, direction) in [
         (
             Transport::Previous,
             "media-prev",
             "Précédent",
             Action::MediaPrevious,
+            Glyph::Previous,
+            -1.,
         ),
         (
             Transport::Toggle,
             "media-toggle",
             if p.playing { "Pause" } else { "Lecture" },
             Action::MediaToggle,
+            if p.playing { Glyph::Pause } else { Glyph::Play },
+            0.,
         ),
-        (Transport::Next, "media-next", "Suivant", Action::MediaNext),
+        (
+            Transport::Next,
+            "media-next",
+            "Suivant",
+            Action::MediaNext,
+            Glyph::Next,
+            1.,
+        ),
     ] {
         let enabled = p.enabled(action);
         let main = action == Transport::Toggle && enabled;
-        let color = if main {
-            accent
-        } else if enabled {
-            fg
-        } else {
-            steel
-        };
         let lit = if enabled {
             motion.highlight(highlight)
         } else {
@@ -3729,27 +3121,14 @@ fn player_card(
         } else {
             1.
         };
-        let glyph_ink = if main {
-            ink.scale_alpha(alpha)
-        } else {
-            mix(color, ink.scale_alpha(alpha), lit)
-        };
         let base_col = if main {
             accent
         } else {
             iced::color!(0x10273a).scale_alpha(alpha)
         };
         let edge_col = if main { accent } else { steel };
-        let face: View<'static> = if d.gpu_aa {
-            let direction = match action {
-                Transport::Previous => -1.,
-                Transport::Next => 1.,
-                Transport::Toggle | Transport::Seek(_) => 0.,
-            };
-            let glyph_side =
-                32. * pulse_scale(tick) * s * if direction == 0. { 1.02 } else { 0.93 };
-            let glyph_color = glyph_ink.scale_alpha(0.5 + 0.5 * cubic(CURVE, tick));
-            let plate_bg = iced::widget::shader(crate::plate_shader::PlateProgram {
+        let plate_bg: View<'static> = if d.gpu_aa {
+            iced::widget::shader(crate::plate_shader::PlateProgram {
                 color: tone,
                 s,
                 inset: 1.5 * s,
@@ -3768,29 +3147,42 @@ fn player_card(
                 },
             })
             .width(Fill)
-            .height(Fill);
-            let glyph = container(shifted(
-                transport_glyph_widget(action, p.playing, glyph_color, glyph_side),
-                direction * 5. * s * lit,
-                0.,
-            ))
-            .center(Fill);
-            stack![plate_bg, glyph].width(face_w).height(face_h).into()
+            .height(Fill)
+            .into()
         } else {
-            Canvas::new(TransportIcon {
-                action,
-                playing: p.playing,
-                tick,
+            Canvas::new(TransportPlate {
+                direction,
                 lit,
-                ink: glyph_ink,
                 base: base_col,
                 edge: edge_col,
                 tone,
             })
-            .width(face_w)
-            .height(face_h)
+            .width(Fill)
+            .height(Fill)
             .into()
         };
+        let side = 32.
+            * pulse_scale(tick)
+            * s
+            * if action == Transport::Toggle {
+                1.02
+            } else {
+                0.93
+            };
+        let image = if !enabled {
+            glyph.tinted(side, steel)
+        } else if main || lit >= 0.5 {
+            glyph.tinted(side, ink)
+        } else {
+            glyph.image(side)
+        };
+        let glyph = container(shifted(
+            image.opacity(alpha * (0.5 + 0.5 * cubic(CURVE, tick))),
+            direction * 5. * s * lit,
+            0.,
+        ))
+        .center(Fill);
+        let face = stack![plate_bg, glyph].width(face_w).height(face_h);
         let face = iced::widget::float(face).scale(zoom);
         controls = controls.push(hover(
             target(

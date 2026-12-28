@@ -50,10 +50,14 @@ trame de points halftone sont dessinés par un shader SDF analytique
 (`plate_shader.rs` + `plate.wgsl`, `fwidth` + `smoothstep`, 256 niveaux d'alpha)
 avec `antialiasing: false` sur le renderer Iced (évitant les résolutions MSAA×4
 plein écran entre shaders). Les icônes vectorielles (Espaces, Système, Lanceur,
-Picker, OSD et Notifications) ainsi que les histogrammes inclinés `MetricGraph`
+Picker, OSD et Notifications) ainsi que les courbes CPU, RAM et GPU
 sont rastérisés en cache à 2× via `tiny-skia` (`icon_raster.rs`, anticrénelage
-256 niveaux, opacité appliquée sur GPU), tout en conservant le repli `Canvas`
-pour les tests hors écran sans GPU. L'horloge d'animation d'ouverture se recale
+256 niveaux, opacité appliquée au dessin). Le panneau Système utilise les mêmes
+tracés d’icônes et de courbes avec WGPU et tiny-skia hors écran. Les courbes
+relient les 44 derniers relevés sur une échelle de 0 à 100 %. Le point à droite
+indique le dernier relevé. Les icônes Ethernet, Wi-Fi et volume apparaissent
+sans cadre. Le bouton de sourdine conserve une zone interactive de 44 px à 1×.
+Les fonds des boutons gardent leur repli `Canvas`. L'horloge d'animation d'ouverture se recale
 à la réception de `window::Event::Opened` et l'écran focalisé est lu depuis le
 snapshot IPC Hyprland (sans appel `hyprctl` synchrone). Définir `GRENINJA_PERF=1`
 affiche sur `stderr` le temps d'ouverture des panneaux et les FPS/temps de frame.
@@ -114,6 +118,21 @@ ses propres images pendant l’animation. Il respecte `design.reduced`.
 La marge basse par défaut est celle de l’OSD (44 px logiques).
 `self.loader.overlay(&self.design, 64.0)` permet de la modifier.
 [Maquette et animations](../docs/design/loader/handoff.md).
+
+## Icônes partagées
+
+Le catalogue `greninja::icons::Icon` regroupe les 15 pictogrammes du panneau
+Système. Chaque surface peut afficher `Icon::Cpu.image(26.)` sur fond sombre
+ou `Icon::Play.tinted(32., design.canvas)` sur un bouton cyan. Le widget Iced
+accepte une opacité et une rotation. Le composant appelant choisit l’état, le
+libellé accessible, la zone interactive et les animations.
+
+Pour ajouter un dessin, déclarer sa variante dans `shell/src/icons.rs` et
+compléter `Icon::draw` sur la grille de 32 × 32. Utiliser les traits ouverts
+(`stroke`), contours fermés (`outline`), aplats (`fill`) et découpes (`cutout`).
+Le cache partagé identifie le dessin par sa variante, sa taille en pixels et
+sa teinte éventuelle. Vérifier le résultat à taille réelle avec
+`devenv shell -- cargo test --locked --test panel_visual system_input_sheet`.
 
 ## Inventaire Système et saisie
 
