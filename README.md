@@ -73,6 +73,10 @@ Voir [`shell/README.md`](shell/README.md) pour le détail des options CLI, du so
 
 ---
 
+## Compositeur Wayland expérimental
+
+Le [POC Smithay](compositor/README.md) se lance dans une fenêtre Wayland avec son propre socket. Son binaire est indépendant du shell installé par Home Manager.
+
 ## Développement & Vérification
 
 Dans l'environnement `devenv shell` (ou `nix develop`) :

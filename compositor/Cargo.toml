@@ -1,0 +1,13 @@
+[package]
+name = "greninja-compositor"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+greninja-graphics = { path = "../graphics" }
+greninja-tokens = { path = "../tokens" }
+bitflags = "2"
+smithay = { version = "0.7", default-features = false, features = ["backend_winit", "wayland_frontend", "desktop"] }
+winit = { version = "0.30", default-features = false, features = ["wayland", "rwh_06"] }

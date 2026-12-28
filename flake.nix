@@ -83,6 +83,7 @@
           };
           runtimeLibs = with pkgs; [
             wayland
+            libglvnd
             libxkbcommon
             vulkan-loader
           ];
@@ -94,6 +95,7 @@
               cargo
               clippy
               rustfmt
+              foot
               pkg-config
               dbus
               at-spi2-core
