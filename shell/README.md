@@ -55,8 +55,10 @@ sont rastérisés en cache à 2× via `tiny-skia` (`icon_raster.rs`, anticrénel
 256 niveaux, opacité appliquée au dessin). Le panneau Système utilise les mêmes
 tracés d’icônes et de courbes avec WGPU et tiny-skia hors écran. Les courbes
 relient les 44 derniers relevés sur une échelle de 0 à 100 %. Le point à droite
-indique le dernier relevé. Les icônes Ethernet, Wi-Fi et volume apparaissent
-sans cadre. Le bouton de sourdine conserve une zone interactive de 44 px à 1×.
+indique le dernier relevé. Le fond opaque des cartes Système et les décors
+atténués derrière les chiffres renforcent le contraste sur les fonds clairs.
+Les icônes Ethernet, Wi-Fi et volume apparaissent sans cadre. Le bouton de
+sourdine conserve une zone interactive de 44 px à 1×.
 Les fonds des boutons gardent leur repli `Canvas`. L'horloge d'animation d'ouverture se recale
 à la réception de `window::Event::Opened` et l'écran focalisé est lu depuis le
 snapshot IPC Hyprland (sans appel `hyprctl` synchrone). Définir `GRENINJA_PERF=1`

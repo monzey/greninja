@@ -526,6 +526,19 @@ fn system_gpu_smoke() {
         None,
     );
     let shot = support::render(view, 1280., 720., 1., None);
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/visual-candidates");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut png = png::Encoder::new(
+        std::fs::File::create(dir.join("system-gpu.png")).unwrap(),
+        shot.size.width,
+        shot.size.height,
+    );
+    png.set_color(png::ColorType::Rgba);
+    png.set_depth(png::BitDepth::Eight);
+    png.write_header()
+        .unwrap()
+        .write_image_data(&shot.rgba)
+        .unwrap();
     assert!(
         shot.rgba
             .as_chunks::<4>()

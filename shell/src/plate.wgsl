@@ -649,16 +649,15 @@ fn sd_ws_zigzag(q: vec2f, yL: f32, yR: f32) -> f32 {
             out = over(out, tint, cov_fill(d_mk) * alpha * border);
         }
     } else if kind == 2 {
-        // Metric tile: drop shadow, solid #081623f5 fill, subtle grid lines, 135deg gradient border, 31deg speed marks.
+        // Metric tile: drop shadow, opaque ink fill, subtle grid lines, 135deg gradient border, 31deg speed marks.
         let sh = 0.0024 * 1920.0 * s;
         let d_sh = sd_para(p - vec2f(-sh, sh), size, inset);
         out = over(out, shadow_sys, cov_fill(d_sh) * alpha);
 
-        let base = vec3f(8.0, 22.0, 35.0) / 255.0;
         let fill_cov = cov_fill(d);
-        out = over(out, base, fill_cov * 0.96 * alpha);
+        out = over(out, ink, fill_cov * alpha);
         let metric_seed = tint.r * 3.1 + tint.g * 5.7 + tint.b * 7.3;
-        out = apply_all_out_cutout(out, p, size, inset, s, scale, fill_cov, alpha, base, tint, 0.0, edge_t, 0.0, 0.0, 0.0, metric_seed);
+        out = apply_all_out_cutout(out, p, size, inset, s, scale, fill_cov, alpha, ink, mix(ink, tint, 0.7), 0.0, edge_t, 0.0, 0.0, 0.0, metric_seed);
 
         if fill_cov > 0.0 && p.x >= 44.0 * s && p.x <= size.x - 44.0 * s {
             for (var n = 0; n <= 4; n = n + 1) {
@@ -682,7 +681,7 @@ fn sd_ws_zigzag(q: vec2f, yL: f32, yR: f32) -> f32 {
         let d_mk = sd_speed_marks(p - origin, band_w, band_h);
         out = over(out, tint, cov_fill(d_mk) * alpha);
     } else if kind == 3 {
-        // Strip tile: drop shadow, solid #081623f5 fill, 2px #7192ab border, 2px top accent rule.
+        // Strip tile: drop shadow, opaque ink fill, 2px #7192ab border, 2px top accent rule.
         let sh = 0.0022 * 1920.0 * s;
         let d_sh = sd_para(p - vec2f(-sh, sh), size, inset);
         out = over(out, shadow_sys, cov_fill(d_sh) * alpha);
@@ -692,9 +691,8 @@ fn sd_ws_zigzag(q: vec2f, yL: f32, yR: f32) -> f32 {
             out = over(out, tint, cov_stroke(echo, 2.0 * s) * 0.55 * alpha);
         }
 
-        let fill_rgb = vec3f(8.0, 22.0, 35.0) / 255.0;
         let fill_cov = cov_fill(d);
-        out = over(out, fill_rgb, fill_cov * 0.96 * alpha);
+        out = over(out, ink, fill_cov * alpha);
         let strip_seed = round(size.x / max(s, 1.0) * 0.1) * 0.073 + tint.r * 2.3 + is_active * 4.1;
         out = apply_all_out_cutout(
             out,
@@ -705,8 +703,8 @@ fn sd_ws_zigzag(q: vec2f, yL: f32, yR: f32) -> f32 {
             scale,
             fill_cov,
             alpha,
-            fill_rgb,
-            tint,
+            ink,
+            mix(ink, tint, 0.7),
             select(0.0, 0.32, volume || is_active > 0.5),
             max(edge_t, slice_t),
             0.0,
@@ -740,12 +738,11 @@ fn sd_ws_zigzag(q: vec2f, yL: f32, yR: f32) -> f32 {
         let d_sh = sd_para(p - vec2f(-sh, sh), size, inset);
         out = over(out, shadow_sys, cov_fill(d_sh) * alpha);
 
-        let rest_rgb = vec3f(41.0 / 255.0, 25.0 / 255.0, 36.0 / 255.0);
+        let rest_rgb = vec3f(30.0, 21.0, 32.0) / 255.0;
         let hot_rgb = vec3f(1.0, 136.0 / 255.0, 127.0 / 255.0);
         let fill_rgb = mix(rest_rgb, hot_rgb, lit);
-        let fill_a = mix(250.0 / 255.0, 1.0, lit);
         let fill_cov = cov_fill(d);
-        out = over(out, fill_rgb, fill_cov * fill_a * alpha);
+        out = over(out, fill_rgb, fill_cov * alpha);
         if lit < 0.85 {
             out = apply_all_out_cutout(
                 out,
@@ -757,7 +754,7 @@ fn sd_ws_zigzag(q: vec2f, yL: f32, yR: f32) -> f32 {
                 fill_cov,
                 alpha * (1.0 - lit),
                 rest_rgb,
-                hot_rgb,
+                mix(rest_rgb, hot_rgb, 0.7),
                 lit,
                 0.0,
                 0.0,

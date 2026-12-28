@@ -606,6 +606,7 @@ fn mix(a: Color, b: Color, t: f32) -> Color {
     )
 }
 
+const SYSTEM_INK: Color = iced::color!(0x030b17);
 const POWER: Color = iced::color!(0xff887f);
 type View<'a> = Element<'a, Message>;
 
@@ -1839,7 +1840,7 @@ pub fn system_view<'a>(
                 .center(Fill)
                 .width(s_total + 2. * sys_pad)
                 .height(s_h + 2. * sys_pad),
-                iced::color!(0x081623, 0.96),
+                SYSTEM_INK,
                 POWER,
             );
             strip = strip.push(pin(banner).x(0.).y(0.));
@@ -2623,8 +2624,7 @@ impl canvas::Program<Message> for Plate {
                         f.translate(Vector::new(-shadow, shadow));
                         f.fill(&path, iced::color!(0x020914).scale_alpha(alpha));
                     });
-                    let base = Color::from_rgba8(0x08, 0x16, 0x23, 245. / 255. * alpha);
-                    frame.fill(&path, base);
+                    frame.fill(&path, SYSTEM_INK.scale_alpha(alpha));
                     for n in 0..=4 {
                         let y = h * 0.36 + n as f32 * h * 0.1;
                         frame.fill_rectangle(
@@ -2642,8 +2642,7 @@ impl canvas::Program<Message> for Plate {
                         f.translate(Vector::new(-shadow, shadow));
                         f.fill(&path, iced::color!(0x020914).scale_alpha(alpha));
                     });
-                    let fill = Color::from_rgba8(0x08, 0x16, 0x23, 245. / 255. * alpha);
-                    frame.fill(&path, fill);
+                    frame.fill(&path, SYSTEM_INK.scale_alpha(alpha));
                     if audio {
                         frame.with_save(|f| {
                             f.translate(Vector::new(-6. * s, 6. * s));
@@ -2693,12 +2692,8 @@ impl canvas::Program<Message> for Plate {
                         f.translate(Vector::new(-shadow, shadow));
                         f.fill(&path, iced::color!(0x020914).scale_alpha(alpha));
                     });
-                    let fill = mix(
-                        Color::from_rgba8(0x29, 0x19, 0x24, 250. / 255.),
-                        iced::color!(0xff887f),
-                        lit,
-                    )
-                    .scale_alpha(alpha);
+                    let fill =
+                        mix(iced::color!(0x1e1520), iced::color!(0xff887f), lit).scale_alpha(alpha);
                     frame.fill(&path, fill);
                     frame.stroke(
                         &path,
