@@ -19,7 +19,7 @@ Greninja remplace les composants d'un shell de bureau Hyprland par un binaire na
 - **Lanceur & Picker générique** — Bord bas / `greninja launcher` pour rechercher applications `.desktop` et fenêtres Hyprland ; bord droit / `greninja picker` pour ouvrir une palette générique alimentée en JSON par n'importe quel outil externe (ex. Openvide) ou `~/.config/greninja/panels.json`.
 - **OSD & Notifications natives** — `greninja osd` (volume/luminosité, transparent aux événements) et démon DBus `org.freedesktop.Notifications` (`zbus`) avec urgence, actions inline et mode Ne pas déranger (`greninja dnd`).
 - **Écran de verrouillage natif** — `greninja lock [--reduced-motion]` (`ext-session-lock-v1` via `iced_sessionlock`) : remplace `hyprlock`, horloge et identité de session centrées, dalle de saisie fixe sans saut vertical, glyphes masqués `-7°`, bandeaux d'état (`Vérification PAM`, `Mot de passe incorrect` avec verrouillage temporaire `3 / 3`, `Session déverrouillée`) et authentification PAM asynchrone (`libpam.so.0`).
-- **Rendu GPU sobre au repos** — Shaders WGSL (`Ligne.wgsl` + `plate.wgsl`), 0 % CPU/GPU lorsque les panneaux sont fermés, respect de la préférence système `reduced-motion`.
+- **Rendu GPU sobre au repos** — Shaders WGSL (`Ligne.wgsl` + `greninja_graphics::PLATE`), 0 % CPU/GPU lorsque les panneaux sont fermés, respect de la préférence système `reduced-motion`.
 
 ### Navigation rapide
 
@@ -84,8 +84,12 @@ devenv shell -- cargo test --workspace
 devenv shell -- cargo run --release -p greninja
 ```
 
-Les sources visuelles et maquettes de référence vivent dans `tokens/brand.tokens.json`, `.agents/skills/brand-director/references/` et `docs/design/`.
+Les sources visuelles et maquettes de référence vivent dans `tokens/brand.tokens.json`, `.agents/skills/brand-director/references/` et `docs/design/`. Les maquettes du lanceur, du verrou et de l’OSD importent `docs/design/tokens.css`, traduit depuis les tokens. Le test `tokens_css_matches_the_checked_in_file` refuse un fichier désynchronisé.
 
 La [maquette Système et saisie](docs/design/system-input/handoff.md) sert de référence pour le lecteur MPRIS, les cartes réseau et audio, les confirmations et la commande `input`. [Inventaire des fonctions et contrat de saisie](shell/README.md#inventaire-système-et-saisie).
 La [maquette Écran de verrouillage](docs/design/lock-screen/handoff.md) sert de référence pour `greninja lock` (6 états, ancrage central fixe, glyphes `-7°` et authentification PAM).
 La [maquette Espaces All-Out Cutout](docs/design/workspaces-cutout/handoff.md) sert de référence pour `greninja spaces` (cartes `310 × 624 px`, cadrage portrait isotrope `1:1`, découpe zigzag double-encrée, facettes/losange et éclair au focus). Le clavier et la molette utilisent les dimensions des cartes affichées pour conserver une marge de 5 % en bout de liste.
+
+## Design system
+
+Le [guide du Shell](shell/README.md#architecture-et-catalogue) décrit les bibliothèques et le catalogue interactif. Lancer le catalogue seul avec `devenv shell -- cargo run --locked -p greninja-showcase`.

@@ -1,4 +1,6 @@
 //! System panel and workspace selector. No live thumbnails.
+pub(crate) use crate::chrome::LEAN;
+use crate::chrome::{STANDARD as CURVE, TAN_MARKS};
 use crate::icons::Icon as Glyph;
 use crate::media::{Player, Transport};
 use crate::motion::{Transition, cubic};
@@ -57,7 +59,6 @@ fn hover<'a>(content: impl Into<View<'a>>, action: Action) -> View<'a> {
         .into()
 }
 
-const CURVE: [f32; 4] = [0.15, 0.82, 0.22, 1.];
 const BACKDROP_LEAD: f64 = 0.025;
 const TILE_ENTER: f64 = 0.120;
 const TILE_DELAY: f64 = 0.014;
@@ -1998,8 +1999,6 @@ impl SpacesTrack {
     }
 }
 
-pub(crate) const LEAN: f32 = 0.12278456; // -tan(-7°): x decreases as y increases.
-
 // Keep the outer edge fixed while the border grows inward. Allow for
 // the offset echo, outer ink stroke and its miter even on small logical viewports.
 fn card_inset(s: f32) -> f32 {
@@ -2402,7 +2401,7 @@ fn plate(color: Color, s: f32, kind: PlateKind, alpha: f32, gpu_aa: bool) -> Vie
         };
         return match kind {
             PlateKind::Card(index, pose, _) => {
-                iced::widget::shader::Shader::new(program(Mode::WorkspaceCard {
+                iced::widget::shader::Shader::new(program(Mode::Portrait {
                     index,
                     zoom: pose.zoom,
                     filter: pose.filter,
@@ -2420,7 +2419,7 @@ fn plate(color: Color, s: f32, kind: PlateKind, alpha: f32, gpu_aa: bool) -> Vie
                 .height(Fill)
                 .into(),
             PlateKind::Power { lit } => {
-                iced::widget::shader::Shader::new(program(Mode::Power { lit }))
+                iced::widget::shader::Shader::new(program(Mode::Wedge { lit }))
                     .width(Fill)
                     .height(Fill)
                     .into()
@@ -2846,7 +2845,7 @@ impl Plate {
                 let top_y = inset - line * 0.5 - 2. * s;
                 frame.with_save(|f| {
                     f.translate(Vector::new(w - inset - right_pad - band_w, top_y));
-                    let skew = band_h * motif::ANGLE_DEGREES.to_radians().tan();
+                    let skew = band_h * TAN_MARKS;
                     if matches!(self.kind, PlateKind::Card(..)) {
                         let ink = iced::color!(0x030b17).scale_alpha(alpha * band_alpha);
                         for (a, b) in motif::BANDS {
@@ -3134,7 +3133,7 @@ fn player_card(
                 edge: 0.,
                 brightness: 0.,
                 active: false,
-                mode: crate::plate_shader::Mode::TransportPlate {
+                mode: crate::plate_shader::Mode::Arrow {
                     direction,
                     lit,
                     base: base_col,
@@ -3214,7 +3213,7 @@ fn player_card(
             edge: 0.,
             brightness: 0.,
             active: false,
-            mode: crate::plate_shader::Mode::Playhead { elapsed, steel },
+            mode: crate::plate_shader::Mode::Progress { elapsed, steel },
         })
         .height(22. * s)
         .width(Fill)

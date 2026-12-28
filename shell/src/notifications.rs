@@ -2,6 +2,7 @@
 //! Pile de toasts Layer::Overlay (haut-droite, exclusive_zone: 0, sans focus clavier),
 //! démon D-Bus zbus avec dégradation propre si un autre démon (ex. Caelestia) possède déjà le nom.
 use crate::{
+    chrome::{LEAN, STANDARD as EASE_OUT, TAN_MARKS as TAN31},
     motion::{Transition, cubic},
     plate_shader::{Mode, PlateProgram},
     tokens::Design,
@@ -46,10 +47,6 @@ pub const NOTIF_RESERVE_LEFT: f32 = 108.0;
 /// Recul maximal (px) d'une carte tirée vers la gauche (résistance douce bornée).
 pub const SWIPE_LEFT_MAX: f32 = 28.0;
 
-const LEAN: f32 = 0.122_784_56; // tan(7 deg)
-const TAN31: f32 = 0.600_860_6; // tan(31 deg)
-
-const EASE_OUT: [f32; 4] = [0.15, 0.82, 0.22, 1.0];
 const EASE_IN: [f32; 4] = [0.40, 0.0, 1.0, 1.0];
 
 const TOAST_ENTER_DURATION: f64 = 0.200;
@@ -1354,19 +1351,18 @@ fn skew_pill_bg<'a, M: 'a>(
     line: f32,
 ) -> Element<'a, M> {
     if design.gpu_aa {
-        shader(PlateProgram {
-            color: border,
-            s: 1.0,
-            inset: 1.0,
-            line,
-            alpha: 1.0,
-            border: fill.r,
-            slice: fill.g,
-            edge: fill.b,
-            brightness: fill.a,
-            active: false,
-            mode: Mode::SkewPill { shadow_px: 0.0 },
-        })
+        shader(
+            crate::chrome::SkewPill {
+                fill,
+                border,
+                s: 1.0,
+                inset: 1.0,
+                line,
+                alpha: 1.0,
+                shadow_px: 0.0,
+            }
+            .program(),
+        )
         .width(Length::Fixed(w))
         .height(Length::Fixed(h))
         .into()
@@ -1401,7 +1397,9 @@ fn toolbar_view<'a>(store: &NotificationStore, design: &Design) -> Element<'a, M
             edge: 0.0,
             brightness: 1.0,
             active: store.dnd,
-            mode: Mode::NotifToolbar { dnd: store.dnd },
+            mode: Mode::FramedStrip {
+                highlighted: store.dnd,
+            },
         })
         .width(Length::Fixed(total_w))
         .height(Length::Fixed(total_h))
@@ -1603,7 +1601,7 @@ fn dnd_banner_view<'a>(store: &NotificationStore, design: &Design) -> Element<'a
             edge: 0.0,
             brightness: 1.0,
             active: true,
-            mode: Mode::DndBanner,
+            mode: Mode::StripedBanner,
         })
         .width(Length::Fixed(total_w))
         .height(Length::Fixed(total_h))
@@ -1882,13 +1880,13 @@ fn toast_view<'a>(
             edge: 0.0,
             brightness: 1.0,
             active: is_urgent || swipe_ready,
-            mode: Mode::NotifToast {
-                urgency: notif.urgency.as_u8(),
-                has_actions,
-                confirming: notif.confirming,
+            mode: Mode::TimedCard {
+                level: notif.urgency.as_u8(),
+                accented: has_actions,
+                alternate: notif.confirming,
                 hover: hover_t,
-                swipe_ready,
-                timeout_progress,
+                lit: swipe_ready,
+                progress: timeout_progress,
             },
         })
         .width(Length::Fixed(total_w))

@@ -1,0 +1,9 @@
+[package]
+name = "greninja-graphics"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+greninja-tokens = { path = "../tokens" }

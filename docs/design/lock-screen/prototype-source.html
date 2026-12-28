@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Greninja — Lock Screen (Milotic / Ligne de nuit)</title>
 <style>
+@import "../tokens.css";
 @font-face {
   font-family: 'Barlow Condensed';
   font-style: italic;
@@ -28,36 +29,10 @@
 }
 
 :root {
-  /* Palette Ondée — tokens/brand.tokens.json */
-  --n1: #07121f;
-  --n2: #081623;
-  --n3: #0c1c2c;
-  --n4: #7192ab;
-  --n5: #a5bfd4;
-  --n6: #eefaff;
-  --ink: #030b17;
-  --accent: #45faff;
-  --accent-soft: rgba(69, 250, 255, 0.16);
-  --succes: #73f9bc;
+  /* Transparents hors token. La direction ne leur donne pas de rôle. */
   --succes-soft: rgba(115, 249, 188, 0.14);
-  --warn: #ffbf65;
   --warn-soft: rgba(255, 191, 101, 0.14);
-  --err: #ff887f;
   --err-soft: rgba(255, 136, 127, 0.15);
-
-  /* Typographie */
-  --display: 'Barlow Condensed', sans-serif;
-  --ui: 'Chakra Petch', sans-serif;
-  --mono: 'IBM Plex Mono', monospace;
-
-  /* Mouvement */
-  --ease: cubic-bezier(.15, .82, .22, 1);
-  --t-feedback: 120ms;
-  --t-transition: 180ms;
-  --t-travel: 240ms;
-  --t-glint: 340ms;
-
-  /* Teinte dynamique de l'état courant */
   --tone: var(--accent);
 }
 

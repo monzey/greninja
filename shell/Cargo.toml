@@ -6,8 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+greninja-ui = { path = "../ui" }
 ashpd = { version = "=0.13.13", default-features = false, features = ["tokio", "settings"] }
 iced = { workspace = true, features = ["image-without-codecs"] }
+iced_wgpu = { version = "=0.14.0", default-features = false }
 iced_layershell = "=0.19.1"
 iced_sessionlock = "=0.19.1"
 chrono = "=0.4.45"

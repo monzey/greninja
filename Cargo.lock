@@ -1349,10 +1349,12 @@ dependencies = [
  "accesskit_unix",
  "ashpd",
  "chrono",
+ "greninja-ui",
  "iced",
  "iced_layershell",
  "iced_sessionlock",
  "iced_test",
+ "iced_wgpu",
  "png",
  "rustix 1.1.6",
  "serde_json",
@@ -1361,6 +1363,42 @@ dependencies = [
  "tokio",
  "wayland-client",
  "zbus",
+]
+
+[[package]]
+name = "greninja-graphics"
+version = "0.1.0"
+dependencies = [
+ "greninja-tokens",
+]
+
+[[package]]
+name = "greninja-showcase"
+version = "0.1.0"
+dependencies = [
+ "greninja-ui",
+ "iced",
+ "iced_test",
+]
+
+[[package]]
+name = "greninja-tokens"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "greninja-ui"
+version = "0.1.0"
+dependencies = [
+ "greninja-graphics",
+ "greninja-tokens",
+ "iced",
+ "iced_wgpu",
+ "png",
+ "serde_json",
+ "tiny-skia",
 ]
 
 [[package]]

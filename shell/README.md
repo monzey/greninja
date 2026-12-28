@@ -1,5 +1,49 @@
 # Shell Greninja pour Hyprland
 
+## Architecture et catalogue
+
+Les panneaux appelaient directement les modes métier du shader. Le module de
+tokens construisait les polices Iced et la préparation GPU interprétait les états
+de chaque panneau. La migration a conservé les chemins publics du Shell par
+réexport pour déplacer les consommateurs progressivement.
+
+1. `greninja-tokens` résout les alias de `tokens/brand.tokens.json`, les couleurs
+   sRGB, la typographie, les dimensions, les durées, les courbes et le CSS.
+   Les dimensions et durées propres au chargement sont dans `tokens/src/lib.rs`.
+   `tokens/plate.wgsl` porte les valeurs GPU (pentes, facteur artistique et
+   couleurs du matériau). Les tests confrontent les pentes au rendu logiciel.
+2. `greninja-graphics` calcule distances, transitions et paramètres des matériaux.
+   Le type `Material` accepte par défaut des couleurs RGBA. Une surface produit
+   six vecteurs de quatre flottants. Le code appelant fournit échelle et espace
+   couleur. Le fichier `surfaces.wgsl` distribue les matériaux entre les fonctions de dessin. Les fragments WGSL (liaisons, géométrie, composition, découpes,
+   plis et surfaces) sont assemblés à la compilation. Les sources de pluie et
+   de distance signée sont aussi accessibles depuis cette bibliothèque.
+3. `greninja-ui` convertit les couleurs et les polices, compose pastilles,
+   motifs, icônes et indicateur de chargement. Les adaptateurs Iced gardent le
+   pipeline partagé, les offsets dynamiques, les textures et les caches de
+   glyphes. Le moteur de transitions reçoit le temps de son appelant.
+   Le composant `SelectableCard` dans `ui/src/surfaces.rs` reçoit le numéro
+   de texture, la sélection et les phases de transition. Il choisit le rendu
+   Canvas ou GPU. Le catalogue et le panneau superposent leur propre contenu.
+4. `greninja` possède les données et les interactions du bureau. Par exemple,
+   le panneau choisit une texture et un zoom pour chaque portrait. La sélection
+   et les commandes restent dans le panneau.
+5. `greninja-showcase` consomme UI directement. Lancer
+   `devenv shell -- cargo run --locked -p greninja-showcase` dans une session
+   graphique. Choisir une page, basculer son état ou déplacer le curseur pour
+   examiner une phase. La lecture se termine à 100 % et la navigation la coupe.
+
+Pour ajouter une composition, partir des propriétés de la vue et de ses états
+observables dans le catalogue. Assembler les contrôles avec les tokens, relier
+les messages dans le Shell et tester chaque état hors écran. Un consommateur
+sans Iced peut utiliser les couleurs de Tokens, les distances et les transitions
+de Graphics. Pour réutiliser le WGSL des surfaces, fournir une cible, les
+uniformes, une texture de portraits et un échantillonneur conformes à
+`graphics/src/wgsl/bindings.wgsl`. Les noms des sources graphiques sont
+regroupés dans `graphics/src/lib.rs`.
+
+
+
 Le package `greninja` fournit, par écran, des surfaces de bord Wayland
 hors zone réservée (`exclusive_zone: 0`, bande transparente de 1 px physique par défaut) :
 le haut ouvre le panneau système, la gauche le sélecteur d’espaces, le bas le
@@ -47,7 +91,7 @@ directement sur GPU, blocs, barres de lecture, remplissages d'actions et
 boutons de transport du panneau Système, cartes/tuiles/pastilles/filets et
 état vide du Lanceur et du Picker) ainsi que les voiles de fond dégradés et leur
 trame de points halftone sont dessinés par un shader SDF analytique
-(`plate_shader.rs` + `plate.wgsl`, `fwidth` + `smoothstep`, 256 niveaux d'alpha)
+(`ui/src/plate_shader.rs` + `greninja_graphics::PLATE`, `fwidth` + `smoothstep`, 256 niveaux d'alpha)
 avec `antialiasing: false` sur le renderer Iced (évitant les résolutions MSAA×4
 plein écran entre shaders). Les icônes vectorielles (Espaces, Système, Lanceur,
 Picker, OSD et Notifications) ainsi que les courbes CPU, RAM et GPU
@@ -121,6 +165,28 @@ La marge basse par défaut est celle de l’OSD (44 px logiques).
 `self.loader.overlay(&self.design, 64.0)` permet de la modifier.
 [Maquette et animations](../docs/design/loader/handoff.md).
 
+### Lissage du cartouche et du texte
+
+Le loader utilise des champs de distance signée (SDF) sur les deux moteurs. Avec
+WGPU, `graphics/src/wgsl/sdf.wgsl` évalue la distance aux contours des facettes,
+du biseau, des trois obliques et des segments du reflet dans le repère du cartouche.
+Le shader adapte la largeur du filtre au pixel physique avec `fwidth`. Le moteur
+logiciel tiny-skia évalue les distances en Rust sur la même géométrie.
+
+`ui/src/loader/label.rs` récupère les contours des glyphes après la mise en
+page Iced et calcule un champ signé à trois échantillons par pixel logique et
+par axe. Le défilement interpole ce champ à position fractionnaire. Le GPU garde
+le champ en mémoire tant que le paragraphe reste identique.
+
+```sh
+devenv shell -- cargo test --locked --test loader
+devenv shell -- cargo test --locked --test loader loader_sdf_wgpu -- --ignored
+```
+
+La deuxième commande utilise un adaptateur Vulkan hors écran. Les captures
+`sdf-1.png`, `sdf-1.25.png`, `sdf-2.png` et `sdf-scroll.png` se trouvent dans
+`target/visual-candidates/loader/`.
+
 ## Icônes partagées
 
 Le catalogue `greninja::icons::Icon` regroupe les 15 pictogrammes du panneau
@@ -129,12 +195,22 @@ ou `Icon::Play.tinted(32., design.canvas)` sur un bouton cyan. Le widget Iced
 accepte une opacité et une rotation. Le composant appelant choisit l’état, le
 libellé accessible, la zone interactive et les animations.
 
-Pour ajouter un dessin, déclarer sa variante dans `shell/src/icons.rs` et
+Pour ajouter un dessin, déclarer sa variante dans `ui/src/icons.rs` et
 compléter `Icon::draw` sur la grille de 32 × 32. Utiliser les traits ouverts
 (`stroke`), contours fermés (`outline`), aplats (`fill`) et découpes (`cutout`).
 Le cache partagé identifie le dessin par sa variante, sa taille en pixels et
 sa teinte éventuelle. Vérifier le résultat à taille réelle avec
 `devenv shell -- cargo test --locked --test panel_visual system_input_sheet`.
+
+## Kit visuel
+
+`greninja_tokens`, réexporté via `greninja::chrome`, tient la pente des cartes (`LEAN`, tan 7°), la pente des trois traits (`TAN_MARKS`) et la courbe `motion.easing.standard` (`STANDARD`). Le lanceur, l’OSD, les notifications, le verrou et les panneaux l’utilisent. `LEAN` n’est pas un token. `greninja_graphics::PLATE` répète `LEAN` et `TAN_MARKS`. Le test `shared_geometry_matches_the_tokens_and_the_shader` aligne l’angle 31° et `STANDARD` sur le JSON, et les deux pentes sur `tan` et sur les bits du shader.
+
+`SkewPill` construit le programme GPU d’une pastille inclinée. Le lanceur, les notifications et le verrou s’en servent. Leur repli logiciel reste local.
+
+`Tokens::css_custom_properties` traduit la palette, les familles, les deux courbes et les cinq durées vers [`docs/design/tokens.css`](../docs/design/tokens.css). Le lanceur, le verrou et l’OSD importent ce fichier. Les cutouts, le loader et Ligne de nuit gardent un `:root` local, parce que leurs noms (`--cyan`, ou `--ink` pour le canvas du loader) ne sont pas ceux des tokens. `--warn` et `--err` dans la feuille sont des alias de `--avertissement` et `--erreur`.
+
+Les teintes hors rampe (facettes, série RAM, grain, écho) ne sont pas des tokens : la direction ne leur donne pas de rôle. Les durées déjà animées dans le shell ne sont pas recollées sur l’échelle. Les catalogues d’icônes ne sont pas fusionnés.
 
 ## Inventaire Système et saisie
 
@@ -181,7 +257,7 @@ Entrée restitue sur la sortie standard une ligne JSON comme `{"value":"Été à
 
 `greninja lock [--reduced-motion]` lance un processus autonome d'écran de verrouillage conforme à `docs/design/lock-screen/handoff.md` :
 
-- **Ancrage central fixe & rendu SDF** : la dalle de saisie reste fixe au centre vertical sur les 6 états (`idle`, `typing`, `caps-lock`, `error`, `verifying`, `unlocked`), sans saut de mise en page. En rendu GPU (`wgpu`), les glyphes masqués `-7°` (`LockPips`), le filet inférieur `3 px` + traits `31°` (`LockRule`), les pastilles/boutons `-7°` (`SkewPill`), les bandeaux `-7°` (`LockBanner`) et le voile/halftone (`Veil` variante 3) sont rendus par le shader SDF analytique `plate.wgsl` (`fwidth` + `smoothstep`, zéro crénelage) et les icônes Lucide sont rastérisées en cache 2× via `tiny-skia`.
+- **Ancrage central fixe & rendu SDF** : la dalle de saisie reste fixe au centre vertical sur les 6 états (`idle`, `typing`, `caps-lock`, `error`, `verifying`, `unlocked`), sans saut de mise en page. En rendu GPU (`wgpu`), les glyphes masqués `-7°` (`Pips`), le filet inférieur `3 px` + traits `31°` (`SweepRule`), les pastilles/boutons `-7°` (`SkewPill`), les bandeaux `-7°` (`SolidBanner`) et le voile/halftone (`Veil` variante 3) sont rendus par le shader SDF analytique `greninja_graphics::PLATE` (`fwidth` + `smoothstep`, zéro crénelage) et les icônes Lucide sont rastérisées en cache 2× via `tiny-skia`.
 - **Animations du prototype et cycle ouverture/sortie** : entrée échelonnée au verrouillage (320 ms : fondu du fond, glissement sec de l'horloge, de la dalle et du pied de page, puis 0 % CPU/GPU au repos), frappe (`pipSlashIn` / `charSlashIn`, `searchTypeGlint`, `iconTick`, `caretBlink`), erreur et succès (`lockShake`, `fieldSlash`, `bannerIn`, transitions de teinte 180 ms et survols 120 ms), vérification PAM (`verifySweep`, `dotPulse`) et repli fluide au déverrouillage (340 ms), toutes désactivées en mouvement réduit.
 - **Authentification PAM asynchrone** : exécutée dans un worker bloquant dédié via `libpam.so.0` (service configurable par `GRENINJA_PAM_SERVICE`, sinon détection automatique dans `/etc/pam.d/` entre `greninja-lock`, `hyprlock` et `login`) et isolée derrière le trait `Authenticator` pour les tests hors écran. Après 3 échecs consécutifs, la saisie passe en verrouillage temporaire de 30 secondes.
 - **Protocole Wayland `ext-session-lock-v1` & multi-écrans** : basé sur `iced_sessionlock` (`ext-session-lock-v1`), il verrouille toutes les sorties Wayland côté compositeur (remplaçant `hyprlock`) ; le moniteur focalisé affiche la saisie et les autres écrans la vue verrouillée secondaire. `Entrée` soumet, `Échap` efface sans déverrouiller, le bouton œil bascule l'affichage en clair et le presse-papiers est désactivé pendant le verrouillage.
@@ -306,7 +382,7 @@ la réservation d’espace ni le hotplug réel ; ces recettes restent à exécut
 Le changement de fuseau et la veille ont été simulés, sans modifier les préférences
 de l’hôte. Aucune déclaration d’accessibilité complète n’est faite.
 
-Le crate unique `greninja` contient les modules `tokens`, `motion`, `motif`,
+Le crate `greninja` réexporte `tokens`, `motion` et `motif` et contient les modules
 `focus`, `system`, `media`, `card_panel`, `launcher`, `osd`, `notifications` et
 `accessibility`. Le pont Linux AT-SPI et le démon D-Bus `org.freedesktop.Notifications`
 sont intégrés au shell.

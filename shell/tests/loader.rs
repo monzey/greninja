@@ -7,6 +7,24 @@ use iced::{
 };
 use std::time::{Duration, Instant};
 
+fn save(name: &str, shot: &iced::window::Screenshot) {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/visual-candidates/loader");
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let mut png = png::Encoder::new(
+        std::fs::File::create(dir.join(name)).unwrap(),
+        shot.size.width,
+        shot.size.height,
+    );
+    png.set_color(png::ColorType::Rgba);
+    png.set_depth(png::BitDepth::Eight);
+    png.write_header()
+        .unwrap()
+        .write_image_data(&shot.rgba)
+        .unwrap();
+}
+
 #[test]
 fn loader_lifecycle() {
     let now = Instant::now();
@@ -39,22 +57,6 @@ fn loader_overlay() {
         ];
         support::render_on(view.into(), 400., 180., 1., None, Color::TRANSPARENT)
     };
-    let dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/visual-candidates/loader");
-    std::fs::create_dir_all(&dir).unwrap();
-    let save = |name: &str, shot: &iced::window::Screenshot| {
-        let mut png = png::Encoder::new(
-            std::fs::File::create(dir.join(name)).unwrap(),
-            shot.size.width,
-            shot.size.height,
-        );
-        png.set_color(png::ColorType::Rgba);
-        png.set_depth(png::BitDepth::Eight);
-        png.write_header()
-            .unwrap()
-            .write_image_data(&shot.rgba)
-            .unwrap();
-    };
     loader.show("", now);
     save("enter.png", &render(&loader, &design, 90, 44.));
     let content = iced::widget::button("Continuer")
@@ -76,12 +78,14 @@ fn loader_overlay() {
             .map(|(i, _)| i / 400)
             .collect::<Vec<_>>()
     };
+    // Le trait de 1 px est centré sur le bord : une demi-couverture déborde en haut.
     let rows = painted(&normal);
-    assert_eq!(rows.first(), Some(&80));
+    assert!((120..=135).contains(&normal.rgba[(79 * 400 + 200) * 4 + 3]));
+    assert_eq!(rows.first(), Some(&79));
     assert_eq!(rows.last(), Some(&139));
     assert_eq!(
         painted(&render(&loader, &design, 850, 64.)).first(),
-        Some(&60)
+        Some(&59)
     );
     loader.show("Chargement", now);
     assert_eq!(normal.rgba, render(&loader, &design, 850, 44.).rgba);
@@ -131,4 +135,78 @@ fn loader_overlay() {
     loader.finish(now + Duration::from_secs(4));
     save("exit.png", &render(&loader, &design, 4120, 44.));
     assert!(painted(&render(&loader, &design, 4240, 44.)).is_empty());
+}
+
+#[test]
+#[ignore = "requires a Vulkan adapter (software is sufficient)"]
+fn loader_sdf_wgpu() {
+    if support::isolated_backend("loader_sdf_wgpu", "wgpu") {
+        return;
+    }
+    let mut design = Design::brand().unwrap();
+    design.reduced = false;
+    design.gpu_aa = true;
+    let now = Instant::now();
+    let mut loader = Loader::default();
+    loader.show("Chargement", now);
+    for scale in [1., 1.25, 2.] {
+        let view = loader.view_at::<()>(&design, 44., Some(now + Duration::from_millis(850)));
+        let shot = support::render_on(view, 400., 180., scale, None, Color::TRANSPARENT);
+        save(&format!("sdf-{scale}.png"), &shot);
+        let pixels = |x: usize, y: usize| {
+            let i = (y * shot.size.width as usize + x) * 4;
+            &shot.rgba[i..i + 4]
+        };
+        let row = |y: f32| (y * scale) as usize;
+        assert_eq!(pixels(0, 0)[3], 0);
+        let mut levels = std::collections::BTreeSet::new();
+        let mut text = 0;
+        let mut text_edges = std::collections::BTreeSet::new();
+        for y in row(85.)..row(133.) {
+            for x in row(60.)..row(90.) {
+                let a = pixels(x, y)[3];
+                if a > 0 && a < 255 {
+                    levels.insert(a);
+                }
+            }
+            for x in row(147.)..row(251.) {
+                let intensity = pixels(x, y)[0];
+                if (30..200).contains(&intensity) {
+                    text_edges.insert(intensity);
+                }
+                if intensity > 160 {
+                    text += 1;
+                }
+            }
+        }
+        assert!(levels.len() > 8, "biseau crénelé à {scale}× : {levels:?}");
+        assert!(text_edges.len() > 16, "contours du libellé à {scale}×");
+        assert!(text > 200, "libellé absent à {scale}×");
+    }
+
+    loader.show(
+        "Génération de la scène · Synchronisation des paramètres",
+        now,
+    );
+    let at = |ms| {
+        let view = loader.view_at::<()>(&design, 44., Some(now + Duration::from_millis(ms)));
+        support::render_on(view, 400., 180., 1.25, None, Color::TRANSPARENT)
+    };
+    let a = at(1190);
+    let b = at(1200);
+    save("sdf-scroll.png", &a);
+    // Le texte avance de 0,3 px logique (0,375 px physique), sans saut d'un pixel entier.
+    let region = |shot: &iced::window::Screenshot| {
+        shot.rgba.as_chunks::<2000>().0[120..150]
+            .iter()
+            .flat_map(|line| line[125 * 4..370 * 4].iter().step_by(4).copied())
+            .collect::<Vec<_>>()
+    };
+    let deltas: Vec<_> = region(&a)
+        .into_iter()
+        .zip(region(&b))
+        .map(|(x, y)| x.abs_diff(y))
+        .collect();
+    assert!(deltas.iter().any(|&v| v > 8));
+    assert!(deltas.iter().copied().max().unwrap() < 170);
 }

@@ -5,10 +5,24 @@
 - Répondre en français et respecter les modifications existantes.
 - Sources visuelles : `.agents/skills/brand-director/references/art-direction.md`,
   `token-contract.md` dans le même dossier et `tokens/brand.tokens.json`.
-- Le workspace contient uniquement `greninja`. Les sources sont dans
-  `shell/src/`. Le prototype de référence est
+- Dépendances autorisées : `tokens` → `graphics` → `ui` → `shell` ou
+  `showcase` (flèche du fournisseur vers son consommateur). UI peut lire Tokens.
+  Garder Tokens et Graphics compilables sans Iced ni wgpu. Garder les événements
+  Hyprland, D-Bus et Wayland dans le Shell. Le prototype de référence est
   `docs/design/ligne-de-nuit/prototype-source.html`.
 - Mettre à jour la documentation du shell en même temps que son code.
+
+## Composition
+
+- Commencer par une histoire dans `showcase/src/main.rs`. Composer les primitives
+  existantes, puis brancher les messages métier dans `shell/src`. Employer les
+  tokens sémantiques et les composants de `ui/src` pour les nouveaux écrans.
+- Rassembler les constantes de shader dans `tokens/plate.wgsl` et les fonctions
+  graphiques dans `graphics/src/wgsl`. Vérifier ensemble les identifiants de
+  matériaux, les uniformes et les replis logiciels. Garder la création des
+  pipelines, les caches et la demande de rafraîchissement dans les adaptateurs.
+- Tester le workspace complet avec `--workspace --locked`. Pour le catalogue
+  utiliser `cargo test -p greninja-showcase --locked` dans devenv.
 
 ## Tests de l’interface
 

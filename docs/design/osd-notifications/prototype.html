@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Milotic — Lot 4 : OSD &amp; Notifications (Ligne de nuit)</title>
 <style>
+@import "../tokens.css";
 @font-face {
   font-family: 'Barlow Condensed';
   font-style: italic;
@@ -28,32 +29,10 @@
 }
 
 :root {
-  /* Palette Ondée — tokens/brand.tokens.json */
-  --n1: #07121f;
-  --n2: #081623;
-  --n3: #0c1c2c;
-  --n4: #7192ab;
-  --n5: #a5bfd4;
-  --n6: #eefaff;
-  --ink: #030b17;
-  --accent: #45faff;
-  --accent-soft: rgba(69, 250, 255, 0.16);
-  --succes: #73f9bc;
-  --warn: #ffbf65;
+  /* Transparents hors token. 140 ms est hors échelle et encore lue par le lot. */
   --warn-soft: rgba(255, 191, 101, 0.16);
-  --err: #ff887f;
   --err-soft: rgba(255, 136, 127, 0.16);
-
-  /* Typographie */
-  --display: 'Barlow Condensed', sans-serif;
-  --ui: 'Chakra Petch', sans-serif;
-  --mono: 'IBM Plex Mono', monospace;
-
-  /* Mouvement */
-  --ease: cubic-bezier(.15, .82, .22, 1);
   --t-fast: 140ms;
-  --t-med: 180ms;
-  --t-travel: 220ms;
 }
 
 * {

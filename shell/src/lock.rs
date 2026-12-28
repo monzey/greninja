@@ -4,13 +4,14 @@
 //! - Ancrage central fixe de la dalle de saisie (zéro layout shift sur erreur/vérification) ;
 //! - 6 états (`Idle`, `Typing`, `CapsLock`, `Error` / verrouillage `3/3`, `Verifying`, `Unlocked`) ;
 //! - Glyphes masqués `-7°`, filet inférieur `3 px` + signature 3 traits `31°`, bandeaux `-7°`
-//!   rendus par le shader SDF `plate.wgsl` (`LockPips`, `LockRule`, `LockBanner`, `SkewPill`) ;
+//!   rendus par le shader SDF `greninja_graphics::PLATE` (`Pips`, `SweepRule`, `SolidBanner`, `SkewPill`) ;
 //! - Animations de `prototype-source.html` (`pipSlashIn`, `charSlashIn`, `searchTypeGlint`,
 //!   `iconTick`, `lockShake`, `fieldSlash`, `bannerIn`, `verifySweep`, `dotPulse`, `caretBlink`,
 //!   transitions de teinte 180 ms et survols 120 ms), désactivées en mouvement réduit ;
 //! - Authentification PAM asynchrone isolée derrière le trait [`Authenticator`].
 
 use crate::{
+    chrome::{LEAN, STANDARD as CURVE, TAN_MARKS as TAN31},
     icon_raster::{self, fill_path, push_arc, push_line, stroke_path},
     ligne,
     motion::cubic,
@@ -33,9 +34,6 @@ use std::{
 };
 use tiny_skia::{LineCap, LineJoin, PathBuilder, Pixmap, Transform};
 
-const LEAN: f32 = 0.122_784_56; // tan(7 deg)
-const TAN31: f32 = 0.600_860_6;
-const CURVE: [f32; 4] = [0.15, 0.82, 0.22, 1.0];
 const MAX_ATTEMPTS: u8 = 3;
 const LOCKOUT_SECS: u8 = 30;
 
@@ -1386,7 +1384,7 @@ fn build_field(
                 0.0,
                 0.0,
                 alpha,
-                PlateMode::LockPips {
+                PlateMode::Pips {
                     count: pass_len as f32,
                     new_from: new_from.min(4096.0),
                     raw_t,
@@ -1549,7 +1547,7 @@ fn build_field(
                 0.0,
                 3.0 * s,
                 alpha,
-                PlateMode::LockRule {
+                PlateMode::SweepRule {
                     sweep: sweep.unwrap_or(-1.0),
                 },
             )
@@ -1851,7 +1849,7 @@ fn build_feedback_banner(
             inset,
             2.0 * s,
             alpha,
-            PlateMode::LockBanner { bg },
+            PlateMode::SolidBanner { bg },
         ))
         .width(Length::Fixed(total_w))
         .height(Length::Fixed(total_h))
@@ -2054,20 +2052,18 @@ fn skew_pill_box(
     gpu_aa: bool,
 ) -> Element<'static, LockMessage> {
     let backdrop: Element<'static, LockMessage> = if gpu_aa {
-        Shader::new(PlateProgram {
-            border: bg.r,
-            slice: bg.g,
-            edge: bg.b,
-            brightness: bg.a,
-            ..plate(
+        Shader::new(
+            crate::chrome::SkewPill {
+                fill: bg,
                 border,
                 s,
-                1.0 * s,
+                inset: s,
                 line,
-                1.0,
-                PlateMode::SkewPill { shadow_px: 0.0 },
-            )
-        })
+                alpha: 1.0,
+                shadow_px: 0.0,
+            }
+            .program(),
+        )
         .width(Length::Fixed(w))
         .height(Length::Fixed(h))
         .into()

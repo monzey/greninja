@@ -14,7 +14,7 @@ const MAX_SLOTS: u32 = 128;
 const STRIDE: u64 = 256;
 const UNIFORM_BYTES: usize = 96; // 6 * vec4f
 
-const WGSL: &str = include_str!("plate.wgsl");
+const WGSL: &str = greninja_graphics::PLATE;
 const CAST: &[u8] = include_bytes!("../../docs/design/ligne-de-nuit/assets/cast.png");
 
 fn decode_rgb_png(bytes: &[u8], label: &str) -> (u32, u32, Vec<u8>) {
@@ -95,76 +95,7 @@ fn upload_rgba_texture(
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
-#[derive(Debug, Clone, Copy)]
-pub enum Mode {
-    WorkspaceCard {
-        index: usize,
-        zoom: f32,
-        filter: f32,
-    },
-    Metric,
-    Strip,
-    Power {
-        lit: f32,
-    },
-    LauncherCard {
-        selected: bool,
-        activating: bool,
-        slot: usize,
-    },
-    SkewPill {
-        shadow_px: f32,
-    },
-    SearchRule,
-    EmptyRail,
-    EmptyMarks,
-    OsdCard {
-        scale_x: f32,
-    },
-    NotifToolbar {
-        dnd: bool,
-    },
-    NotifToast {
-        urgency: u8,
-        has_actions: bool,
-        confirming: bool,
-        hover: f32,
-        swipe_ready: bool,
-        timeout_progress: Option<f32>,
-    },
-    DndBanner,
-    Veil {
-        variant: u8,
-    },
-    ActionFill {
-        level: f32,
-    },
-    Playhead {
-        elapsed: u8,
-        steel: Color,
-    },
-    TransportPlate {
-        direction: f32,
-        lit: f32,
-        base: Color,
-        edge: Color,
-    },
-    LockBanner {
-        bg: Color,
-    },
-    /// Lock screen rule: `sweep` < 0 disables the PAM sweep.
-    LockRule {
-        sweep: f32,
-    },
-    /// Lock screen masked glyphs. `pose` (border, slice, edge, brightness) = caret RGBA.
-    LockPips {
-        count: f32,
-        new_from: f32,
-        raw_t: f32,
-        eased_t: f32,
-        caret: f32,
-    },
-}
+pub type Mode = greninja_graphics::Material<Color>;
 
 #[derive(Debug, Clone)]
 pub struct PlateProgram {
@@ -356,113 +287,18 @@ impl shader::Primitive for PlatePrimitive {
 
         let scale = viewport.scale_factor();
         let p = &self.program;
-        let (kind, lit, active_flag, extra) = match p.mode {
-            Mode::WorkspaceCard {
-                index,
-                zoom,
-                filter,
-            } => (
-                0.0_f32,
-                0.0_f32,
-                f32::from(p.active),
-                [(index % 5) as f32, zoom, filter, (index + 1) as f32],
-            ),
-            Mode::Metric => (2.0, 0.0, f32::from(p.active), [0.0; 4]),
-            Mode::Strip => (3.0, 0.0, f32::from(p.active), [0.0; 4]),
-            Mode::Power { lit } => (4.0, lit, f32::from(p.active), [0.0; 4]),
-            Mode::LauncherCard {
-                selected,
-                activating,
-                slot,
-            } => (
-                5.0,
-                f32::from(activating),
-                f32::from(selected),
-                [slot as f32, 0.0, 0.0, 0.0],
-            ),
-            Mode::SkewPill { shadow_px } => (6.0, shadow_px, 0.0, [0.0; 4]),
-            Mode::SearchRule => (7.0, 0.0, 0.0, [0.0; 4]),
-            Mode::EmptyRail => (8.0, 0.0, 0.0, [0.0; 4]),
-            Mode::EmptyMarks => (9.0, 0.0, 0.0, [0.0; 4]),
-            Mode::OsdCard { scale_x } => (10.0, 0.0, f32::from(p.active), [scale_x, 0.0, 0.0, 0.0]),
-            Mode::NotifToolbar { dnd } => (11.0, 0.0, f32::from(dnd), [0.0; 4]),
-            Mode::NotifToast {
-                urgency,
-                has_actions,
-                confirming,
-                hover,
-                swipe_ready,
-                timeout_progress,
-            } => (
-                12.0,
-                hover,
-                f32::from(swipe_ready),
-                [
-                    f32::from(urgency),
-                    timeout_progress.unwrap_or(-1.0),
-                    f32::from(has_actions),
-                    f32::from(confirming),
-                ],
-            ),
-            Mode::DndBanner => (13.0, 0.0, 0.0, [0.0; 4]),
-            Mode::Veil { variant } => (14.0, f32::from(variant), 0.0, [0.0; 4]),
-            Mode::ActionFill { level } => (15.0, level, 0.0, [0.0; 4]),
-            Mode::Playhead { elapsed, steel } => (
-                16.0,
-                f32::from(elapsed),
-                0.0,
-                [steel.r, steel.g, steel.b, steel.a],
-            ),
-            Mode::TransportPlate {
-                direction,
-                lit,
-                base,
-                edge,
-            } => (17.0, lit, direction, [edge.r, edge.g, edge.b, base.a]),
-            Mode::LockBanner { bg } => (18.0, 0.0, 0.0, [bg.r, bg.g, bg.b, bg.a]),
-            Mode::LockRule { sweep } => (19.0, 0.0, 0.0, [sweep, 0.0, 0.0, 0.0]),
-            Mode::LockPips {
-                count,
-                new_from,
-                raw_t,
-                eased_t,
-                caret,
-            } => (20.0, eased_t, 0.0, [count, new_from, raw_t, caret]),
+        let paint = p
+            .mode
+            .paint(p.active, [p.border, p.slice, p.edge, p.brightness], |c| {
+                [c.r, c.g, c.b, c.a]
+            });
+        let surface = greninja_graphics::Surface {
+            bounds: [bounds.x, bounds.y, bounds.width, bounds.height],
+            metrics: [p.s, p.inset, p.line, p.alpha],
+            tint: [p.color.r, p.color.g, p.color.b],
+            paint,
         };
-        let (pose_x, pose_y, pose_z, pose_w) = match p.mode {
-            Mode::TransportPlate { base, .. } => (base.r, base.g, base.b, base.a),
-            _ => (p.border, p.slice, p.edge, p.brightness),
-        };
-        let values: [f32; 24] = [
-            bounds.x * scale,
-            bounds.y * scale,
-            bounds.width * scale,
-            bounds.height * scale,
-            p.s * scale,
-            p.inset * scale,
-            p.line * scale,
-            p.alpha,
-            p.color.r,
-            p.color.g,
-            p.color.b,
-            scale,
-            pose_x,
-            pose_y,
-            pose_z,
-            pose_w,
-            kind,
-            lit,
-            f32::from(pipeline.is_srgb),
-            active_flag,
-            extra[0],
-            extra[1],
-            extra[2],
-            extra[3],
-        ];
-        let mut bytes = [0u8; UNIFORM_BYTES];
-        for (i, v) in values.into_iter().enumerate() {
-            bytes[i * 4..i * 4 + 4].copy_from_slice(&v.to_ne_bytes());
-        }
+        let bytes = surface.uniforms(scale, pipeline.is_srgb);
         queue.write_buffer(&pipeline.uniform, slot as u64 * STRIDE, &bytes);
     }
 

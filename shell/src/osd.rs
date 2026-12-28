@@ -2,6 +2,7 @@
 //! Surface Layer::Overlay non interactive (events_transparent: true, keyboard_interactivity: None),
 //! rendue par le shader SDF analytique (-7° + 3 traits obliques à 31°).
 use crate::{
+    chrome::{LEAN, STANDARD as EASE_OUT, TAN_MARKS as TAN31},
     motion::cubic,
     plate_shader::{Mode, PlateProgram},
     tokens::Design,
@@ -15,7 +16,6 @@ use std::time::{Duration, Instant};
 /// Durée avant repli automatique de l'OSD (1,5 s).
 pub const OSD_TIMEOUT_MS: u64 = 1500;
 
-const EASE_OUT: [f32; 4] = [0.15, 0.82, 0.22, 1.0];
 const EASE_IN: [f32; 4] = [0.40, 0.0, 1.0, 1.0];
 
 const ENTER_DURATION: f64 = 0.190;
@@ -24,13 +24,10 @@ const BAR_DURATION: f64 = 0.140;
 const SLICE_DURATION: f64 = 0.240;
 const GLINT_DURATION: f64 = 0.280;
 
-const LEAN: f32 = 0.122_784_56; // tan(7 deg)
-const TAN31: f32 = 0.600_860_6; // tan(31 deg)
-
 pub const OSD_CARD_WIDTH: f32 = 466.0;
 pub const OSD_CARD_HEIGHT: f32 = 82.0;
 pub const OSD_BLEED: f32 = 16.0;
-pub const OSD_BOTTOM_OFFSET: f32 = 44.0;
+pub const OSD_BOTTOM_OFFSET: f32 = crate::loader::DEFAULT_BOTTOM_OFFSET;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OsdKind {
@@ -412,7 +409,7 @@ pub fn card_view<'a, M: 'a>(state: &OsdState, design: &Design) -> Element<'a, M>
             edge: state.glint_progress(),
             brightness: 1.0,
             active: !is_muted,
-            mode: Mode::OsdCard { scale_x },
+            mode: Mode::Stretch { scale_x },
         })
         .width(Length::Fixed(total_w))
         .height(Length::Fixed(total_h))

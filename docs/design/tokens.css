@@ -1,0 +1,27 @@
+/* Traduit depuis tokens/brand.tokens.json par Tokens::css_custom_properties. Ne pas éditer. */
+:root {
+  --n1: #07121f;
+  --n2: #081623;
+  --n3: #0c1c2c;
+  --n4: #7192ab;
+  --n5: #a5bfd4;
+  --n6: #eefaff;
+  --ink: #030b17;
+  --accent: #45faff;
+  --accent-soft: rgba(69, 250, 255, 0.16);
+  --succes: #73f9bc;
+  --avertissement: #ffbf65;
+  --warn: var(--avertissement);
+  --erreur: #ff887f;
+  --err: var(--erreur);
+  --display: 'Barlow Condensed', sans-serif;
+  --ui: 'Chakra Petch', sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+  --ease: cubic-bezier(0.15, 0.82, 0.22, 1);
+  --ease-direct: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-feedback: 120ms;
+  --t-transition: 180ms;
+  --t-travel: 240ms;
+  --t-reveal: 280ms;
+  --t-glint: 340ms;
+}

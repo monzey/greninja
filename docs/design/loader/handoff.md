@@ -34,7 +34,7 @@ Le module [loader.rs](../../../shell/src/loader.rs) expose `Loader`. Exemple de 
 - Par défaut, le texte est « Chargement ». Un changement de libellé relance uniquement son défilement. Les trois obliques et le reflet conservent leur phase.
 - La largeur du cartouche s’adapte au texte jusqu’à 460 px, en préservant au moins 15 px de chaque côté sur un écran de largeur courante. Sur 400 px, le libellé dispose de 220 px. Le zigzag reste à droite, sans losange. Le reflet parcourt les cinq segments du tracé de haut en bas.
 - Le texte long reste sur une ligne et marque une pause à chaque extrémité. En mouvement réduit, le cartouche est statique, le texte peut revenir à la ligne et la sortie est immédiate.
-- Le rendu natif utilise les couleurs et la police du thème, les courbes de `shell/src/motion.rs` et la géométrie vectorielle Iced. La sortie native utilise une découpe rectangulaire vers la gauche. Le prototype incline ce bord. L’ombre portée native se limite au décalage d’encre.
+- Le rendu natif utilise les couleurs et la police du thème, les courbes de `shell/src/motion.rs` et les champs de distance signée du loader. La sortie native utilise une découpe rectangulaire vers la gauche. Le prototype incline ce bord. L’ombre portée native se limite au décalage d’encre.
 
 ## Pendant une commande
 
@@ -46,9 +46,22 @@ la priorité, puis son prédécesseur reprend sa place. L’OSD de réglage rest
 Le script `greninja-scene` de Bonsly encadre uniquement la requête HTTP à Ollama.
 Le sélecteur qui suit garde son propre cycle de vie.
 
+## Contours et mise à l’échelle
+
+Le cartouche, son ombre décalée, le filet, les trois traits, les facettes et le reflet
+sont décrits par des distances signées. Les cinq segments du zigzag partagent
+le même paramétrage par longueur. Au passage d’un angle, le reflet se déplace
+sur la suite du chemin. Le texte utilise un champ dérivé des contours façonnés
+par Iced. Le défilement par fractions de pixel échantillonne le champ en continu.
+Le libellé et le décor sont composés en alpha prémultiplié sur le GPU.
+
+Vérifier le biseau, les accents et les angles du reflet sur les captures WGPU à
+100 %, 125 % et 200 % avec `devenv shell -- cargo test --locked --test loader loader_sdf_wgpu -- --ignored`.
+Les captures candidates sont dans `target/visual-candidates/loader/`.
+
 ## Comparaison hors écran
 
-La revue indépendante du rendu tiny-skia à 400 × 180 donne 9/10. Les écarts mineurs concernent le flou de l’ombre et la pente du bord de sortie. Les captures candidates sont régénérables localement.
+Avant le passage en SDF, la revue indépendante du rendu tiny-skia à 400 × 180 donne 9/10. Les écarts mineurs concernent le flou de l’ombre et la pente du bord de sortie. Les captures candidates sont régénérables localement.
 
 ## Vérification
 

@@ -2,11 +2,12 @@
 pub mod wayland;
 
 pub mod accessibility;
+pub use greninja_ui::chrome;
 pub mod edge_hint;
 pub mod focus;
-pub mod motif;
-pub mod motion;
-pub mod tokens;
+pub use greninja_ui::motif;
+pub use greninja_ui::motion;
+pub use greninja_ui::tokens;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -720,16 +721,16 @@ pub mod card_panel;
 pub mod clock;
 pub mod control;
 pub mod hyprland;
-pub mod icon_raster;
-pub mod icons;
+pub use greninja_ui::icon_raster;
+pub use greninja_ui::icons;
 pub mod launcher;
-pub mod ligne;
+pub use greninja_ui::ligne;
 pub mod loader;
 pub mod lock;
 pub mod notifications;
 pub mod osd;
 pub mod panel;
-pub mod plate_shader;
+pub use greninja_ui::plate_shader;
 pub mod system;
 
 pub mod media;

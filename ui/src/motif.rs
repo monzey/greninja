@@ -2,7 +2,7 @@
 use iced::widget::canvas::{self, Frame, Path};
 use iced::{Color, Point};
 
-pub const ANGLE_DEGREES: f32 = 31.;
+pub use crate::chrome::MARKS_DEGREES as ANGLE_DEGREES;
 /// Parts of the mark width, read from the prototype gradient: three steel bands, ink in the gaps.
 pub const BANDS: [(f32, f32); 3] = [(0.07, 0.11), (0.15, 0.23), (0.27, 1.)];
 
