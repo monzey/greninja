@@ -11,6 +11,9 @@ use crate::{
     motif::{self, Icon},
     tokens::Design,
 };
+use greninja_ui::panel_widgets::{
+    ActionIcon, TypedLetters, action_icon, inserted_graphemes, mix, shifted,
+};
 use iced::{
     Alignment::Center,
     Color, Element,
@@ -59,23 +62,8 @@ fn hover<'a>(content: impl Into<View<'a>>, action: Action) -> View<'a> {
         .into()
 }
 
-const BACKDROP_LEAD: f64 = 0.025;
-const TILE_ENTER: f64 = 0.120;
-const TILE_DELAY: f64 = 0.014;
-const SYSTEM_ENTER: f64 = 0.280;
-const SYSTEM_DELAY: f64 = 0.036;
-const SYSTEM_LAST: usize = 10;
-const LIFT: f64 = 0.190;
-const EASE: [f32; 4] = [0.25, 0.1, 0.25, 1.];
-const EASE_OUT: [f32; 4] = [0., 0., 0.58, 1.];
-const BORDER: f64 = 0.180;
-const ZOOM: f64 = 0.320;
-const FILTER: f64 = 0.240;
-const CLOSE_DURATION: f64 = 0.120;
-pub const CLOSE_FALLBACK_MS: u64 = 140;
-const SLICE: f64 = 0.330;
-const EDGE: f64 = 0.340;
-
+pub use greninja_ui::panel_motion::CLOSE_FALLBACK_MS;
+use greninja_ui::panel_motion::*;
 #[derive(Clone, Copy, Debug)]
 struct Closing {
     output: u32,
@@ -141,17 +129,6 @@ impl Default for Motion {
             buttons: BTreeMap::new(),
         }
     }
-}
-
-#[derive(Clone, Copy, Default)]
-struct Pose {
-    lift: f32,
-    border: f32,
-    zoom: f32,
-    filter: f32,
-    slice: f32,
-    edge: f32,
-    brightness: f32,
 }
 
 impl Motion {
@@ -254,12 +231,12 @@ impl Motion {
             .retain(|_, track| track.active(self.elapsed) || track.target() != 0.);
         if (self.spaces_scroll.target() - state.spaces_scroll).abs() > 0.5 {
             self.spaces_scroll
-                .retarget(state.spaces_scroll, self.elapsed, 0.200, CURVE, false);
+                .retarget(state.spaces_scroll, self.elapsed, SCROLL, CURVE, false);
         }
         if edge == Edge::Left {
             if self
                 .spaces_typing_at
-                .is_some_and(|at| self.elapsed - at >= 0.220)
+                .is_some_and(|at| self.elapsed - at >= TYPING)
             {
                 self.spaces_typing_at = None;
             }
@@ -278,13 +255,13 @@ impl Motion {
                                 .card_slot
                                 .entry(w.id.clone())
                                 .or_insert_with(|| Transition::new(orig_idx as f32));
-                            slot.retarget(new_idx as f32, self.elapsed, 0.210, CURVE, false);
+                            slot.retarget(new_idx as f32, self.elapsed, SLOT, CURVE, false);
 
                             let vis = self
                                 .card_vis
                                 .entry(w.id.clone())
                                 .or_insert_with(|| Transition::new(1.0));
-                            vis.retarget(1.0, self.elapsed, 0.180, CURVE, false);
+                            vis.retarget(1.0, self.elapsed, HIGHLIGHT, CURVE, false);
                         } else {
                             self.card_slot
                                 .entry(w.id.clone())
@@ -293,7 +270,7 @@ impl Motion {
                                 .card_vis
                                 .entry(w.id.clone())
                                 .or_insert_with(|| Transition::new(1.0));
-                            vis.retarget(0.0, self.elapsed, 0.160, CURVE, false);
+                            vis.retarget(0.0, self.elapsed, HIDE, CURVE, false);
                         }
                     }
                 }
@@ -306,14 +283,7 @@ impl Motion {
                     .lifts
                     .entry(id.clone())
                     .or_insert_with(|| std::array::from_fn(|_| Transition::new(from)));
-                for (track, (duration, curve)) in tracks.iter_mut().zip([
-                    (LIFT, CURVE),
-                    (BORDER, EASE),
-                    (ZOOM, CURVE),
-                    (FILTER, EASE),
-                ]) {
-                    track.retarget(1. - from, self.elapsed, duration, curve, false);
-                }
+                retarget(tracks, from, self.elapsed);
             }
             self.focus = target.cloned();
             self.changed = target.map(|_| self.elapsed);
@@ -355,7 +325,7 @@ impl Motion {
 
     pub fn close_visibility(&self) -> f32 {
         match self.closing {
-            Some(c) => 1. - cubic(CURVE, (c.elapsed / CLOSE_DURATION).clamp(0., 1.) as f32),
+            Some(c) => close_visibility(c.elapsed),
             None => 1.,
         }
     }
@@ -398,26 +368,18 @@ impl Motion {
             if fill.target() == goal {
                 continue;
             }
-            fill.retarget(goal, self.elapsed, 0.180, CURVE, reduced);
-            let duration = match action {
-                Action::Lock => 0.280,
-                Action::Reboot | Action::PowerOff => 0.340,
+            fill.retarget(goal, self.elapsed, HIGHLIGHT, CURVE, reduced);
+            let glyph = match action {
+                Action::Lock => ActionIcon::Lock,
+                Action::Reboot => ActionIcon::Reboot,
+                Action::PowerOff => ActionIcon::PowerOff,
                 _ => continue,
             };
             let icon = self
                 .icons
                 .entry(action)
                 .or_insert_with(|| Transition::new(0.));
-            if on && action != Action::Reboot {
-                *icon = Transition::new(0.);
-            }
-            icon.retarget(
-                goal,
-                self.elapsed,
-                duration,
-                CURVE,
-                reduced || (!on && action != Action::Reboot),
-            );
+            glyph.retarget(icon, on, self.elapsed, reduced);
         }
     }
 
@@ -432,9 +394,9 @@ impl Motion {
     }
 
     fn tick_progress(&self, action: Action) -> f32 {
-        self.ticks.get(&action).map_or(1., |start| {
-            ((self.elapsed - start) / 0.24).clamp(0., 1.) as f32
-        })
+        self.ticks
+            .get(&action)
+            .map_or(1., |start| tick_at(self.elapsed - start))
     }
 
     pub fn transport_requested(&mut self, action: Transport) {
@@ -445,9 +407,8 @@ impl Motion {
         self.track_start = Some(self.elapsed);
     }
     fn track_offset(&self) -> f32 {
-        self.track_start.map_or(0., |start| {
-            1. - cubic(CURVE, ((self.elapsed - start) / 0.24).clamp(0., 1.) as f32)
-        })
+        self.track_start
+            .map_or(0., |start| track_at(self.elapsed - start))
     }
     fn highlight(&self, action: Action) -> f32 {
         self.buttons
@@ -462,7 +423,7 @@ impl Motion {
     }
     fn typing(&self) -> Option<f32> {
         self.typing_start
-            .map(|at| ((self.elapsed - at) / 0.22) as f32)
+            .map(|at| ((self.elapsed - at) / TYPING) as f32)
             .filter(|t| *t < 1.)
     }
     pub fn needs_frames(&self, reduced: bool) -> bool {
@@ -480,7 +441,7 @@ impl Motion {
             || self.card_slot.values().any(|t| t.active(self.elapsed))
             || self.card_vis.values().any(|t| t.active(self.elapsed))
             || self.track_offset() > 0.
-            || self.ticks.values().any(|at| self.elapsed < at + 0.24)
+            || self.ticks.values().any(|at| self.elapsed < at + TICK)
             || self.typing().is_some()
             || self.icons.values().any(|t| t.active(self.elapsed))
             || self.buttons.values().any(|t| t.active(self.elapsed))
@@ -502,11 +463,7 @@ impl Motion {
             return None;
         }
         let at = self.spaces_typing_at?;
-        let dt = self.elapsed - at;
-        if !(0.0..0.220).contains(&dt) {
-            return None;
-        }
-        Some(cubic(CURVE, (dt / 0.220) as f32))
+        typing_at(self.elapsed - at)
     }
 
     fn card_slot_value(&self, id: &WorkspaceId, fallback: usize, reduced: bool) -> f32 {
@@ -532,7 +489,7 @@ impl Motion {
             && self.closing.is_none()
             && matches!(self.open, Some((_, Edge::Top)))
         {
-            cubic(CURVE, (self.elapsed / 0.245).clamp(0., 1.) as f32)
+            fade_at(self.elapsed)
         } else {
             1.
         }
@@ -542,16 +499,10 @@ impl Motion {
         if self.entering_until == 0. {
             return 1.;
         }
-        if matches!(self.open, Some((_, Edge::Top))) {
-            return cubic(
-                CURVE,
-                ((self.elapsed - index as f64 * SYSTEM_DELAY) / SYSTEM_ENTER).clamp(0., 1.) as f32,
-            );
-        }
-        cubic(
-            CURVE,
-            ((self.elapsed - BACKDROP_LEAD - index as f64 * TILE_DELAY) / TILE_ENTER).clamp(0., 1.)
-                as f32,
+        entrance(
+            matches!(self.open, Some((_, Edge::Top))),
+            self.elapsed,
+            index,
         )
     }
 
@@ -563,48 +514,12 @@ impl Motion {
         {
             return 0.;
         }
-        (-6. * self.elapsed).exp() as f32
+        opening_pulse(self.elapsed)
     }
 
     fn pose(&self, id: &WorkspaceId, selected: bool) -> Pose {
-        let [lift, border, zoom, filter] = self
-            .lifts
-            .get(id)
-            .map_or([f32::from(selected); 4], |tracks| {
-                tracks.each_ref().map(|track| track.value(self.elapsed))
-            });
-        let progress = |duration: f64| {
-            self.changed.filter(|_| selected).map_or(1., |at| {
-                ((self.elapsed - at) / duration).clamp(0., 1.) as f32
-            })
-        };
-        let edge = progress(EDGE);
-        // CSS applies the timing function independently on both sides of 55%.
-        let brightness = if edge < 0.55 {
-            cubic(CURVE, edge / 0.55)
-        } else {
-            1. - cubic(CURVE, (edge - 0.55) / 0.45)
-        };
-        Pose {
-            lift,
-            border,
-            zoom,
-            filter,
-            slice: cubic(EASE_OUT, progress(SLICE)),
-            edge: cubic(CURVE, edge),
-            brightness,
-        }
+        pose(self.lifts.get(id), self.changed, self.elapsed, selected)
     }
-}
-
-fn mix(a: Color, b: Color, t: f32) -> Color {
-    let blend = |a: f32, b: f32| a + (b - a) * t;
-    Color::from_rgba(
-        blend(a.r, b.r),
-        blend(a.g, b.g),
-        blend(a.b, b.b),
-        blend(a.a, b.a),
-    )
 }
 
 const SYSTEM_INK: Color = iced::color!(0x030b17);
@@ -658,19 +573,6 @@ fn stroked_number(
     }
     layers
         .push(label(value, font, size, color).wrapping(text::Wrapping::None))
-        .into()
-}
-
-/// Translate without growing the row or moving its siblings. A pin reserves
-/// the positive x offset during layout, so give that width back to the tile.
-fn shifted<'a>(body: impl Into<View<'a>>, x: f32, y: f32) -> View<'a> {
-    let body = body.into();
-    let hint = body.as_widget().size();
-    pin(container(body).padding(iced::Padding::default().right(-x)))
-        .x(x)
-        .y(y)
-        .width(hint.width)
-        .height(hint.height)
         .into()
 }
 
@@ -755,62 +657,6 @@ fn page<'a>(
 
 struct Veil(Edge, f32);
 
-pub(crate) fn halftone_dots(size: Size) -> iced::advanced::image::Handle {
-    dots_texture(Edge::Left, size)
-}
-
-/// The prototype masks a six-pixel dot pattern with a CSS linear gradient.
-/// Keep the resulting textures globally per `(edge, width, height)` so
-/// alternating between Espaces and Système never stalls on CPU regeneration.
-fn dots_texture(edge: Edge, size: Size) -> iced::advanced::image::Handle {
-    static CACHE: std::sync::Mutex<Vec<(Edge, u32, u32, iced::advanced::image::Handle)>> =
-        std::sync::Mutex::new(Vec::new());
-    let width = size.width.ceil().max(1.) as u32;
-    let height = size.height.ceil().max(1.) as u32;
-    if let Ok(guard) = CACHE.lock()
-        && let Some((_, _, _, handle)) = guard
-            .iter()
-            .find(|(kind, w, h, _)| *kind == edge && *w == width && *h == height)
-    {
-        return handle.clone();
-    }
-    let (angle, color, opacity) = match edge {
-        Edge::Left | Edge::Bottom | Edge::Right => (25_f32, [0x7a, 0xce, 0xe8], 43.),
-        Edge::Top => (65_f32, [0x91, 0xda, 0xff], 47.),
-    };
-    let (dx, dy) = angle.to_radians().sin_cos();
-    let length = size.width * dx + size.height * dy;
-    let w = width as usize;
-    let h = height as usize;
-    let mut pixels = vec![0; 4 * w * h];
-    for y in (3..h).step_by(6) {
-        for x in (3..w).step_by(6) {
-            let t = (x as f32 * dx + (size.height - y as f32) * dy) / length;
-            let mask = match edge {
-                Edge::Top => (1. - t / 0.56).max(0.),
-                Edge::Left | Edge::Bottom | Edge::Right if t < 0.55 => 1. - t / 0.55,
-                Edge::Left | Edge::Bottom | Edge::Right => (t - 0.55) / 0.45,
-            };
-            let a = (mask * opacity * 0.785) as u8;
-            for i in [y - 1, y] {
-                for j in [x - 1, x] {
-                    let offset = 4 * (i * w + j);
-                    pixels[offset..offset + 3].copy_from_slice(&color);
-                    pixels[offset + 3] = a;
-                }
-            }
-        }
-    }
-    let handle = iced::advanced::image::Handle::from_rgba(width, height, pixels);
-    if let Ok(mut guard) = CACHE.lock() {
-        if guard.len() >= 8 {
-            guard.remove(0);
-        }
-        guard.push((edge, width, height, handle.clone()));
-    }
-    handle
-}
-
 #[derive(Default)]
 struct VeilCache {
     cache: canvas::Cache,
@@ -868,7 +714,11 @@ impl canvas::Program<Message> for Veil {
             }
             frame.draw_image(
                 iced::Rectangle::with_size(bounds.size()),
-                iced::advanced::image::Image::new(dots_texture(self.0, bounds.size())).opacity(vis),
+                iced::advanced::image::Image::new(greninja_ui::halftone::dots_texture(
+                    self.0 == Edge::Top,
+                    bounds.size(),
+                ))
+                .opacity(vis),
             );
         });
         vec![geom]
@@ -1702,37 +1552,18 @@ pub fn system_view<'a>(
                 .scale_alpha(session_alpha * arrive);
             let mut body = column![].align_x(Center).spacing(3. * s);
             if !pending {
-                let side = 38. * s;
-                let (glyph, side, opacity) = match action {
-                    SessionAction::Lock => (Glyph::Lock, side, 1.),
-                    SessionAction::Reboot => (Glyph::Reboot, side, 1.),
-                    SessionAction::PowerOff if progress > 0. => (
-                        Glyph::PowerOff,
-                        side * pulse_scale(progress),
-                        0.5 + 0.5 * progress,
-                    ),
-                    SessionAction::PowerOff => (Glyph::PowerOff, side, 1.),
-                };
-                let image = if lit >= 0.5 {
-                    glyph.tinted(side, d.canvas)
-                } else {
-                    glyph.image(side)
-                }
-                .opacity(session_alpha * arrive * opacity);
-                let icon: View = match action {
-                    SessionAction::Lock => {
-                        let lift = if progress < 0.45 {
-                            progress / 0.45
-                        } else {
-                            (1. - progress) / 0.55
-                        };
-                        shifted(image, 0., -3. * s * lift)
-                    }
-                    SessionAction::Reboot => {
-                        image.rotation(progress * std::f32::consts::TAU).into()
-                    }
-                    SessionAction::PowerOff => image.into(),
-                };
+                let icon: View = action_icon(
+                    match action {
+                        SessionAction::Lock => ActionIcon::Lock,
+                        SessionAction::Reboot => ActionIcon::Reboot,
+                        SessionAction::PowerOff => ActionIcon::PowerOff,
+                    },
+                    s,
+                    lit,
+                    progress,
+                    session_alpha * arrive,
+                    &d,
+                );
                 body = body.push(icon);
             } else {
                 body = body
@@ -2904,16 +2735,6 @@ impl<Message> iced::widget::canvas::Program<Message> for Mark {
     }
 }
 
-fn pulse_scale(t: f32) -> f32 {
-    if t >= 1. {
-        1.
-    } else if t < 0.65 {
-        0.65 + 0.49 * cubic(CURVE, t / 0.65)
-    } else {
-        1.14 - 0.14 * cubic(CURVE, (t - 0.65) / 0.35)
-    }
-}
-
 struct TransportPlate {
     direction: f32,
     lit: f32,
@@ -3261,7 +3082,7 @@ fn player_card(
         "EN PAUSE"
     };
     let offset = if d.reduced { 0. } else { motion.track_offset() };
-    let dx = 18. * s * offset * if motion.previous_track { -1. } else { 1. };
+    let dx = track_shift(offset, s, motion.previous_track);
     let track_alpha = alpha * (1. - offset);
     let details = column![
         label(status, d.control_font, 20. * s, accent),
@@ -3335,113 +3156,6 @@ fn player_card(
         motion.entrance(0),
         [30. * s, 45. * s],
     )
-}
-
-// Use the same grapheme boundaries as the native editor for insertion,
-// composition commits and paste. The unchanged suffix never animates.
-fn inserted_graphemes(before: &str, after: &str) -> std::ops::Range<usize> {
-    use iced::widget::text_input::Value;
-    if after.is_empty() || after.len() > 2048 || before.len() > 2048 {
-        return 0..0;
-    }
-    let old = Value::new(before);
-    let new = Value::new(after);
-    let len = old.len().min(new.len());
-    let prefix = (0..len)
-        .take_while(|i| old.select(*i, *i + 1).to_string() == new.select(*i, *i + 1).to_string())
-        .count();
-    let suffix = (1..=len - prefix)
-        .take_while(|i| {
-            let a = old.len() - i;
-            let b = new.len() - i;
-            old.select(a, a + 1).to_string() == new.select(b, b + 1).to_string()
-        })
-        .count();
-    prefix..new.len() - suffix
-}
-
-struct TypedLetters {
-    text: String,
-    range: std::ops::Range<usize>,
-    t: f32,
-    design: Design,
-    s: f32,
-}
-impl canvas::Program<Message> for TypedLetters {
-    type State = ();
-    fn draw(
-        &self,
-        _: &(),
-        renderer: &iced::Renderer,
-        _: &iced::Theme,
-        bounds: iced::Rectangle,
-        _: iced::mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        use iced::advanced::text::{self as layout_text, Paragraph, Renderer as TextRenderer};
-        let size = iced::Pixels(34. * self.s);
-        let font = self.design.display_font;
-        let line_height = text::LineHeight::default();
-        let paragraph = <iced::Renderer as TextRenderer>::Paragraph::with_text(layout_text::Text {
-            content: self.text.as_str(),
-            size,
-            font,
-            line_height,
-            bounds: Size::new(f32::INFINITY, line_height.to_absolute(size).0),
-            align_x: layout_text::Alignment::Default,
-            align_y: iced::alignment::Vertical::Center,
-            shaping: layout_text::Shaping::Advanced,
-            wrapping: Default::default(),
-        });
-        // On a horizontally scrolled field, the native editor knows the
-        // scroll offset and caret. Leave those pixels entirely to it.
-        if paragraph.min_width() + 5. >= bounds.width {
-            return vec![];
-        }
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let t = self.t;
-        let k = 1. - cubic(CURVE, t);
-        let color = if t < 0.45 {
-            mix(Color::WHITE, self.design.accent, cubic(CURVE, t / 0.45))
-        } else {
-            mix(
-                self.design.accent,
-                iced::color!(0xeefaff),
-                cubic(CURVE, (t - 0.45) / 0.55),
-            )
-        };
-        let value = iced::widget::text_input::Value::new(&self.text);
-        for i in self.range.clone() {
-            let (Some(left), Some(right)) = (
-                paragraph.grapheme_position(0, i),
-                paragraph.grapheme_position(0, i + 1),
-            ) else {
-                continue;
-            };
-            if right.x <= left.x {
-                continue;
-            }
-            frame.fill_rectangle(
-                Point::new(left.x, 0.),
-                Size::new(right.x - left.x, bounds.height),
-                iced::color!(0x081623),
-            );
-            frame.fill_text(canvas::Text {
-                content: value.select(i, i + 1).to_string(),
-                position: Point::new(
-                    left.x + k * 8. * self.s,
-                    bounds.height * 0.5 - k * 7. * self.s,
-                ),
-                font,
-                size: iced::Pixels(size.0 * (1. + 0.22 * k)),
-                align_y: iced::alignment::Vertical::Center,
-                shaping: layout_text::Shaping::Advanced,
-                line_height,
-                color: color.scale_alpha(cubic(CURVE, (t / 0.45).min(1.))),
-                ..Default::default()
-            });
-        }
-        vec![frame.into_geometry()]
-    }
 }
 
 // Iced paints the caret in the text colour. Use a read-only painter
@@ -3593,15 +3307,14 @@ pub fn input(
         );
         let typing = if d.reduced { None } else { motion.typing() };
         let mut layers = stack![container(field).center_y(58. * s).width(Fill)];
-        if let Some(t) = typing
-            && t < 0.18 / 0.22
+        if let Some(t) = typing.and_then(glyph_time)
             && !motion.typed.is_empty()
         {
             layers = layers.push(
                 Canvas::new(TypedLetters {
                     text: value.clone(),
                     range: motion.typed.clone(),
-                    t: t * 0.22 / 0.18,
+                    t,
                     design: d.clone(),
                     s,
                 })

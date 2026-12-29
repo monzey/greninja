@@ -3,7 +3,7 @@ pub mod wayland;
 
 pub mod accessibility;
 pub use greninja_ui::chrome;
-pub mod edge_hint;
+pub use greninja_ui::edge_hint;
 pub mod focus;
 pub use greninja_ui::motif;
 pub use greninja_ui::motion;
@@ -111,7 +111,7 @@ pub enum Gesture {
     Select { output: u32, workspace: WorkspaceId },
 }
 pub const EDGE_DELAY_MS: u64 = 120;
-pub const DEFAULT_TRIGGER_DELAY_MS: u64 = 280;
+pub use greninja_ui::edge_hint::DEFAULT_TRIGGER_DELAY_MS;
 pub const DEFAULT_TRIGGER_STRIP_PX: u32 = 1;
 
 /// Physical monitor edge used for a mouse-hover panel trigger.
@@ -728,7 +728,7 @@ pub use greninja_ui::ligne;
 pub mod loader;
 pub mod lock;
 pub mod notifications;
-pub mod osd;
+pub use greninja_ui::osd;
 pub mod panel;
 pub use greninja_ui::plate_shader;
 pub mod system;

@@ -374,15 +374,57 @@ pas avec iced_exdevtools 0.19.1.
 
 ## État de validation
 
-Les preuves et limites sont dans [la fonctionnalité 003](../specs/003-shell-bar/quickstart.md)
-et [son dossier de validation](../specs/003-shell-bar/validation/checks.md).
+Les preuves et limites sont dans [la recette historique de la barre](../docs/history/shell-bar/quickstart.md)
+et [son dossier de validation](../docs/history/shell-bar/validation/checks.md).
 Le transport AT-SPI privé vérifie des noms, rôles, états, actions et racines multiples.
 Il ne prouve pas l’usage d’un lecteur d’écran réel, la restitution du focus natif,
 la réservation d’espace ni le hotplug réel ; ces recettes restent à exécuter.
 Le changement de fuseau et la veille ont été simulés, sans modifier les préférences
 de l’hôte. Aucune déclaration d’accessibilité complète n’est faite.
 
-Le crate `greninja` réexporte `tokens`, `motion` et `motif` et contient les modules
-`focus`, `system`, `media`, `card_panel`, `launcher`, `osd`, `notifications` et
-`accessibility`. Le pont Linux AT-SPI et le démon D-Bus `org.freedesktop.Notifications`
-sont intégrés au shell.
+Le crate `greninja` réexporte `chrome`, `edge_hint`, `icon_raster`, `icons`,
+`ligne`, `motif`, `motion`, `osd`, `plate_shader` et `tokens` depuis
+`greninja_ui`, et contient les modules `accessibility`, `bar`, `card_panel`,
+`clock`, `control`, `focus`, `hyprland`, `launcher`, `loader`, `lock`, `media`,
+`notifications`, `panel`, `system` et `wayland`. Le pont Linux AT-SPI et le
+démon D-Bus `org.freedesktop.Notifications` sont intégrés au shell.
+
+## Catalogue interactif
+
+Lancer `devenv shell -- cargo run --locked -p greninja-showcase`. Choisir une
+catégorie, une histoire puis un état. Lecture reprend à la position courante,
+Rejouer revient au déclencheur. Le curseur suspend la lecture. La vitesse agit
+sur le temps écoulé et la boucle conserve le reste du dernier intervalle. Les
+réglages et les échantillons sont locaux à la fenêtre. Réinitialiser restaure le
+préréglage. Les paramètres du shader exposent sa pose et ses valeurs effectives.
+
+| Domaine | Points d’entrée et couverture |
+| --- | --- |
+| Fondations | `Tokens::entries` parcourt toutes les feuilles, y compris les alias. Résolution, contraste, dimensions, familles, typographie et inspection des durées avec les deux courbes de marque. |
+| Dessin | `geometry::{segment_squared,distance}`, `chrome`, `surfaces`, `icons`, `motif`, `icon_raster`. Palette, teinte, graphe, boîte, carte au repos, sélection et activation. |
+| Matériaux | Une entrée par variante de `graphics::Material` dans `showcase/src/materials.rs`. `PlateProgram` et `SkewPill::program` utilisent le pipeline, les uniformes et les textures de production. |
+| Sources | `graphics::PLATE` assemble les bindings, les tokens et les modules WGSL. `graphics::RAIN` et `ligne::Rain` animent la ville et son masque. Le temps de pluie est continu, la fenêtre de lecture limite seulement la durée observée. `graphics::SDF` et `loader::view_at` couvrent les couches, glyphes, défilement, changement de texte et sortie. |
+| Bord et OSD | `edge_hint::Hint` contrôle la glissade et le délai de contact. `OsdState` gère les changements de volume, de luminosité et de mode muet, la barre, la tranche, le reflet, l’expiration et le retrait. |
+| Notifications | `NotificationStore` et `stack_view` appliquent entrée, tranche, survol, déplacement de pile, confirmation, balayage et retour, fermeture, échéance, urgence et silence. Le Shell conserve le service et les signaux D-Bus. |
+| Lanceur | `card_panel::view` et `CardMotion` couvrent montée, filtrage décalé, sélection, lueur, tranche, bord, texte, tuile, CTA, saisie, icône, compteur, frappe, surlignage, confirmation, barre oblique et défilement. Les applications et les résultats du picker restent dans le Shell. |
+| Panneaux | `panel_motion` fournit cascade, fermeture, surélévation, bordure, zoom, filtre, tranche et éclat. Les pistes de contrôle, lecture multimédia, saisie et filtrage sont inspectées sur des éléments isolés. Le Shell choisit les sorties, actions et espaces. |
+| Verrou | `lock_motion::LockMotion` et `lock_screen::view` couvrent entrée, sortie, saisie claire et masquée, curseur, survol, erreurs, secousse, barre oblique, vérification, pulsation, bandeau, teinte et écran secondaire. Le Shell conserve la session, les horloges, la disposition et PAM. |
+
+La chronologie est locale à chaque événement. Les plans de lecture reconstruisent
+les états à partir d’un instant fixe, y compris lors d’un retour arrière. Les
+matériaux bruts permettent d’inspecter les entrées du shader. Pour observer leur
+déclenchement en situation, sélectionner la composition correspondante.
+Le sélecteur logiciel agit sur les composants qui consultent le drapeau
+d’anticrénelage. La validation du moteur effectif passe par les tests natifs
+Tiny Skia et les tests Vulkan dédiés.
+
+Pour revoir la couverture, exécuter `devenv shell -- cargo test --locked -p greninja-showcase`,
+puis les tests du workspace. Pour toute évolution visuelle, associer la maquette
+de référence dans `docs/design/`, le symbole partagé, les états, l’événement et
+les captures horodatées.
+Les [contrats historiques](../docs/history/README.md) décrivent également les
+contraintes de clavier, d’accessibilité et de surfaces.
+
+### Index de couverture UI
+
+`card_motion`, `card_panel`, `chrome`, `edge_hint`, `halftone`, `icon_raster`, `icons`, `ligne`, `loader`, `lock_motion`, `lock_screen`, `motif`, `notifications`, `osd`, `panel_motion`, `panel_widgets`, `plate_shader`, `surfaces`, `tokens`.

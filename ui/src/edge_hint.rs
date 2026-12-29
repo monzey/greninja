@@ -3,6 +3,8 @@ use crate::{motif, motion::Transition, tokens::Design};
 use iced::{Color, Element, Point, Rectangle, mouse, widget::canvas};
 use std::time::{Duration, Instant};
 
+pub const SLIDE_SECONDS: f64 = 0.12;
+pub const DEFAULT_TRIGGER_DELAY_MS: u64 = 280;
 pub const RANGE: f32 = 64.;
 pub const SIZE: (u32, u32) = (208, 32);
 
@@ -21,9 +23,14 @@ pub struct Hint {
 
 impl Default for Hint {
     fn default() -> Self {
+        Self::at(Instant::now())
+    }
+}
+impl Hint {
+    pub fn at(origin: Instant) -> Self {
         Self {
             action: None,
-            origin: Instant::now(),
+            origin,
             slide: Transition::new(0.),
             contact: None,
         }
@@ -42,7 +49,7 @@ impl Hint {
             self.slide.retarget(
                 target,
                 now.duration_since(self.origin).as_secs_f64(),
-                0.12,
+                SLIDE_SECONDS,
                 [0.15, 0.82, 0.22, 1.],
                 reduced,
             );

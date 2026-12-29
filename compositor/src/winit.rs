@@ -1,4 +1,4 @@
-use greninja_graphics::motion::Transition;
+use greninja_graphics::motion::{Transition, opening, opening_duration};
 use greninja_tokens::Tokens;
 use smithay::desktop::Window;
 use std::time::Duration;
@@ -156,7 +156,7 @@ impl Scene {
                 RescaleRenderElement::from_element(
                     surface,
                     center,
-                    0.82 + 0.18 * f64::from(progress),
+                    greninja_graphics::motion::opening_scale(progress),
                 )
             }));
         }
@@ -181,18 +181,6 @@ impl Scene {
         }
         Ok(result.damage.is_some())
     }
-}
-
-fn opening_duration(tokens: &Tokens) -> Result<f64> {
-    Ok(2. * tokens.duration_ms("motion.duration.travel")?)
-}
-
-fn opening(start: f64, duration: f64) -> Transition {
-    let mut transition = Transition::new(0.);
-    // Keep the full movement legible even while the parent window is appearing.
-    let x = greninja_tokens::STANDARD[2];
-    transition.retarget(1., start, duration, [x, 0., 1. - x, 1.], false);
-    transition
 }
 
 #[cfg(test)]

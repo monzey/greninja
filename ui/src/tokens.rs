@@ -156,3 +156,21 @@ impl Design {
         )
     }
 }
+
+/// Polices de la session native et des outils hors écran.
+pub fn fonts(
+    path: &std::path::Path,
+    loaded: &mut Vec<std::borrow::Cow<'static, [u8]>>,
+) -> Result<(), String> {
+    for entry in std::fs::read_dir(path).map_err(|e| e.to_string())? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if path.is_dir() {
+            fonts(&path, loaded)?;
+        } else if path.extension().is_some_and(|e| e == "ttf") {
+            loaded.push(std::borrow::Cow::Owned(
+                std::fs::read(path).map_err(|e| e.to_string())?,
+            ));
+        }
+    }
+    Ok(())
+}

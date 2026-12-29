@@ -13,6 +13,7 @@ use iced::{
 };
 use std::time::Instant;
 
+pub const ENTER: f32 = 0.28;
 pub const DEFAULT_BOTTOM_OFFSET: f32 = 44.;
 use greninja_tokens::loader::{CYCLE, EASE, EXIT, HEIGHT, LABEL_X, MAX_LABEL, RIGHT, SIDE_MARGIN};
 
@@ -29,6 +30,19 @@ pub struct Loader {
 }
 
 impl Loader {
+    /// Durée d’un trajet aller-retour du texte débordant, pauses incluses.
+    pub fn marquee_period(&self, design: &Design, viewport: f32) -> f32 {
+        let available = label_width(viewport).max(1.);
+        let mut paragraph = Label::default();
+        paragraph.update(label_spec(&self.label, design, available));
+        let distance = (paragraph.min_width() - available).max(0.);
+        if distance > 0. {
+            marquee_half(distance) * 2.
+        } else {
+            CYCLE
+        }
+    }
+
     pub fn label(&self) -> &str {
         &self.label
     }
@@ -105,6 +119,28 @@ struct State {
 
 type Label = text::paragraph::Plain<<iced::Renderer as text::Renderer>::Paragraph>;
 
+fn label_spec<'a>(label: &'a str, design: &Design, available: f32) -> text::Text<&'a str> {
+    let reduced = design.reduced;
+    text::Text {
+        content: label,
+        bounds: Size::new(
+            if reduced { available } else { f32::INFINITY },
+            f32::INFINITY,
+        ),
+        size: 18.into(),
+        line_height: text::LineHeight::Absolute(24.into()),
+        font: design.control_font,
+        align_x: text::Alignment::Left,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: text::Shaping::Advanced,
+        wrapping: if reduced {
+            text::Wrapping::WordOrGlyph
+        } else {
+            text::Wrapping::None
+        },
+    }
+}
+
 impl<M> Widget<M, iced::Theme, iced::Renderer> for Overlay<'_> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
@@ -125,26 +161,12 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Overlay<'_> {
         limits: &layout::Limits,
     ) -> layout::Node {
         let available = label_width(limits.max().width).max(1.);
-        let reduced = self.design.reduced;
         let state = tree.state.downcast_mut::<State>();
-        if state.paragraph.update(text::Text {
-            content: self.loader.label.as_str(),
-            bounds: Size::new(
-                if reduced { available } else { f32::INFINITY },
-                f32::INFINITY,
-            ),
-            size: 18.into(),
-            line_height: text::LineHeight::Absolute(24.into()),
-            font: self.design.control_font,
-            align_x: text::Alignment::Left,
-            align_y: iced::alignment::Vertical::Top,
-            shaping: text::Shaping::Advanced,
-            wrapping: if reduced {
-                text::Wrapping::WordOrGlyph
-            } else {
-                text::Wrapping::None
-            },
-        }) || state.field.is_none()
+        if state.paragraph.update(label_spec(
+            self.loader.label.as_str(),
+            self.design,
+            available,
+        )) || state.field.is_none()
         {
             state.field = Some(std::sync::Arc::new(label::Field::new(&state.paragraph)));
         }
@@ -203,7 +225,11 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Overlay<'_> {
                 .as_secs_f32()
         };
         let age = elapsed(self.loader.started);
-        let entry = if reduced { 1. } else { cubic(EASE, age / 0.28) };
+        let entry = if reduced {
+            1.
+        } else {
+            cubic(EASE, age / ENTER)
+        };
         let exit = cubic([0.4, 0., 1., 1.], elapsed(self.loader.leaving) / EXIT);
         let alpha = entry * (1. - exit);
         let x = bounds.center_x() - size.width / 2. + 22. * (1. - entry) - 12. * exit;
@@ -234,8 +260,11 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Overlay<'_> {
     }
 }
 
+fn marquee_half(distance: f32) -> f32 {
+    0.88 + distance / 30.
+}
 fn marquee(distance: f32, seconds: f32) -> f32 {
-    let half = 0.88 + distance / 30.;
+    let half = marquee_half(distance);
     let phase = seconds % (2. * half);
     let travel = phase.min(2. * half - phase);
     if travel <= 0.88 {

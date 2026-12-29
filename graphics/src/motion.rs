@@ -65,3 +65,21 @@ pub fn cubic(c: [f32; 4], progress: f32) -> f32 {
     }
     bezier((lo + hi) / 2., c[1], c[3])
 }
+
+use crate::tokens::Tokens;
+pub fn opening_duration(tokens: &Tokens) -> Result<f64, String> {
+    Ok(2. * tokens.duration_ms("motion.duration.travel")?)
+}
+
+pub fn opening(start: f64, duration: f64) -> Transition {
+    let mut transition = Transition::new(0.);
+    // Keep the full movement legible even while the parent window is appearing.
+    let x = crate::tokens::STANDARD[2];
+    transition.retarget(1., start, duration, [x, 0., 1. - x, 1.], false);
+    transition
+}
+
+/// Transformation de la surface au centre de la fenêtre lors de son apparition.
+pub fn opening_scale(progress: f32) -> f64 {
+    0.82 + 0.18 * f64::from(progress)
+}

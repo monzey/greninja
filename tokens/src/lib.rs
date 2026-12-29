@@ -19,6 +19,29 @@ impl Tokens {
     pub fn brand() -> Result<Self, String> {
         Self::parse(include_str!("../../tokens/brand.tokens.json"))
     }
+    /// Feuilles DTCG et valeurs déclarées, alias compris.
+    pub fn entries(&self) -> Vec<(String, &Value)> {
+        fn visit<'a>(node: &'a Value, path: &str, out: &mut Vec<(String, &'a Value)>) {
+            if let Some(value) = node.get("$value") {
+                out.push((path.to_owned(), value));
+            } else if let Some(group) = node.as_object() {
+                for (key, child) in group {
+                    if !key.starts_with('$') {
+                        let name = if path.is_empty() {
+                            key.clone()
+                        } else {
+                            format!("{path}.{key}")
+                        };
+                        visit(child, &name, out);
+                    }
+                }
+            }
+        }
+        let mut entries = Vec::new();
+        visit(&self.0, "", &mut entries);
+        entries
+    }
+
     pub fn resolve(&self, path: &str) -> Result<Value, String> {
         self.resolve_path(path, &mut Vec::new())
     }

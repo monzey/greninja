@@ -2418,22 +2418,7 @@ impl App {
         Subscription::batch(subscriptions)
     }
 }
-fn fonts(
-    path: &std::path::Path,
-    loaded: &mut Vec<std::borrow::Cow<'static, [u8]>>,
-) -> Result<(), String> {
-    for entry in std::fs::read_dir(path).map_err(|e| e.to_string())? {
-        let path = entry.map_err(|e| e.to_string())?.path();
-        if path.is_dir() {
-            fonts(&path, loaded)?;
-        } else if path.extension().is_some_and(|e| e == "ttf") {
-            loaded.push(std::borrow::Cow::Owned(
-                std::fs::read(path).map_err(|e| e.to_string())?,
-            ));
-        }
-    }
-    Ok(())
-}
+use greninja_ui::tokens::fonts;
 fn run() -> Result<(), (u8, String)> {
     let mut args = std::env::args_os().skip(1).peekable();
     if args.peek().is_some_and(|arg| arg == "loading") {

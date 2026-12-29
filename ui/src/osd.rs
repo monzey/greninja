@@ -19,7 +19,7 @@ pub const OSD_TIMEOUT_MS: u64 = 1500;
 const EASE_IN: [f32; 4] = [0.40, 0.0, 1.0, 1.0];
 
 const ENTER_DURATION: f64 = 0.190;
-const LEAVE_DURATION: f64 = 0.155;
+pub const LEAVE_DURATION: f64 = 0.155;
 const BAR_DURATION: f64 = 0.140;
 const SLICE_DURATION: f64 = 0.240;
 const GLINT_DURATION: f64 = 0.280;

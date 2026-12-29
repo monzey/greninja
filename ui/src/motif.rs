@@ -14,6 +14,14 @@ pub enum Icon {
     Messages,
     Terminal,
 }
+/// Inventaire ordonné des glyphes publics.
+pub const ALL: &[Icon] = &[
+    Icon::Globe,
+    Icon::Code,
+    Icon::Flask,
+    Icon::Messages,
+    Icon::Terminal,
+];
 
 pub fn icon_for(index: usize) -> Icon {
     match index % 5 {

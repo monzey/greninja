@@ -21,6 +21,24 @@ pub enum Icon {
     Pause,
     Next,
 }
+/// Inventaire ordonné des glyphes publics.
+pub const ALL: &[Icon] = &[
+    Icon::Cpu,
+    Icon::Ram,
+    Icon::Gpu,
+    Icon::Ethernet,
+    Icon::Wifi,
+    Icon::WifiOff,
+    Icon::Volume,
+    Icon::VolumeMuted,
+    Icon::Lock,
+    Icon::Reboot,
+    Icon::PowerOff,
+    Icon::Previous,
+    Icon::Play,
+    Icon::Pause,
+    Icon::Next,
+];
 
 type Rgb = [u8; 3];
 type Point = (f32, f32);
