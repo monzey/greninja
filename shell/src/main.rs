@@ -998,7 +998,10 @@ impl App {
             if self.triggers.system_edge == greninja::TriggerEdge::Top
                 && let Some(arm) = self.state.arm.filter(|a| a.edge == Edge::Top)
             {
-                action = Some(HintAction::system_open(arm.output));
+                action = Some(HintAction::system_open(
+                    arm.output,
+                    self.clock.label.clone(),
+                ));
                 touching = true;
             } else if self.triggers.spaces_edge == greninja::TriggerEdge::Bottom
                 && let Some(arm) = self.state.arm.filter(|a| a.edge == Edge::Left)
@@ -1015,7 +1018,7 @@ impl App {
                     edge_hint::Side::Top
                         if self.preview_top() && self.state.hold != Some((key, Edge::Top)) =>
                     {
-                        action = Some(HintAction::system_open(key));
+                        action = Some(HintAction::system_open(key, self.clock.label.clone()));
                     }
                     edge_hint::Side::Bottom
                         if self.preview_bottom() && self.state.hold != Some((key, Edge::Left)) =>

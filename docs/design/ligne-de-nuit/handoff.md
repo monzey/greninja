@@ -4,7 +4,7 @@ Ouvrir Ligne-de-nuit.html dans Chromium avec WebGPU. Les illustrations originale
 
 ## Accès par les bords
 
-Dans le shell Iced, la languette du haut annonce **SYSTÈME** et celle du bas **FERMER**. Le libellé seul est centré dans un cadre de 200 × 30 px incliné à −7°. Les trois traits à 31° se placent à droite sur le côté intérieur, en bas pour l’ouverture et en haut pour la fermeture. Le filet cyan de 3 px progresse depuis le centre contre le bord de l’écran. À 64 px du bord, la languette glisse et apparaît en 120 ms. Le délai de contact vaut 280 ms par défaut. Voir [le réglage des déclencheurs](../../../shell/README.md#déclencheurs-de-bord-configgreninjaconfigjson).
+Dans le shell Iced, la languette du haut affiche l’heure locale (`HH:MM`) et celle du bas annonce **FERMER**. Le libellé seul est centré dans un cadre de 200 × 30 px incliné à −7°. Les trois traits à 31° se placent à droite sur le côté intérieur, en bas pour l’ouverture et en haut pour la fermeture. Le filet cyan de 3 px progresse depuis le centre contre le bord de l’écran. À 32 px du bord, la languette glisse et apparaît en 120 ms. Le délai de contact vaut 280 ms par défaut. Voir [le réglage des déclencheurs](../../../shell/README.md#déclencheurs-de-bord-configgreninjaconfigjson).
 
 ### Gestes du prototype HTML
 

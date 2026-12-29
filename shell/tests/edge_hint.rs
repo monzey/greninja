@@ -1,7 +1,7 @@
 mod support;
 
 use greninja::{
-    edge_hint::{Action, Hint, Label, Side},
+    edge_hint::{Action, DEFAULT_TRIGGER_DELAY_MS, Hint, Label, Side},
     tokens::Design,
     wayland,
 };
@@ -43,7 +43,7 @@ fn withdrawal_cancels_the_deadline_and_reentry_starts_a_new_one() {
 fn reduced_motion_and_output_switch() {
     let mut hint = Hint::default();
     let now = Instant::now();
-    hint.update(Some(Action::system_open(2)), true, now, true);
+    hint.update(Some(Action::system_open(2, "22:40")), true, now, true);
     assert!(!hint.needs_frames(now, true));
     let ws = Action::workspace_open(4, Label::for_workspace(Some(2), Some("greninja")));
     hint.update(Some(ws.clone()), false, now, true);
@@ -115,9 +115,9 @@ fn system_edge_candidates() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../target/visual-candidates/edge-hint");
     std::fs::create_dir_all(&dir).unwrap();
-    let delay = Duration::from_millis(280);
+    let delay = Duration::from_millis(DEFAULT_TRIGGER_DELAY_MS);
     for (action, name) in [
-        (Action::system_open(1), "systeme"),
+        (Action::system_open(1, "22:40"), "systeme"),
         (Action::system_close(1), "fermer"),
     ] {
         let start = Instant::now();
@@ -142,7 +142,10 @@ fn system_edge_candidates() {
             );
             let (gauge, marks) = if name == "systeme" { (1, 29) } else { (78, 50) };
             assert!(
-                (count_cyan(&shot.rgba, 320, gauge) as i32 - (196 * ms / 280) as i32).abs() <= 3
+                (count_cyan(&shot.rgba, 320, gauge) as i32
+                    - (196 * ms / DEFAULT_TRIGGER_DELAY_MS) as i32)
+                    .abs()
+                    <= 4
             );
             assert!(count_cyan(&shot.rgba, 320, marks) > 25);
         }
@@ -278,7 +281,7 @@ fn workspace_edge_candidates() {
         ),
         (
             "sys-ref",
-            Action::system_open(1),
+            Action::system_open(1, "22:40"),
             154,
             false,
             iced::Color::from_rgb8(0x07, 0x12, 0x1f),
@@ -317,7 +320,7 @@ fn workspace_edge_candidates() {
         let mut h = Hint::default();
         let t0 = Instant::now();
         h.update(Some(action.clone()), false, t0, *reduced);
-        let t_edge = t0 + Duration::from_millis(150);
+        let t_edge = t0 + Duration::from_millis(360);
         let touching = *contact_ms > 0;
         h.update(Some(action.clone()), touching, t_edge, *reduced);
         let at = t_edge + Duration::from_millis(*contact_ms);
@@ -422,7 +425,7 @@ fn edge_hint_sdf_wgpu() {
         ),
         (
             "wgpu-sys-open",
-            Action::system_open(1),
+            Action::system_open(1, "22:40"),
             154,
             iced::Color::from_rgb8(0x07, 0x12, 0x1f),
         ),
@@ -450,7 +453,7 @@ fn edge_hint_sdf_wgpu() {
         let mut h = Hint::default();
         let t0 = Instant::now();
         h.update(Some(action.clone()), false, t0, false);
-        let t_edge = t0 + Duration::from_millis(150);
+        let t_edge = t0 + Duration::from_millis(360);
         h.update(Some(action.clone()), true, t_edge, false);
         let at = t_edge + Duration::from_millis(*contact_ms);
         let shot = support::render_on(
@@ -495,7 +498,7 @@ fn edge_hint_sdf_wgpu() {
         &sheet,
     );
 
-    // 200% scale WGPU SDF crispness capture
+    // 200% scale WGPU SDF crispness captures (workspace + system clock/donuts)
     let mut h = Hint::default();
     let t0 = Instant::now();
     let ws = Action::workspace_open(1, Label::for_workspace(Some(2), Some("greninja")));
@@ -515,5 +518,26 @@ fn edge_hint_sdf_wgpu() {
         shot_2x.size.width,
         shot_2x.size.height,
         &shot_2x.rgba,
+    );
+
+    let mut sys_h = Hint::default();
+    let sys_t0 = Instant::now();
+    let sys_act = Action::system_open(1, "22:40");
+    sys_h.update(Some(sys_act.clone()), false, sys_t0, false);
+    let sys_edge = sys_t0 + Duration::from_millis(150);
+    sys_h.update(Some(sys_act), true, sys_edge, false);
+    let sys_2x = support::render_on(
+        sys_h.view::<()>(&design, sys_edge + Duration::from_millis(140), delay),
+        400.,
+        80.,
+        2.,
+        None,
+        iced::Color::from_rgb8(0x07, 0x12, 0x1f),
+    );
+    write_png(
+        &dir.join("wgpu-system-2x.png"),
+        sys_2x.size.width,
+        sys_2x.size.height,
+        &sys_2x.rgba,
     );
 }

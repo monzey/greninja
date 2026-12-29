@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 pub const SLIDE_SECONDS: f64 = 0.12;
 pub const DEFAULT_TRIGGER_DELAY_MS: u64 = 280;
-pub const RANGE: f32 = 64.;
+pub const RANGE: f32 = 32.;
 pub const MIN_WIDTH: f32 = 200.;
 pub const MAX_WIDTH: f32 = 340.;
 pub const HEIGHT: f32 = 32.;
@@ -91,11 +91,17 @@ pub enum Action {
 }
 
 impl Action {
-    pub fn system_open(output: u32) -> Self {
+    pub fn system_open(output: u32, clock: impl Into<String>) -> Self {
+        let clock = clock.into();
+        let display = if clock.trim().is_empty() {
+            "SYSTÈME".to_owned()
+        } else {
+            clock
+        };
         Self::Open {
             output,
             side: Side::Top,
-            label: Label::plain("SYSTÈME"),
+            label: Label::plain(display),
         }
     }
 
@@ -237,7 +243,7 @@ impl Hint {
             }
         });
         let (side, label) = self.action.as_ref().map_or_else(
-            || (Side::Top, Label::plain("SYSTÈME")),
+            || (Side::Top, Label::plain("00:00")),
             |action| (action.side(), action.label()),
         );
         if design.gpu_aa {
@@ -533,15 +539,10 @@ impl<M> canvas::Program<M> for Signal<'_> {
         let frame_idle = self.design.frame_idle.scale_alpha(self.visibility);
         let surface = self.design.surface.scale_alpha(self.visibility);
         let cyan = self.design.accent.scale_alpha(self.visibility);
-        let muted = self.design.muted.scale_alpha(self.visibility);
 
-        // Constant -7° screen-space slant (dx/dy = -LEAN) on both Top and Bottom edges.
-        let point = |x: f32, y: f32| {
-            let depth = y - (1. - self.visibility) * HEIGHT;
-            let py = edge + direction * depth;
-            let px = center + x - (py - mid_y) * chrome::LEAN;
-            Point::new(px, py)
-        };
+        let point =
+            |x: f32, y: f32| edge_point(center, edge, mid_y, direction, self.visibility, x, y);
+        let extra_slope = chrome::TAN_MARKS - chrome::LEAN;
         let mut band = |x: f32, y: f32, w: f32, h: f32, extra_world_slope: f32, color: Color| {
             let dx = direction * extra_world_slope * h;
             let path = canvas::Path::new(|p| {
@@ -554,16 +555,11 @@ impl<M> canvas::Program<M> for Signal<'_> {
             frame.fill(&path, color);
         };
 
-        // 1. Outer ink halo (#030B17, W + 4 × 32)
         band(-(half + 2.), 0., width + 4., 32., 0., ink);
-        // 2. Idle steel frame (#7192AB, W × 30)
         band(-half, 0., width, 30., 0., frame_idle);
-        // 3. Inner surface (#081623, W - 4 × 28)
         band(-(half - 2.), 0., width - 4., 28., 0., surface);
 
-        // 4. Three -31° speed marks anchored ~10 px from the right inner border on both edges.
         let mark_start = half - 54. - if direction < 0. { 3. } else { 0. };
-        let extra_slope = chrome::TAN_MARKS - chrome::LEAN;
         for (start, end) in motif::BANDS {
             band(
                 mark_start + 44. * start,
@@ -575,7 +571,6 @@ impl<M> canvas::Program<M> for Signal<'_> {
             );
         }
 
-        // 5. Symmetric 3 px cyan contact progress bar against the screen edge.
         if self.progress > 0. {
             let inner_half = half - 2.;
             band(
@@ -588,16 +583,12 @@ impl<M> canvas::Program<M> for Signal<'_> {
             );
         }
 
-        // 6. Centered content: optional muted mono prefix + -31° separator + cyan display name.
-        // Top edge uses +1.5 px vertical clearance so uppercase diacritics (e.g. È in SYSTÈME)
-        // never touch the 3 px contact gauge; prefix/separator shift +0.75 screen px to center
-        // optically on Barlow Condensed capitals at both 1× and 2×.
         let y_text = match self.side {
             Side::Top => 15.5,
             Side::Bottom => 14.0,
         };
         let y_prefix = y_text + direction * 0.75;
-        if let Some((prefix, prefix_w)) = &measured.prefix {
+        if let Some((_, prefix_w)) = &measured.prefix {
             let left_x = -measured.content_width / 2.;
             let sep_center_x = left_x + prefix_w + SEP_GAP + SEP_WIDTH * 0.5;
             let sep_x0 =
@@ -610,40 +601,16 @@ impl<M> canvas::Program<M> for Signal<'_> {
                 extra_slope,
                 self.design.frame_idle.scale_alpha(0.85 * self.visibility),
             );
-
-            frame.fill_text(canvas::Text {
-                content: prefix.clone(),
-                position: point(left_x, y_prefix),
-                align_x: iced::advanced::text::Alignment::Left,
-                align_y: iced::alignment::Vertical::Center,
-                font: self.design.mono_font,
-                size: iced::Pixels(PREFIX_SIZE),
-                color: muted,
-                ..Default::default()
-            });
-
-            frame.fill_text(canvas::Text {
-                content: measured.name,
-                position: point(left_x + prefix_w + SEP_GAP * 2. + SEP_WIDTH, y_text),
-                align_x: iced::advanced::text::Alignment::Left,
-                align_y: iced::alignment::Vertical::Center,
-                font: self.design.display_font,
-                size: iced::Pixels(NAME_SIZE),
-                color: cyan,
-                ..Default::default()
-            });
-        } else {
-            frame.fill_text(canvas::Text {
-                content: measured.name,
-                position: point(0., y_text),
-                align_x: iced::advanced::text::Alignment::Center,
-                align_y: iced::alignment::Vertical::Center,
-                font: self.design.display_font,
-                size: iced::Pixels(NAME_SIZE),
-                color: cyan,
-                ..Default::default()
-            });
         }
+
+        draw_label_text(
+            &mut frame,
+            self.design,
+            self.side,
+            &measured,
+            self.visibility,
+            bounds,
+        );
 
         vec![frame.into_geometry()]
     }
@@ -692,7 +659,7 @@ mod tests {
             start,
             false,
         );
-        let mid = start + Duration::from_millis(140);
+        let mid = start + Duration::from_millis(70);
         hint.update(
             Some(Action::workspace_open(1, Label::prefixed("02", "GRENINJA"))),
             true,
@@ -704,5 +671,11 @@ mod tests {
             hint.visible(mid),
             Some(Action::workspace_open(1, Label::prefixed("02", "GRENINJA")))
         );
+    }
+
+    #[test]
+    fn approach_range_is_32px_and_default_delay_is_280ms() {
+        assert_eq!(RANGE, 32.);
+        assert_eq!(DEFAULT_TRIGGER_DELAY_MS, 280);
     }
 }

@@ -333,7 +333,7 @@ impl Catalog {
                         edge_hint::Label::for_workspace(None, None),
                     ),
                     9 => edge_hint::Action::workspace_close(1),
-                    _ => edge_hint::Action::system_open(1),
+                    _ => edge_hint::Action::system_open(1, "22:40"),
                 };
                 hint.update(Some(action), true, self.epoch, reduced);
                 if v == 2 {

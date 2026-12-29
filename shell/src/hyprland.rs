@@ -726,13 +726,13 @@ mod approach_tests {
         }))
         .unwrap();
         assert_eq!(rotated.approach(-1440., -80., true, true), Some(Side::Top));
-        assert_eq!(rotated.approach(-1., -17., true, true), Some(Side::Top));
+        assert_eq!(rotated.approach(-1., -49., true, true), Some(Side::Top));
         assert_eq!(rotated.approach(0., -80., true, true), None);
-        assert_eq!(rotated.approach(-1., -16., true, true), None);
-        // Rotated height = 3840 / 1.5 = 2560, bottom band = [-80 + 2560 - 64 .. -80 + 2560) = [2416 .. 2480)
-        assert_eq!(rotated.approach(-720., 2415., true, true), None);
+        assert_eq!(rotated.approach(-1., -48., true, true), None);
+        // Rotated height = 3840 / 1.5 = 2560, bottom band = [-80 + 2560 - 32 .. -80 + 2560) = [2448 .. 2480)
+        assert_eq!(rotated.approach(-720., 2447., true, true), None);
         assert_eq!(
-            rotated.approach(-720., 2416., true, true),
+            rotated.approach(-720., 2448., true, true),
             Some(Side::Bottom)
         );
         assert_eq!(
@@ -740,7 +740,7 @@ mod approach_tests {
             Some(Side::Bottom)
         );
         assert_eq!(rotated.approach(-720., 2480., true, true), None);
-        assert_eq!(rotated.approach(-720., 2450., true, false), None);
+        assert_eq!(rotated.approach(-720., 2460., true, false), None);
         assert!(MonitorBand::parse(&serde_json::json!({"name":"DP-1"})).is_none());
     }
 
@@ -774,7 +774,7 @@ mod approach_tests {
                     .unwrap();
             let mut messages = recipe.stream(Box::pin(stream::pending()));
             let server = async {
-                for y in [128, 40, 9, 65, 1040, 1079, 900] {
+                for y in [128, 20, 9, 33, 1055, 1079, 900] {
                     let (mut client, _) = socket.accept().await.unwrap();
                     let mut request = [0; 11];
                     client.read_exact(&mut request).await.unwrap();
