@@ -67,6 +67,14 @@ pub enum Material<C = [f32; 4]> {
         eased_t: f32,
         caret: f32,
     },
+    /// Passive edge hint tab (`pose.rgb` = idle steel border, `color.rgb` = cyan accent).
+    EdgeHint {
+        bottom: bool,
+        frame_width: f32,
+        visibility: f32,
+        progress: f32,
+        sep_x: Option<f32>,
+    },
 }
 
 /// Données par surface pour les six vecteurs du shader.
@@ -151,6 +159,18 @@ impl<C: Copy> Material<C> {
                 eased_t,
                 caret,
             } => (20.0, eased_t, 0.0, [count, new_from, raw_t, caret]),
+            Self::EdgeHint {
+                bottom,
+                frame_width,
+                visibility,
+                progress,
+                sep_x,
+            } => (
+                21.0,
+                progress,
+                f32::from(bottom),
+                [frame_width, visibility, sep_x.unwrap_or(-10000.0), 0.0],
+            ),
         };
         let pose = match self {
             Self::Arrow { base, .. } => rgba(base),

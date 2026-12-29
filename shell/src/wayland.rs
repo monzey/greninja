@@ -77,11 +77,20 @@ pub fn osd_surface(output: String) -> NewLayerShellSettings {
 
 /// Passive preview. Keep the actual input region on the narrow trigger strip.
 pub fn hint_surface(output: String) -> NewLayerShellSettings {
+    hint_surface_for(output, crate::edge_hint::Side::Top)
+}
+
+/// Passive edge hint anchored to the top or bottom screen edge.
+pub fn hint_surface_for(output: String, side: crate::edge_hint::Side) -> NewLayerShellSettings {
+    let (anchor, namespace) = match side {
+        crate::edge_hint::Side::Top => (Anchor::Top, "greninja-edge-hint"),
+        crate::edge_hint::Side::Bottom => (Anchor::Bottom, "greninja-edge-hint-bottom"),
+    };
     NewLayerShellSettings {
         size: Some(crate::edge_hint::SIZE),
-        anchor: Anchor::Top,
+        anchor,
         margin: Some((0, 0, 0, 0)),
-        namespace: Some("greninja-edge-hint".into()),
+        namespace: Some(namespace.into()),
         ..osd_surface(output)
     }
 }

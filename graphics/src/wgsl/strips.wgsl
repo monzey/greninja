@@ -323,3 +323,87 @@ fn paint_progress(p: vec2f, alpha: f32) -> vec4f {
     out = over(out, bar_rgb, cov_fill(d_bar) * bar_a);
     return out;
 }
+
+fn sd_edge_rect(lx: f32, ly: f32, x0: f32, x1: f32, y0: f32, y1: f32) -> f32 {
+    let dx = max(x0 - lx, lx - x1) * COS7;
+    let dy = max(y0 - ly, ly - y1);
+    return max(dx, dy);
+}
+
+fn paint_edge_hint(p: vec2f, alpha: f32) -> vec4f {
+    let size = u.bounds.zw;
+    let sc = max(u.color.w, 1e-4);
+    let tint = u.color.rgb;
+    let steel = u.pose.rgb;
+    let surface_rgb = vec3f(8.0 / 255.0, 22.0 / 255.0, 35.0 / 255.0);
+    let progress = clamp(u.mode.y, 0.0, 1.0);
+    let is_bottom = u.mode.w > 0.5;
+    let dir = select(1.0, -1.0, is_bottom);
+    let edge_y = select(0.0, size.y, is_bottom);
+    let mid_y = select(16.0 * sc, size.y - 16.0 * sc, is_bottom);
+    let cx = size.x * 0.5;
+    let fw = u.extra.x * sc;
+    let half = fw * 0.5;
+    let vis = clamp(u.extra.y, 0.0, 1.0);
+    if vis <= 0.0 {
+        return vec4f(0.0);
+    }
+
+    let depth = (p.y - edge_y) * dir;
+    let ly = depth + (1.0 - vis) * 32.0 * sc;
+    let lx = (p.x - cx) + (p.y - mid_y) * LEAN;
+
+    var out = vec4f(0.0);
+
+    // 1. Outer ink halo (#030B17, W + 4 x 32)
+    let d_ink = sd_edge_rect(lx, ly, -(half + 2.0 * sc), half + 2.0 * sc, 0.0, 32.0 * sc);
+    out = over(out, ink, cov_fill(d_ink) * alpha);
+
+    // 2. Idle steel frame (#7192AB, W x 30)
+    let d_frame = sd_edge_rect(lx, ly, -half, half, 0.0, 30.0 * sc);
+    out = over(out, steel, cov_fill(d_frame) * alpha);
+
+    // 3. Inner surface (#081623, W - 4 x 28)
+    let d_surf = sd_edge_rect(lx, ly, -(half - 2.0 * sc), half - 2.0 * sc, 0.0, 28.0 * sc);
+    out = over(out, surface_rgb, cov_fill(d_surf) * alpha);
+
+    // 4. Three -31 deg speed marks anchored ~10 px from the right inner border on both edges.
+    let band_w = 44.0 * sc;
+    let band_h = 5.0 * sc;
+    var mp: vec2f;
+    if is_bottom {
+        let y_top = edge_y - (30.0 - (1.0 - vis) * 32.0) * sc;
+        let y_bot = y_top + band_h;
+        let x_origin = cx + (half - 57.0 * sc) - (y_bot - mid_y) * LEAN + band_h * TAN31;
+        mp = vec2f(p.x - x_origin, p.y - y_top);
+    } else {
+        let y_top = (25.0 - (1.0 - vis) * 32.0) * sc;
+        let x_origin = cx + (half - 54.0 * sc) - (y_top - mid_y) * LEAN;
+        mp = vec2f(p.x - x_origin, p.y - y_top);
+    }
+    let d_mk = sd_speed_marks(mp, band_w, band_h);
+    out = over(out, tint, cov_fill(d_mk) * alpha);
+
+    // 5. Symmetric 3 px cyan contact progress bar flush against the screen edge.
+    if progress > 0.0 {
+        let g_half = (half - 2.0 * sc) * progress;
+        let d_gauge = sd_edge_rect(lx, ly, -g_half, g_half, 0.0, 3.0 * sc);
+        out = over(out, tint, cov_fill(d_gauge) * alpha);
+    }
+
+    // 6. Optional -31 deg oblique separator centered between prefix and workspace name.
+    let sep_x_log = u.extra.z;
+    if sep_x_log > -1000.0 {
+        let y_text = select(15.5, 14.0, is_bottom);
+        let y_prefix = y_text + dir * 0.75;
+        let cy_sep = edge_y + dir * (y_prefix - (1.0 - vis) * 32.0) * sc;
+        let cx_sep = cx + sep_x_log * sc - (cy_sep - mid_y) * LEAN;
+        let sp = p - vec2f(cx_sep, cy_sep);
+        let sep_dx = (abs(sp.x + sp.y * TAN31) - 0.75 * sc) * COS31;
+        let sep_dy = abs(sp.y) - 5.5 * sc;
+        let d_sep = max(sep_dx, sep_dy);
+        out = over(out, steel, cov_fill(d_sep) * 0.85 * alpha);
+    }
+
+    return out;
+}

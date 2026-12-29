@@ -303,10 +303,37 @@ impl Catalog {
                 .into(),
             Hint => {
                 let mut hint = edge_hint::Hint::at(self.epoch);
-                let action = if v == 1 {
-                    edge_hint::Action::Close(1)
-                } else {
-                    edge_hint::Action::Open(1)
+                let action = match v {
+                    1 => edge_hint::Action::system_close(1),
+                    3 => edge_hint::Action::workspace_open(
+                        1,
+                        edge_hint::Label::for_workspace(Some(2), Some("greninja")),
+                    ),
+                    4 => edge_hint::Action::workspace_open(
+                        1,
+                        edge_hint::Label::for_workspace(Some(5), Some("infrastructure-prod")),
+                    ),
+                    5 => edge_hint::Action::workspace_open(
+                        1,
+                        edge_hint::Label::for_workspace(
+                            Some(6),
+                            Some("architecture-distribuée-production"),
+                        ),
+                    ),
+                    6 => edge_hint::Action::workspace_open(
+                        1,
+                        edge_hint::Label::for_workspace(None, Some("name:milotic")),
+                    ),
+                    7 => edge_hint::Action::workspace_open(
+                        1,
+                        edge_hint::Label::for_workspace(Some(3), Some("3")),
+                    ),
+                    8 => edge_hint::Action::workspace_open(
+                        1,
+                        edge_hint::Label::for_workspace(None, None),
+                    ),
+                    9 => edge_hint::Action::workspace_close(1),
+                    _ => edge_hint::Action::system_open(1),
                 };
                 hint.update(Some(action), true, self.epoch, reduced);
                 if v == 2 {

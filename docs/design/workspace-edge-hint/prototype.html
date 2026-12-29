@@ -1,0 +1,1289 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Greninja · Indicateur de bord Switcher de Workspace</title>
+<style>
+  @font-face {
+    font-family: 'Barlow Condensed';
+    src: url('../ligne-de-nuit/fonts/barlowcondensed.ttf') format('truetype');
+    font-weight: 900;
+    font-style: italic;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'Chakra Petch';
+    src: url('../ligne-de-nuit/fonts/chakrapetch.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'IBM Plex Mono';
+    src: url('../ligne-de-nuit/fonts/ibmplexmono.ttf') format('truetype');
+    font-weight: 500;
+    font-style: normal;
+    font-display: block;
+  }
+
+  :root {
+    --n1: #07121f;
+    --n2: #081623;
+    --n3: #0c1c2c;
+    --n4: #7192ab;
+    --n5: #a5bfd4;
+    --n6: #eefaff;
+    --ink: #030b17;
+    --accent: #45faff;
+    --accent-soft: rgba(69, 250, 255, 0.16);
+    --succes: #73f9bc;
+    --warn: #ffbf65;
+    --err: #ff887f;
+    --display: 'Barlow Condensed', sans-serif;
+    --ui: 'Chakra Petch', sans-serif;
+    --mono: 'IBM Plex Mono', monospace;
+    --ease: cubic-bezier(0.15, 0.82, 0.22, 1);
+    --t-feedback: 120ms;
+    --t-transition: 180ms;
+    --t-travel: 240ms;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--n1);
+    color: var(--n6);
+    font-family: var(--ui);
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* =========================================================
+     SCENE BUREAU & SWITCHER (1920x1080)
+     ========================================================= */
+  .stage {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--n1);
+  }
+
+  .stage.hidden { display: none; }
+
+  .wallpaper {
+    position: absolute;
+    inset: 0;
+    background: url('../ligne-de-nuit/assets/city.png') center / cover no-repeat;
+  }
+
+  .wallpaper::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(3, 11, 23, 0.18) 0%, rgba(3, 11, 23, 0.08) 55%, rgba(3, 11, 23, 0.34) 100%);
+  }
+
+  /* Fenêtres tuilées réalistes (style Ligne de nuit) */
+  .desktop-windows {
+    position: absolute;
+    inset: 24px 24px 24px 24px;
+    display: grid;
+    grid-template-columns: 1.38fr 1fr;
+    gap: 18px;
+    transition: opacity var(--t-transition) var(--ease);
+  }
+
+  .win {
+    position: relative;
+    background: rgba(8, 22, 35, 0.92);
+    border: 2px solid var(--n4);
+    box-shadow: -4px 4px 0 var(--ink);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .win.focused {
+    border: 3px solid var(--accent);
+    box-shadow: -4px 4px 0 var(--ink), -6px 6px 0 rgba(69, 250, 255, 0.14);
+  }
+
+  .win-head {
+    height: 36px;
+    padding: 0 14px;
+    background: rgba(7, 18, 31, 0.96);
+    border-bottom: 1px solid rgba(113, 146, 171, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--n5);
+  }
+
+  .win.focused .win-head {
+    color: var(--n6);
+    border-bottom-color: rgba(69, 250, 255, 0.35);
+  }
+
+  .win-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .win-badge {
+    font-family: var(--ui);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    background: var(--n3);
+    color: var(--n5);
+    border: 1px solid rgba(113, 146, 171, 0.45);
+  }
+
+  .win.focused .win-badge {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: rgba(69, 250, 255, 0.55);
+  }
+
+  .win-marks {
+    width: 68px;
+    height: 8px;
+    flex-shrink: 0;
+  }
+
+  .code-body {
+    flex: 1;
+    padding: 18px 20px;
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: 1.72;
+    color: var(--n5);
+    overflow: hidden;
+  }
+
+  .code-line {
+    display: flex;
+    gap: 18px;
+    white-space: pre;
+  }
+
+  .ln {
+    width: 28px;
+    text-align: right;
+    color: rgba(113, 146, 171, 0.55);
+    flex-shrink: 0;
+  }
+
+  .kw { color: var(--accent); }
+  .ty { color: #73f9bc; }
+  .num { color: #ffbf65; }
+  .cm { color: rgba(165, 191, 212, 0.52); }
+  .str { color: #cdabff; }
+  .hi {
+    background: rgba(69, 250, 255, 0.08);
+    border-left: 2px solid var(--accent);
+    margin-left: -20px;
+    padding-left: 18px;
+  }
+
+  .term-body {
+    flex: 1;
+    padding: 18px 20px;
+    font-family: var(--mono);
+    font-size: 13.5px;
+    line-height: 1.7;
+    color: var(--n5);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .prompt { color: var(--accent); }
+  .ok { color: var(--succes); }
+  .dim { color: rgba(165, 191, 212, 0.55); }
+
+  .win-status {
+    height: 28px;
+    padding: 0 14px;
+    background: var(--ink);
+    border-top: 1px solid rgba(113, 146, 171, 0.28);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--n5);
+  }
+
+  /* Overlay switcher de workspaces (vrai rendu workspaces-cutout) */
+  .switcher-layer {
+    position: absolute;
+    inset: 0;
+    background: url('../workspaces-cutout/final.png') center / cover no-repeat;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms var(--ease);
+  }
+
+  .switcher-layer.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* =========================================================
+     INDICATEUR DE BORD (Miroir exact de ui/src/edge_hint.rs)
+     ========================================================= */
+  .edge-slot {
+    position: absolute;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 40;
+  }
+
+  .edge-slot.top {
+    top: 0;
+    height: 36px;
+    align-items: flex-start;
+  }
+
+  .edge-slot.bottom {
+    bottom: 0;
+    height: 36px;
+    align-items: flex-end;
+  }
+
+  .edge-hint-shell {
+    position: relative;
+    height: 32px;
+    pointer-events: auto;
+    cursor: pointer;
+    will-change: transform, opacity;
+  }
+
+  .edge-hint-shell svg {
+    display: block;
+    overflow: visible;
+  }
+
+  /* Zone texte centrée optiquement dans l'espace utile entre la jauge 3px et les 3 traits 5px */
+  .edge-hint-label {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 34px; /* 30 px nets à l'intérieur du cadre W + 4 px de marge SVG */
+    pointer-events: none;
+  }
+
+  /* Compensation optique de la boîte d'em de Barlow Condensed 900 italic
+     pour garantir 3.5-4.5 px d'encre libre de part et d'autre (jauge 3 px et traits 5 px) */
+  .edge-hint-shell[data-edge="top"] .edge-hint-label {
+    top: 5px;
+  }
+
+  .edge-hint-shell[data-edge="bottom"] .edge-hint-label {
+    bottom: 4.5px;
+  }
+
+  .eh-content {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .eh-prefix {
+    font-family: var(--mono);
+    font-weight: 500;
+    font-size: 12px;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    color: var(--n5);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+
+  .eh-sep {
+    display: inline-block;
+    width: 1.5px;
+    height: 11px;
+    background: var(--n4);
+    transform: skewX(-31deg);
+    margin: 0 8px;
+    flex-shrink: 0;
+    opacity: 0.85;
+  }
+
+  .eh-name {
+    font-family: var(--display);
+    font-weight: 900;
+    font-style: italic;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--accent);
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    padding-right: 4px; /* évite tout rognage du débord italique */
+    letter-spacing: 0.015em;
+    transform: translateY(-0.5px);
+  }
+
+  /* Barre de contrôle interactive (masquée automatiquement pendant les captures Smeargle) */
+  .demo-bar {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    z-index: 90;
+    background: rgba(8, 22, 35, 0.94);
+    border: 2px solid var(--n4);
+    box-shadow: -4px 4px 0 var(--ink);
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--n5);
+  }
+
+  body.capture-mode .demo-bar {
+    display: none !important;
+  }
+
+  .demo-bar button {
+    background: var(--n3);
+    color: var(--n6);
+    border: 1px solid var(--n4);
+    padding: 4px 8px;
+    font-family: var(--ui);
+    font-size: 11px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: border-color 120ms var(--ease), color 120ms var(--ease), background 120ms var(--ease);
+  }
+
+  .demo-bar button:hover,
+  .demo-bar button:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .demo-bar button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--n1);
+  }
+
+  /* =========================================================
+     VUE PLANCHE 1:1 (ATELIER COMPARATIF)
+     ========================================================= */
+  .matrix-stage {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    background: var(--n1);
+    padding: 24px 34px;
+    display: none;
+    flex-direction: column;
+    gap: 17px;
+    overflow: hidden;
+  }
+
+  .matrix-stage.visible {
+    display: flex;
+  }
+
+  .matrix-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    border-bottom: 2px solid rgba(113, 146, 171, 0.35);
+    padding-bottom: 10px;
+  }
+
+  .matrix-title {
+    font-family: var(--display);
+    font-weight: 900;
+    font-style: italic;
+    font-size: 30px;
+    line-height: 1;
+    color: var(--n6);
+    letter-spacing: 0.01em;
+  }
+
+  .matrix-title span {
+    color: var(--accent);
+  }
+
+  .matrix-meta {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--n5);
+  }
+
+  .matrix-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .matrix-section-label {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--n5);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .matrix-section-label::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: rgba(113, 146, 171, 0.22);
+  }
+
+  .matrix-row {
+    display: grid;
+    gap: 14px;
+  }
+
+  .matrix-row.cols-3 { grid-template-columns: repeat(3, 1fr); }
+  .matrix-row.cols-4 { grid-template-columns: repeat(4, 1fr); }
+
+  .spec-card {
+    background: var(--n2);
+    border: 1px solid rgba(113, 146, 171, 0.35);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .spec-card.ref-system {
+    border-color: rgba(69, 250, 255, 0.38);
+  }
+
+  .spec-viewport {
+    position: relative;
+    height: 64px;
+    background:
+      linear-gradient(180deg, rgba(3, 11, 23, 0.45) 0%, rgba(7, 18, 31, 0.65) 100%),
+      url('../ligne-de-nuit/assets/city.png') center / cover no-repeat;
+    display: flex;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .spec-viewport.edge-bottom {
+    align-items: flex-end;
+    border-bottom: 1px solid rgba(69, 250, 255, 0.28);
+  }
+
+  .spec-viewport.edge-top {
+    align-items: flex-start;
+    border-top: 1px solid rgba(69, 250, 255, 0.28);
+  }
+
+  /* Vrai fond clair de fenêtre/document pour tester le détachement du halo #030B17 */
+  .spec-viewport.on-light {
+    background:
+      repeating-linear-gradient(
+        180deg,
+        transparent 0px,
+        transparent 13px,
+        rgba(148, 163, 184, 0.22) 13px,
+        rgba(148, 163, 184, 0.22) 14px
+      ),
+      linear-gradient(180deg, #f8fafc 0%, #e6edf3 100%);
+    border-bottom-color: rgba(3, 11, 23, 0.25);
+  }
+
+  .spec-caption {
+    padding: 7px 10px;
+    background: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--n5);
+  }
+
+  .spec-caption strong {
+    font-family: var(--ui);
+    font-weight: 700;
+    font-size: 11.5px;
+    color: var(--n6);
+    letter-spacing: 0.02em;
+  }
+
+  .spec-tag {
+    color: var(--accent);
+    white-space: nowrap;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .desktop-windows,
+    .switcher-layer,
+    .demo-bar button {
+      transition: none !important;
+    }
+  }
+</style>
+</head>
+<body>
+
+  <!-- MODE BUREAU / SWITCHER (1920x1080) -->
+  <main class="stage" id="stage" data-smeargle-id="desktop-stage">
+    <div class="wallpaper" aria-hidden="true"></div>
+
+    <section class="desktop-windows" id="desktopWindows" data-smeargle-id="desktop-windows">
+      <article class="win focused" data-smeargle-id="window-editor">
+        <header class="win-head">
+          <div class="win-title">
+            <span class="win-badge" id="winWsBadge">02 · GRENINJA</span>
+            <span>neovide — ui/src/edge_hint.rs</span>
+          </div>
+          <svg class="win-marks" viewBox="0 0 68 8" aria-hidden="true">
+            <polygon points="7.5,0 10.2,0 5.4,8 2.7,8" fill="#45faff"/>
+            <polygon points="13.0,0 18.4,0 13.6,8 8.2,8" fill="#45faff"/>
+            <polygon points="21.2,0 68,0 63.2,8 16.4,8" fill="#45faff"/>
+          </svg>
+        </header>
+        <div class="code-body">
+          <div class="code-line"><span class="ln">1</span><span class="cm">//! Passive indication of edge panel gestures (System &amp; Workspaces).</span></div>
+          <div class="code-line"><span class="ln">2</span><span class="kw">use</span> crate::{motif, motion::Transition, tokens::Design};</div>
+          <div class="code-line"><span class="ln">3</span><span class="kw">pub const</span> SLIDE_SECONDS: <span class="ty">f64</span> = <span class="num">0.12</span>;</div>
+          <div class="code-line"><span class="ln">4</span><span class="kw">pub const</span> DEFAULT_TRIGGER_DELAY_MS: <span class="ty">u64</span> = <span class="num">280</span>;</div>
+          <div class="code-line"><span class="ln">5</span><span class="kw">pub const</span> RANGE: <span class="ty">f32</span> = <span class="num">64.</span>;</div>
+          <div class="code-line"><span class="ln">6</span><span class="kw">pub const</span> MIN_WIDTH: <span class="ty">f32</span> = <span class="num">200.</span>;</div>
+          <div class="code-line"><span class="ln">7</span><span class="kw">pub const</span> MAX_WIDTH: <span class="ty">f32</span> = <span class="num">340.</span>;</div>
+          <div class="code-line"><span class="ln">8</span></div>
+          <div class="code-line"><span class="ln">9</span><span class="kw">pub enum</span> <span class="ty">EdgeSide</span> { Top, Bottom }</div>
+          <div class="code-line"><span class="ln">10</span></div>
+          <div class="code-line hi"><span class="ln">11</span><span class="kw">pub struct</span> <span class="ty">Label</span> { <span class="kw">pub</span> prefix: <span class="ty">Option</span>&lt;<span class="ty">String</span>&gt;, <span class="kw">pub</span> name: <span class="ty">String</span> }</div>
+          <div class="code-line"><span class="ln">12</span></div>
+          <div class="code-line"><span class="ln">13</span><span class="kw">impl</span> <span class="ty">Signal</span>&lt;<span class="str">'_</span>&gt; {</div>
+          <div class="code-line"><span class="ln">14</span>    <span class="kw">fn</span> draw_plate(&amp;<span class="kw">self</span>, frame: &amp;<span class="kw">mut</span> Frame, width: <span class="ty">f32</span>) {</div>
+          <div class="code-line"><span class="ln">15</span>        <span class="kw">let</span> half = width / <span class="num">2.</span>;</div>
+          <div class="code-line"><span class="ln">16</span>        <span class="kw">let</span> direction = <span class="kw">match</span> <span class="kw">self</span>.side { Top =&gt; <span class="num">1.</span>, Bottom =&gt; <span class="num">-1.</span> };</div>
+          <div class="code-line"><span class="ln">17</span>        band(-(half + <span class="num">2.</span>), <span class="num">0.</span>, width + <span class="num">4.</span>, <span class="num">32.</span>, <span class="num">0.</span>, ink);</div>
+          <div class="code-line"><span class="ln">18</span>        band(-half, <span class="num">0.</span>, width, <span class="num">30.</span>, <span class="num">0.</span>, frame_idle);</div>
+          <div class="code-line"><span class="ln">19</span>        band(-(half - <span class="num">2.</span>), <span class="num">0.</span>, width - <span class="num">4.</span>, <span class="num">28.</span>, <span class="num">0.</span>, surface);</div>
+          <div class="code-line"><span class="ln">20</span>        <span class="kw">for</span> (start, end) <span class="kw">in</span> motif::BANDS {</div>
+          <div class="code-line"><span class="ln">21</span>            band(mark_start + <span class="num">44.</span> * start, <span class="num">25.</span>, <span class="num">44.</span> * (end - start), <span class="num">5.</span>,</div>
+          <div class="code-line"><span class="ln">22</span>                 direction * (<span class="num">0.6</span> - <span class="num">0.123</span>), cyan);</div>
+          <div class="code-line"><span class="ln">23</span>        }</div>
+          <div class="code-line"><span class="ln">24</span>        band(-(half - <span class="num">2.</span>) * <span class="kw">self</span>.progress, <span class="num">0.</span>, (width - <span class="num">4.</span>) * <span class="kw">self</span>.progress, <span class="num">3.</span>, <span class="num">0.</span>, cyan);</div>
+          <div class="code-line"><span class="ln">25</span>    }</div>
+          <div class="code-line"><span class="ln">26</span>}</div>
+        </div>
+        <footer class="win-status">
+          <span>UTF-8 · LF · Rust</span>
+          <span>Ln 11, Col 4 · spaces_edge = bottom</span>
+        </footer>
+      </article>
+
+      <article class="win" data-smeargle-id="window-terminal">
+        <header class="win-head">
+          <div class="win-title">
+            <span class="win-badge">KITTY</span>
+            <span>~/monzey/greninja</span>
+          </div>
+          <span>DP-1 · 1920×1080</span>
+        </header>
+        <div class="term-body">
+          <div><span class="prompt">monzey@gardevoir</span> <span class="dim">~/monzey/greninja</span></div>
+          <div><span class="prompt">❯</span> devenv shell -- cargo test --workspace --locked</div>
+          <div class="dim">   Compiling greninja-ui v0.1.0 (/home/monzey/monzey/greninja/ui)</div>
+          <div class="dim">   Compiling greninja v0.1.0 (/home/monzey/monzey/greninja/shell)</div>
+          <div class="ok">   Finished `test` profile [unoptimized + debuginfo] in 2.41s</div>
+          <div>&nbsp;</div>
+          <div>running 4 tests</div>
+          <div>test edge_hint::withdrawal_cancels_deadline ... <span class="ok">ok</span></div>
+          <div>test edge_hint::reduced_motion_and_output_switch ... <span class="ok">ok</span></div>
+          <div>test edge_hint::workspace_label_truncation ... <span class="ok">ok</span></div>
+          <div>test edge_hint::workspace_edge_bottom_to_top_close ... <span class="ok">ok</span></div>
+          <div class="ok">test result: ok. 4 passed; 0 failed; 0 ignored</div>
+          <div>&nbsp;</div>
+          <div><span class="prompt">❯</span> hyprctl activeworkspace -j</div>
+          <div class="dim">{</div>
+          <div class="dim" id="termWsId">  "id": 2,</div>
+          <div class="dim" id="termWsName">  "name": "greninja",</div>
+          <div class="dim">  "monitor": "DP-1",</div>
+          <div class="dim">  "windows": 2</div>
+          <div class="dim">}</div>
+        </div>
+        <footer class="win-status">
+          <span>fish · Hyprland IPC Ready</span>
+          <span>delay_ms = 280 · range = 64px</span>
+        </footer>
+      </article>
+    </section>
+
+    <!-- Switcher de workspaces ouvert -->
+    <div class="switcher-layer" id="switcherLayer" data-smeargle-id="switcher-panel" aria-hidden="true"></div>
+
+    <!-- Emplacement bord haut (SYSTÈME au bureau ou FERMER quand switcher ouvert) -->
+    <div class="edge-slot top" id="topSlot" data-smeargle-id="edge-slot-top"></div>
+
+    <!-- Emplacement bord bas (WORKSPACE ACTIF au bureau) -->
+    <div class="edge-slot bottom" id="bottomSlot" data-smeargle-id="edge-slot-bottom"></div>
+  </main>
+
+  <!-- MODE PLANCHE 1:1 COMPARATIVE -->
+  <section class="matrix-stage" id="matrixStage" data-smeargle-id="closeup-matrix">
+    <header class="matrix-header" data-smeargle-id="matrix-header">
+      <div class="matrix-title">INDICATEUR DE BORD <span>· SWITCHER DE WORKSPACE</span></div>
+      <div class="matrix-meta">Milotic · 1:1 · h = 30 px (encre 32 px) · w = 200–340 px · -7° / -31° · 120 ms / 280 ms</div>
+    </header>
+
+    <div class="matrix-section" data-smeargle-id="matrix-cycle">
+      <div class="matrix-section-label">01 · Cycle d'ouverture au bord bas (spaces_edge: bottom · approche 64 px → maintien 280 ms)</div>
+      <div class="matrix-row cols-3" id="matrixRowCycle"></div>
+    </div>
+
+    <div class="matrix-section" data-smeargle-id="matrix-names">
+      <div class="matrix-section-label">02 · Adaptation au nom du workspace (min 200 px → max 340 px + troncature ellipse propre)</div>
+      <div class="matrix-row cols-4" id="matrixRowNames"></div>
+    </div>
+
+    <div class="matrix-section" data-smeargle-id="matrix-symmetry">
+      <div class="matrix-section-label">03 · Cas limites, repli, fermeture bord haut &amp; symétrie exacte avec SYSTÈME</div>
+      <div class="matrix-row cols-4" id="matrixRowSymmetry"></div>
+    </div>
+
+    <div class="matrix-section" data-smeargle-id="matrix-a11y">
+      <div class="matrix-section-label">04 · Contraste sur fond clair, mouvement réduit &amp; identité numérique pure</div>
+      <div class="matrix-row cols-3" id="matrixRowA11y"></div>
+    </div>
+  </section>
+
+  <!-- Contrôles de démonstration interactive (cachés pendant smeargle capture) -->
+  <aside class="demo-bar" id="demoBar" aria-label="Contrôles maquette">
+    <span>WS:</span>
+    <button type="button" data-ws="0">01 WEB</button>
+    <button type="button" data-ws="1" class="active">02 GRENINJA</button>
+    <button type="button" data-ws="2">05 LONG</button>
+    <button type="button" data-ws="3">06 TRÈS LONG</button>
+    <button type="button" data-ws="4">MILOTIC</button>
+    <button type="button" data-ws="5">REPLI</button>
+    <button type="button" id="btnToggleSwitcher">Switcher</button>
+    <button type="button" id="btnToggleMatrix">Planche 1:1</button>
+    <button type="button" id="btnToggleReduced">Motion réduit</button>
+  </aside>
+
+<script>
+(() => {
+  window.__smeargleErrors = [];
+  window.addEventListener('error', (e) => window.__smeargleErrors.push(String(e.message || e)));
+
+  // Constantes exactes issues de ui/src/edge_hint.rs et ui/src/motif.rs
+  const LEAN = 0.123; // tan(7°)
+  const MARK_SLOPE = 0.6; // tan(31°)
+  const BANDS = [
+    [0.07, 0.11],
+    [0.15, 0.23],
+    [0.27, 1.00],
+  ];
+  const MIN_W = 200;
+  const MAX_W = 340;
+  const H_OUTER = 32;
+  const SLIDE_MS = 120;
+  const DELAY_MS = 280;
+  const RANGE_PX = 64;
+
+  const COLORS = {
+    ink: '#030b17',
+    frameIdle: '#7192ab',
+    surface: '#081623',
+    accent: '#45faff',
+  };
+
+  const WORKSPACES = [
+    { id: 1, prefix: '01', name: 'WEB', rawName: 'web' },
+    { id: 2, prefix: '02', name: 'GRENINJA', rawName: 'greninja' },
+    { id: 5, prefix: '05', name: 'INFRASTRUCTURE-PROD', rawName: 'infrastructure-prod' },
+    { id: 6, prefix: '06', name: 'ARCHITECTURE-DISTRIBUÉE-PRODUCTION', rawName: 'architecture-distribuée-production' },
+    { id: -99, prefix: 'ESPACE', name: 'MILOTIC', rawName: 'name:milotic' },
+    { id: null, prefix: null, name: 'ESPACES', rawName: '' },
+    { id: 3, prefix: null, name: 'ESPACE 03', rawName: '3' },
+  ];
+
+  // Mesure exacte de largeur de texte avec Canvas 2D une fois les polices prêtes
+  const measureCtx = document.createElement('canvas').getContext('2d');
+
+  function measureTabWidth(prefix, name) {
+    let w = 0;
+    if (prefix) {
+      measureCtx.font = "500 12px 'IBM Plex Mono', monospace";
+      w += measureCtx.measureText(prefix).width;
+      w += 18; // séparateur oblique 1.5px + marges 8px + 8px
+    }
+    measureCtx.font = "italic 900 20px 'Barlow Condensed', sans-serif";
+    w += measureCtx.measureText(name.toUpperCase()).width + 6; // + débord italique
+    // Marges horizontales généreuses (36 px par côté = 72 px) :
+    // garde ESPACE / MILOTIC à 200 px fixe et élargit proprement les noms longs jusqu'à 340 px
+    return Math.round(Math.max(MIN_W, Math.min(MAX_W, Math.ceil(w + 72))));
+  }
+
+  // Génère le polygone SVG exact en géométrie Milotic (-7° constant / et traits -31° constants /)
+  function buildHintElement({
+    edge = 'bottom',     // 'top' | 'bottom'
+    prefix = '02',
+    name = 'GRENINJA',
+    visibility = 1,      // 0..1
+    progress = 0,        // 0..1
+    reduced = false,
+    smeargleId = null,
+    fixedWidth = null,
+  }) {
+    const W = fixedWidth ?? measureTabWidth(prefix, name);
+    const half = W / 2;
+    const svgW = W + 8; // marge de 4 px par côté pour l'inclinaison -7° + encre
+    const cx = svgW / 2;
+    const direction = edge === 'bottom' ? -1 : 1;
+    const edgeY = edge === 'bottom' ? H_OUTER : 0;
+    const vis = reduced ? (visibility > 0 ? 1 : 0) : Math.max(0, Math.min(1, visibility));
+    const prog = reduced ? (progress > 0 ? 1 : 0) : Math.max(0, Math.min(1, progress));
+
+    // Coordonnées écran : top (y=0 -> Y=0, y=30 -> Y=30) et bottom (y=0 -> Y=32, y=30 -> Y=2)
+    // Dans les deux cas, dX/dY = -LEAN = -0.123 (pente constante -7°, haut décalé à droite, /)
+    const pt = (x, y) => {
+      const depth = y - (1 - vis) * H_OUTER;
+      const py = edgeY + direction * depth;
+      const px = cx + x - (py - 16) * LEAN;
+      return `${px.toFixed(2)},${py.toFixed(2)}`;
+    };
+
+    const poly = (x, y, width, height, slopeWorld, fill) => {
+      if (width <= 0 || vis <= 0) return '';
+      // slopeWorld est la pente supplémentaire souhaitée en coordonnées écran (dX/dY = -LEAN - slopeWorld)
+      // On la convertit en décalage local selon le sens vertical `direction`
+      const dxLocal = direction * slopeWorld * height;
+      const pts = [
+        pt(x, y),
+        pt(x + width, y),
+        pt(x + width - dxLocal, y + height),
+        pt(x - dxLocal, y + height),
+      ].join(' ');
+      return `<polygon points="${pts}" fill="${fill}" />`;
+    };
+
+    let shapes = '';
+    // 1. Halo encre extérieur #030B17 (W + 4 × 32)
+    shapes += poly(-(half + 2), 0, W + 4, 32, 0, COLORS.ink);
+    // 2. Filet acier repos #7192AB (W × 30)
+    shapes += poly(-half, 0, W, 30, 0, COLORS.frameIdle);
+    // 3. Surface intérieure #081623 (W - 4 × 28)
+    shapes += poly(-(half - 2), 0, W - 4, 28, 0, COLORS.surface);
+
+    // 4. Trois traits obliques à -31° (pente monde dX/dY = -0.60, /) ancrés à 10 px du bord droit, côté intérieur (y = 25..30)
+    // Pour edge=bottom (direction=-1), le côté y=30 est le haut du trait : on décale markStart de -3 px pour aligner le coin haut-droit à ~10 px du filet droit
+    const markStart = half - 54 - (direction < 0 ? 3 : 0);
+    const extraSlope = MARK_SLOPE - LEAN; // dX/dY total = -LEAN - (0.6 - LEAN) = -0.60 (-31°, /) sur haut ET bas
+    for (const [s, e] of BANDS) {
+      shapes += poly(
+        markStart + 44 * s,
+        25,
+        44 * (e - s),
+        5,
+        extraSlope,
+        COLORS.accent
+      );
+    }
+
+    // 5. Jauge de contact cyan 3 px depuis le centre contre le bord d'écran
+    if (prog > 0) {
+      const innerHalf = half - 2;
+      shapes += poly(-innerHalf * prog, 0, (W - 4) * prog, 3, 0, COLORS.accent);
+    }
+
+    const shell = document.createElement('div');
+    shell.className = 'edge-hint-shell';
+    shell.dataset.edge = edge;
+    shell.dataset.width = String(W);
+    if (smeargleId) shell.setAttribute('data-smeargle-id', smeargleId);
+    shell.style.width = `${svgW}px`;
+    shell.style.opacity = String(vis);
+
+    const dy = (1 - vis) * H_OUTER * (edge === 'bottom' ? 1 : -1);
+
+    shell.innerHTML = `
+      <svg width="${svgW}" height="${H_OUTER}" viewBox="0 0 ${svgW} ${H_OUTER}" aria-hidden="true">
+        ${shapes}
+      </svg>
+      <div class="edge-hint-label" style="transform: translateY(${dy.toFixed(2)}px);">
+        <div class="eh-content">
+          ${prefix ? `<span class="eh-prefix">${escapeHtml(prefix)}</span><span class="eh-sep" aria-hidden="true"></span>` : ''}
+          <span class="eh-name">${escapeHtml(name.toUpperCase())}</span>
+        </div>
+      </div>
+    `;
+
+    return { el: shell, width: W };
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  // État global du prototype
+  const state = {
+    mode: 'desktop',      // 'desktop' | 'switcher' | 'matrix'
+    wsIndex: 1,           // 02 GRENINJA par défaut
+    visibility: 1,
+    progress: 0,
+    topVisibility: 0,
+    topProgress: 0,
+    reduced: false,
+    interactive: true,
+    contactStart: null,
+  };
+
+  const els = {
+    stage: document.getElementById('stage'),
+    matrixStage: document.getElementById('matrixStage'),
+    switcherLayer: document.getElementById('switcherLayer'),
+    bottomSlot: document.getElementById('bottomSlot'),
+    topSlot: document.getElementById('topSlot'),
+    winWsBadge: document.getElementById('winWsBadge'),
+    termWsId: document.getElementById('termWsId'),
+    termWsName: document.getElementById('termWsName'),
+    demoBar: document.getElementById('demoBar'),
+    btnToggleSwitcher: document.getElementById('btnToggleSwitcher'),
+    btnToggleMatrix: document.getElementById('btnToggleMatrix'),
+    btnToggleReduced: document.getElementById('btnToggleReduced'),
+  };
+
+  function renderStage() {
+    const isMatrix = state.mode === 'matrix';
+    els.stage.classList.toggle('hidden', isMatrix);
+    els.matrixStage.classList.toggle('visible', isMatrix);
+
+    if (isMatrix) {
+      renderMatrix();
+      syncDemoButtons();
+      return;
+    }
+
+    const ws = WORKSPACES[state.wsIndex] || WORKSPACES[1];
+    els.winWsBadge.textContent = ws.prefix ? `${ws.prefix} · ${ws.name}` : ws.name;
+    if (els.termWsId && els.termWsName) {
+      els.termWsId.textContent = `  "id": ${ws.id === null ? 'null' : ws.id},`;
+      els.termWsName.textContent = `  "name": "${ws.rawName || ws.name.toLowerCase()}",`;
+    }
+
+    const switcherOpen = state.mode === 'switcher';
+    els.switcherLayer.classList.toggle('open', switcherOpen);
+
+    // Rendu bord bas (ouverture switcher workspace au bureau)
+    els.bottomSlot.innerHTML = '';
+    if (!switcherOpen && state.visibility > 0.001) {
+      const built = buildHintElement({
+        edge: 'bottom',
+        prefix: ws.prefix,
+        name: ws.name,
+        visibility: state.visibility,
+        progress: state.progress,
+        reduced: state.reduced,
+        smeargleId: 'workspace-edge-hint',
+      });
+      built.el.addEventListener('click', () => openSwitcher());
+      els.bottomSlot.appendChild(built.el);
+    }
+
+    // Rendu bord haut (FERMER quand switcher ouvert, ou SYSTÈME au bureau si approché)
+    els.topSlot.innerHTML = '';
+    if (switcherOpen && state.topVisibility > 0.001) {
+      const built = buildHintElement({
+        edge: 'top',
+        prefix: null,
+        name: 'FERMER',
+        visibility: state.topVisibility,
+        progress: state.topProgress,
+        reduced: state.reduced,
+        fixedWidth: MIN_W,
+        smeargleId: 'workspace-close-hint',
+      });
+      built.el.addEventListener('click', () => closeSwitcher());
+      els.topSlot.appendChild(built.el);
+    } else if (!switcherOpen && state.topVisibility > 0.001) {
+      const built = buildHintElement({
+        edge: 'top',
+        prefix: null,
+        name: 'SYSTÈME',
+        visibility: state.topVisibility,
+        progress: state.topProgress,
+        reduced: state.reduced,
+        fixedWidth: MIN_W,
+        smeargleId: 'system-edge-hint',
+      });
+      els.topSlot.appendChild(built.el);
+    }
+
+    syncDemoButtons();
+  }
+
+  function makeSpecCard({ title, meta, edge, prefix, name, progress = 0, reduced = false, onLight = false, refSystem = false, fixedWidth = null, id }) {
+    const card = document.createElement('div');
+    card.className = 'spec-card' + (refSystem ? ' ref-system' : '');
+    card.setAttribute('data-smeargle-id', id);
+
+    const vp = document.createElement('div');
+    vp.className = `spec-viewport edge-${edge}` + (onLight ? ' on-light' : '');
+
+    const built = buildHintElement({
+      edge,
+      prefix,
+      name,
+      visibility: 1,
+      progress,
+      reduced,
+      fixedWidth,
+      smeargleId: `${id}-tab`,
+    });
+    vp.appendChild(built.el);
+
+    const cap = document.createElement('div');
+    cap.className = 'spec-caption';
+    cap.innerHTML = `<strong>${escapeHtml(title)}</strong><span class="spec-tag">${escapeHtml(meta)} · ${built.width} px</span>`;
+
+    card.appendChild(vp);
+    card.appendChild(cap);
+    return card;
+  }
+
+  function renderMatrix() {
+    const rowCycle = document.getElementById('matrixRowCycle');
+    const rowNames = document.getElementById('matrixRowNames');
+    const rowSym = document.getElementById('matrixRowSymmetry');
+    const rowA11y = document.getElementById('matrixRowA11y');
+
+    rowCycle.innerHTML = '';
+    rowNames.innerHTML = '';
+    rowSym.innerHTML = '';
+    rowA11y.innerHTML = '';
+
+    // 01 · Cycle d'ouverture
+    [
+      { id: 'cycle-approach', title: 'Approche (≤ 64 px)', meta: '0 ms · 0 %', progress: 0 },
+      { id: 'cycle-mid', title: 'Maintien bord bas', meta: '140 ms · 50 %', progress: 0.5 },
+      { id: 'cycle-full', title: 'Déclenchement', meta: '280 ms · 100 %', progress: 1.0 },
+    ].forEach((c) => {
+      rowCycle.appendChild(makeSpecCard({
+        ...c,
+        edge: 'bottom',
+        prefix: '02',
+        name: 'GRENINJA',
+      }));
+    });
+
+    // 02 · Adaptation au nom
+    [
+      { id: 'name-short', title: 'Nom court', meta: 'Min fixe', prefix: '01', name: 'WEB', progress: 0.35 },
+      { id: 'name-medium', title: 'Nom standard', meta: 'Centré', prefix: '02', name: 'GRENINJA', progress: 0.35 },
+      { id: 'name-long', title: 'Nom long', meta: 'Élargi', prefix: '05', name: 'INFRASTRUCTURE-PROD', progress: 0.35 },
+      { id: 'name-trunc', title: 'Nom très long', meta: 'Plafond + …', prefix: '06', name: 'ARCHITECTURE-DISTRIBUÉE-PRODUCTION', progress: 0.35 },
+    ].forEach((c) => {
+      rowNames.appendChild(makeSpecCard({ ...c, edge: 'bottom' }));
+    });
+
+    // 03 · Cas limites & symétrie Système
+    [
+      { id: 'sym-named', title: 'Espace nommé', meta: 'Sans ID num.', edge: 'bottom', prefix: 'ESPACE', name: 'MILOTIC', progress: 0 },
+      { id: 'sym-fallback', title: 'Repli déconnecté', meta: 'Sans Hyprland', edge: 'bottom', prefix: null, name: 'ESPACES', progress: 0, fixedWidth: MIN_W },
+      { id: 'sym-close', title: 'Fermeture Switcher', meta: 'Bord haut · 55 %', edge: 'top', prefix: null, name: 'FERMER', progress: 0.55, fixedWidth: MIN_W },
+      { id: 'sym-system', title: 'Réf. Panneau Système', meta: 'Bord haut · 55 %', edge: 'top', prefix: null, name: 'SYSTÈME', progress: 0.55, fixedWidth: MIN_W, refSystem: true },
+    ].forEach((c) => {
+      rowSym.appendChild(makeSpecCard(c));
+    });
+
+    // 04 · Contraste clair, mouvement réduit, numérique pur
+    [
+      { id: 'a11y-light', title: 'Contraste fond clair', meta: 'Encre #030B17', edge: 'bottom', prefix: '02', name: 'GRENINJA', progress: 0.6, onLight: true },
+      { id: 'a11y-reduced', title: 'Mouvement réduit', meta: 'Contact fixe 100 %', edge: 'bottom', prefix: '02', name: 'GRENINJA', progress: 0.25, reduced: true },
+      { id: 'a11y-numeric', title: 'Workspace numérique seul', meta: 'Sans doublon', edge: 'bottom', prefix: null, name: 'ESPACE 03', progress: 0.4, fixedWidth: MIN_W },
+    ].forEach((c) => {
+      rowA11y.appendChild(makeSpecCard(c));
+    });
+  }
+
+  function syncDemoButtons() {
+    els.demoBar.querySelectorAll('button[data-ws]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.ws) === state.wsIndex && state.mode !== 'matrix');
+    });
+    els.btnToggleSwitcher.classList.toggle('active', state.mode === 'switcher');
+    els.btnToggleMatrix.classList.toggle('active', state.mode === 'matrix');
+    els.btnToggleReduced.classList.toggle('active', state.reduced);
+  }
+
+  function openSwitcher() {
+    state.mode = 'switcher';
+    state.visibility = 0;
+    state.progress = 0;
+    state.topVisibility = 0;
+    state.topProgress = 0;
+    state.contactStart = null;
+    renderStage();
+  }
+
+  function closeSwitcher() {
+    state.mode = 'desktop';
+    state.topVisibility = 0;
+    state.topProgress = 0;
+    state.visibility = 0;
+    state.progress = 0;
+    state.contactStart = null;
+    renderStage();
+  }
+
+  // Interaction souris temps réel (approche 64 px + maintien 280 ms)
+  let rafId = null;
+  let lastMouseY = null;
+
+  function stepInteractive(now) {
+    rafId = null;
+    if (!state.interactive || state.mode === 'matrix' || lastMouseY === null) return;
+
+    const H = window.innerHeight;
+    let needsMore = false;
+
+    if (state.mode === 'desktop') {
+      const distBottom = H - lastMouseY;
+      const distTop = lastMouseY;
+      const nearBottom = distBottom <= RANGE_PX;
+      const touchBottom = distBottom <= 6;
+      const nearTop = distTop <= RANGE_PX && !nearBottom;
+
+      const targetVis = nearBottom ? 1 : 0;
+      if (state.reduced) {
+        state.visibility = targetVis;
+      } else {
+        const diff = targetVis - state.visibility;
+        if (Math.abs(diff) > 0.01) {
+          state.visibility += diff * 0.28;
+          needsMore = true;
+        } else {
+          state.visibility = targetVis;
+        }
+      }
+
+      const targetTop = nearTop ? 1 : 0;
+      if (state.reduced) {
+        state.topVisibility = targetTop;
+      } else {
+        const diffTop = targetTop - state.topVisibility;
+        if (Math.abs(diffTop) > 0.01) {
+          state.topVisibility += diffTop * 0.28;
+          needsMore = true;
+        } else {
+          state.topVisibility = targetTop;
+        }
+      }
+
+      if (touchBottom) {
+        if (!state.contactStart) state.contactStart = now;
+        const elapsed = now - state.contactStart;
+        state.progress = state.reduced ? 1 : Math.min(1, elapsed / DELAY_MS);
+        if (elapsed >= DELAY_MS) {
+          openSwitcher();
+          return;
+        }
+        needsMore = true;
+      } else {
+        state.contactStart = null;
+        state.progress = 0;
+      }
+    } else if (state.mode === 'switcher') {
+      const distTop = lastMouseY;
+      const nearTop = distTop <= RANGE_PX;
+      const touchTop = distTop <= 6;
+      const targetTop = nearTop ? 1 : 0;
+
+      if (state.reduced) {
+        state.topVisibility = targetTop;
+      } else {
+        const diff = targetTop - state.topVisibility;
+        if (Math.abs(diff) > 0.01) {
+          state.topVisibility += diff * 0.28;
+          needsMore = true;
+        } else {
+          state.topVisibility = targetTop;
+        }
+      }
+
+      if (touchTop) {
+        if (!state.contactStart) state.contactStart = now;
+        const elapsed = now - state.contactStart;
+        state.topProgress = state.reduced ? 1 : Math.min(1, elapsed / DELAY_MS);
+        if (elapsed >= DELAY_MS) {
+          closeSwitcher();
+          return;
+        }
+        needsMore = true;
+      } else {
+        state.contactStart = null;
+        state.topProgress = 0;
+      }
+    }
+
+    renderStage();
+    if (needsMore) {
+      rafId = requestAnimationFrame(stepInteractive);
+    }
+  }
+
+  window.addEventListener('mousemove', (e) => {
+    if (!state.interactive || state.mode === 'matrix') return;
+    lastMouseY = e.clientY;
+    if (!rafId) rafId = requestAnimationFrame(stepInteractive);
+  });
+
+  // Boutons démo & raccourcis clavier
+  els.demoBar.querySelectorAll('button[data-ws]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.mode = 'desktop';
+      state.wsIndex = Number(btn.dataset.ws);
+      state.visibility = 1;
+      state.progress = 0.45;
+      state.topVisibility = 0;
+      renderStage();
+    });
+  });
+
+  els.btnToggleSwitcher.addEventListener('click', () => {
+    if (state.mode === 'switcher') {
+      closeSwitcher();
+      state.visibility = 1;
+      renderStage();
+    } else {
+      state.mode = 'switcher';
+      state.topVisibility = 1;
+      state.topProgress = 0.55;
+      renderStage();
+    }
+  });
+
+  els.btnToggleMatrix.addEventListener('click', () => {
+    state.mode = state.mode === 'matrix' ? 'desktop' : 'matrix';
+    if (state.mode === 'desktop') {
+      state.visibility = 1;
+      state.progress = 0;
+    }
+    renderStage();
+  });
+
+  els.btnToggleReduced.addEventListener('click', () => {
+    state.reduced = !state.reduced;
+    renderStage();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.mode === 'switcher') {
+      closeSwitcher();
+    } else if (e.key === 'm' || e.key === 'M') {
+      els.btnToggleMatrix.click();
+    } else if (e.key === 'r' || e.key === 'R') {
+      els.btnToggleReduced.click();
+    } else if (e.key >= '1' && e.key <= '6') {
+      state.mode = 'desktop';
+      state.wsIndex = Number(e.key) - 1;
+      state.visibility = 1;
+      state.progress = 0.45;
+      renderStage();
+    }
+  });
+
+  // API déterministe pour Smeargle
+  const fontsReady = document.fonts ? document.fonts.ready : Promise.resolve();
+
+  function applySmeargleState(cfg) {
+    document.body.classList.add('capture-mode');
+    state.interactive = false;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    state.mode = cfg.mode ?? 'desktop';
+    state.wsIndex = cfg.wsIndex ?? 1;
+    state.visibility = cfg.visibility ?? 1;
+    state.progress = cfg.progress ?? 0;
+    state.topVisibility = cfg.topVisibility ?? 0;
+    state.topProgress = cfg.topProgress ?? 0;
+    state.reduced = Boolean(cfg.reduced);
+    renderStage();
+  }
+
+  window.__smeargle = {
+    ready: fontsReady.then(() => {
+      renderStage();
+      return true;
+    }),
+    async setUniform(name, val) {
+      await fontsReady;
+      document.body.classList.add('capture-mode');
+      state.interactive = false;
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      if (name === 'preset') {
+        if (val === 'desktop-approach') {
+          applySmeargleState({ mode: 'desktop', wsIndex: 1, visibility: 1, progress: 0, topVisibility: 0, topProgress: 0, reduced: false });
+        } else if (val === 'desktop-contact') {
+          applySmeargleState({ mode: 'desktop', wsIndex: 1, visibility: 1, progress: 0.55, topVisibility: 0, topProgress: 0, reduced: false });
+        } else if (val === 'desktop-long-name') {
+          applySmeargleState({ mode: 'desktop', wsIndex: 2, visibility: 1, progress: 1.0, topVisibility: 0, topProgress: 0, reduced: false });
+        } else if (val === 'switcher-close') {
+          applySmeargleState({ mode: 'switcher', wsIndex: 1, visibility: 0, progress: 0, topVisibility: 1, topProgress: 0.6, reduced: false });
+        } else if (val === 'closeup-matrix') {
+          applySmeargleState({ mode: 'matrix' });
+        }
+      } else if (name in state) {
+        state[name] = val;
+        renderStage();
+      }
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    },
+    async setState(cfg) {
+      await fontsReady;
+      applySmeargleState(cfg);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    },
+    async seek(t) {
+      await fontsReady;
+      const slide = Math.min(1, t / (SLIDE_MS / 1000));
+      const prog = Math.max(0, Math.min(1, (t - SLIDE_MS / 1000) / (DELAY_MS / 1000)));
+      applySmeargleState({ mode: 'desktop', wsIndex: 1, visibility: slide, progress: prog });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    },
+  };
+
+  fontsReady.then(() => {
+    renderStage();
+  });
+})();
+</script>
+</body>
+</html>

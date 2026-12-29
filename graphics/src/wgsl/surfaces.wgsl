@@ -25,5 +25,6 @@
     if kind == 16 { return paint_progress(p, alpha); }
     if kind == 17 { return paint_arrow(p, alpha); }
     if kind == 18 { return paint_solid_banner(p, alpha); }
+    if kind == 21 { return paint_edge_hint(p, alpha); }
     return vec4f(0.0);
 }

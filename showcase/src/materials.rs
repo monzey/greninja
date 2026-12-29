@@ -23,6 +23,7 @@ pub const NAMES: &[&str] = &[
     "SolidBanner",
     "SweepRule",
     "Pips",
+    "EdgeHint",
 ];
 
 impl Catalog {
@@ -89,6 +90,13 @@ impl Catalog {
                 eased_t: self.eased(t),
                 caret: lit,
             },
+            20 => EdgeHint {
+                bottom: selected,
+                frame_width: 220.,
+                visibility: 1.,
+                progress: t,
+                sep_x: Some(-36.),
+            },
             _ => unreachable!(),
         }
     }
@@ -129,6 +137,14 @@ impl Catalog {
                 program.edge,
                 program.brightness,
             ] = [d.accent.r, d.accent.g, d.accent.b, d.accent.a];
+        }
+        if matches!(mode, Mode::EdgeHint { .. }) {
+            [
+                program.border,
+                program.slice,
+                program.edge,
+                program.brightness,
+            ] = [d.frame_idle.r, d.frame_idle.g, d.frame_idle.b, 1.];
         }
         let paint = mode.paint(
             program.active,

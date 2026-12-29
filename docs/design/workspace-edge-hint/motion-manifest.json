@@ -1,0 +1,51 @@
+{
+  "spec": "greninja-workspace-edge-hint",
+  "mode": "web-prototype",
+  "keyframes": [],
+  "cssAnimations": [],
+  "cssTransitions": [
+    {
+      "id": "desktop-windows",
+      "property": "opacity",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "switcher-panel",
+      "property": "opacity",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "button",
+      "property": "border-color, color, background",
+      "duration": "0.12s, 0.12s, 0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "button.active",
+      "property": "border-color, color, background",
+      "duration": "0.12s, 0.12s, 0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "btnToggleSwitcher",
+      "property": "border-color, color, background",
+      "duration": "0.12s, 0.12s, 0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "btnToggleMatrix",
+      "property": "border-color, color, background",
+      "duration": "0.12s, 0.12s, 0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "btnToggleReduced",
+      "property": "border-color, color, background",
+      "duration": "0.12s, 0.12s, 0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    }
+  ],
+  "shaders": []
+}

@@ -116,7 +116,18 @@ impl Story {
             Source => preview::SOURCES,
             Curve => &["standard", "direct"],
             Loader => &["Cycle", "Texte long", "Changement", "Sortie"],
-            Hint => &["Ouverture", "Fermeture", "Retrait"],
+            Hint => &[
+                "Système · Ouverture",
+                "Système · Fermeture",
+                "Retrait",
+                "Espace · Standard",
+                "Espace · Nom long",
+                "Espace · Tronqué",
+                "Espace · Nommé",
+                "Espace · Numérique",
+                "Espace · Repli",
+                "Espace · Fermeture",
+            ],
             Osd => &[
                 "Volume",
                 "Luminosité",
@@ -334,6 +345,7 @@ impl Catalog {
                 0.,
             ][v],
             Plate => match v {
+                20 => greninja_ui::edge_hint::DEFAULT_TRIGGER_DELAY_MS as f64 / 1000.,
                 19 => T_SLASH_IN as f64,
                 18 => T_SWEEP as f64,
                 _ => 0.,

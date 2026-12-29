@@ -269,20 +269,22 @@ struct Activation {
 // Hyprland cursorpos and the monitor origins use global logical coordinates.
 // Keep the geometry from the existing snapshot instead of querying it on each move.
 #[derive(Debug)]
-struct TopBand {
+struct MonitorBand {
     name: String,
     x: f64,
     y: f64,
     width: f64,
+    height: f64,
 }
 
-impl TopBand {
+impl MonitorBand {
     fn parse(monitor: &Value) -> Option<Self> {
         let scale = monitor["scale"].as_f64()?;
-        let dimension = if monitor["transform"].as_u64().unwrap_or(0) % 2 == 1 {
-            "height"
+        let rotated = monitor["transform"].as_u64().unwrap_or(0) % 2 == 1;
+        let (width_key, height_key) = if rotated {
+            ("height", "width")
         } else {
-            "width"
+            ("width", "height")
         };
         if scale <= 0. {
             return None;
@@ -291,18 +293,34 @@ impl TopBand {
             name: monitor["name"].as_str()?.into(),
             x: monitor["x"].as_f64()?,
             y: monitor["y"].as_f64()?,
-            width: (monitor[dimension].as_f64()? / scale).round(),
+            width: (monitor[width_key].as_f64()? / scale).round(),
+            height: (monitor[height_key].as_f64()? / scale).round(),
         })
     }
 
-    fn contains(&self, x: f64, y: f64) -> bool {
-        (self.x..self.x + self.width).contains(&x)
-            && (self.y..self.y + f64::from(crate::edge_hint::RANGE)).contains(&y)
+    fn approach(
+        &self,
+        x: f64,
+        y: f64,
+        watch_top: bool,
+        watch_bottom: bool,
+    ) -> Option<crate::edge_hint::Side> {
+        if !(self.x..self.x + self.width).contains(&x) {
+            return None;
+        }
+        let range = f64::from(crate::edge_hint::RANGE);
+        if watch_top && (self.y..self.y + range).contains(&y) {
+            return Some(crate::edge_hint::Side::Top);
+        }
+        if watch_bottom && (self.y + self.height - range..self.y + self.height).contains(&y) {
+            return Some(crate::edge_hint::Side::Bottom);
+        }
+        None
     }
 }
 
 struct Inner {
-    bands: Mutex<Vec<TopBand>>,
+    bands: Mutex<Vec<MonitorBand>>,
     directory: Option<PathBuf>,
     commands: mpsc::Sender<Activation>,
     receiver: Mutex<Option<mpsc::Receiver<Activation>>>,
@@ -362,44 +380,65 @@ impl Service {
     }
 
     /// Wayland only delivers pointer events inside our one-pixel strip.
-    /// Sample passively, notify Iced only when entering/leaving the approach zone.
-    pub fn top_approach(&self) -> Subscription<Option<String>> {
-        Subscription::run_with(self.clone(), |service| {
-            let service = service.clone();
-            iced::stream::channel(1, async move |mut output| {
-                let Some(directory) = service.directory() else {
-                    return;
-                };
-                let mut previous = None;
-                loop {
-                    let cursor = request(&directory, "j/cursorpos")
-                        .await
-                        .ok()
-                        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-                    let cursor_available = cursor.is_some();
-                    let current = cursor.and_then(|point| {
-                        let x = point["x"].as_f64()?;
-                        let y = point["y"].as_f64()?;
-                        service
-                            .0
-                            .bands
-                            .lock()
-                            .unwrap()
-                            .iter()
-                            .find(|band| band.contains(x, y))
-                            .map(|band| band.name.clone())
-                    });
-                    if current != previous {
-                        if output.send(current.clone()).await.is_err() {
-                            return;
-                        }
-                        previous = current;
+    /// Sample passively, notify Iced only when entering/leaving a watched approach zone.
+    pub fn edge_approach(
+        &self,
+        watch_top: bool,
+        watch_bottom: bool,
+    ) -> Subscription<Option<(String, crate::edge_hint::Side)>> {
+        Subscription::run_with(
+            (self.clone(), watch_top, watch_bottom),
+            |(service, watch_top, watch_bottom)| {
+                let service = service.clone();
+                let watch_top = *watch_top;
+                let watch_bottom = *watch_bottom;
+                iced::stream::channel(1, async move |mut output| {
+                    if !watch_top && !watch_bottom {
+                        return;
                     }
-                    let interval = if cursor_available { 80 } else { 2000 };
-                    tokio::time::sleep(Duration::from_millis(interval)).await;
-                }
-            })
-        })
+                    let Some(directory) = service.directory() else {
+                        return;
+                    };
+                    let mut previous: Option<Option<(String, crate::edge_hint::Side)>> = None;
+                    loop {
+                        let cursor = request(&directory, "j/cursorpos")
+                            .await
+                            .ok()
+                            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+                        let cursor_available = cursor.is_some();
+                        let current = cursor.and_then(|point| {
+                            let x = point["x"].as_f64()?;
+                            let y = point["y"].as_f64()?;
+                            service.0.bands.lock().unwrap().iter().find_map(|band| {
+                                band.approach(x, y, watch_top, watch_bottom)
+                                    .map(|side| (band.name.clone(), side))
+                            })
+                        });
+                        if cursor_available && previous.as_ref() != Some(&current) {
+                            if output.send(current.clone()).await.is_err() {
+                                return;
+                            }
+                            previous = Some(current);
+                        } else if !cursor_available
+                            && previous.as_ref().is_some_and(Option::is_some)
+                        {
+                            if output.send(None).await.is_err() {
+                                return;
+                            }
+                            previous = Some(None);
+                        }
+                        let interval = if cursor_available { 80 } else { 2000 };
+                        tokio::time::sleep(Duration::from_millis(interval)).await;
+                    }
+                })
+            },
+        )
+    }
+
+    /// Passive approach sampling restricted to the top edge.
+    pub fn top_approach(&self) -> Subscription<Option<String>> {
+        self.edge_approach(true, false)
+            .map(|hit| hit.map(|(name, _)| name))
     }
 
     pub fn subscription(&self) -> Subscription<IpcEvent> {
@@ -472,7 +511,7 @@ async fn session(
     generation: u64,
     commands: &mut mpsc::Receiver<Activation>,
     output: &mut iced::futures::channel::mpsc::Sender<IpcEvent>,
-    bands: &Mutex<Vec<TopBand>>,
+    bands: &Mutex<Vec<MonitorBand>>,
 ) -> Result<(), String> {
     let socket = tokio::time::timeout(
         REQUEST_TIMEOUT,
@@ -537,7 +576,7 @@ async fn session(
                 });
                 let top_bands = screens
                     .iter()
-                    .filter_map(TopBand::parse)
+                    .filter_map(MonitorBand::parse)
                     .collect::<Vec<_>>();
                 let mut snapshot = parse_snapshot(&monitors, &workspaces, generation)?;
                 if let Ok(bytes) = request(directory, "j/clients").await
@@ -677,18 +716,32 @@ pub fn activation_command(id: &WorkspaceId, lua: bool) -> Result<String, String>
 #[cfg(test)]
 mod approach_tests {
     use super::*;
+    use crate::edge_hint::Side;
+
     #[test]
     fn approach_respects_monitor_offsets_fractional_scale_and_rotation() {
-        let rotated = TopBand::parse(&serde_json::json!({
+        let rotated = MonitorBand::parse(&serde_json::json!({
             "name":"DP-1","x":-1440,"y":-80,"scale":1.5,"transform":1,
             "width":3840,"height":2160
         }))
         .unwrap();
-        assert!(rotated.contains(-1440., -80.));
-        assert!(rotated.contains(-1., -17.));
-        assert!(!rotated.contains(0., -80.));
-        assert!(!rotated.contains(-1., -16.));
-        assert!(TopBand::parse(&serde_json::json!({"name":"DP-1"})).is_none());
+        assert_eq!(rotated.approach(-1440., -80., true, true), Some(Side::Top));
+        assert_eq!(rotated.approach(-1., -17., true, true), Some(Side::Top));
+        assert_eq!(rotated.approach(0., -80., true, true), None);
+        assert_eq!(rotated.approach(-1., -16., true, true), None);
+        // Rotated height = 3840 / 1.5 = 2560, bottom band = [-80 + 2560 - 64 .. -80 + 2560) = [2416 .. 2480)
+        assert_eq!(rotated.approach(-720., 2415., true, true), None);
+        assert_eq!(
+            rotated.approach(-720., 2416., true, true),
+            Some(Side::Bottom)
+        );
+        assert_eq!(
+            rotated.approach(-720., 2479., true, true),
+            Some(Side::Bottom)
+        );
+        assert_eq!(rotated.approach(-720., 2480., true, true), None);
+        assert_eq!(rotated.approach(-720., 2450., true, false), None);
+        assert!(MonitorBand::parse(&serde_json::json!({"name":"DP-1"})).is_none());
     }
 
     #[test]
@@ -708,18 +761,20 @@ mod approach_tests {
         runtime.block_on(async {
             let socket = tokio::net::UnixListener::bind(path.join(".socket.sock")).unwrap();
             let service = Service::for_instance(path.clone());
-            service.0.bands.lock().unwrap().push(TopBand {
+            service.0.bands.lock().unwrap().push(MonitorBand {
                 name: "DP-1".into(),
                 x: 0.,
                 y: 0.,
                 width: 1920.,
+                height: 1080.,
             });
-            let recipe = iced::advanced::subscription::into_recipes(service.top_approach())
-                .pop()
-                .unwrap();
+            let recipe =
+                iced::advanced::subscription::into_recipes(service.edge_approach(true, true))
+                    .pop()
+                    .unwrap();
             let mut messages = recipe.stream(Box::pin(stream::pending()));
             let server = async {
-                for y in [128, 40, 9, 65] {
+                for y in [128, 40, 9, 65, 1040, 1079, 900] {
                     let (mut client, _) = socket.accept().await.unwrap();
                     let mut request = [0; 11];
                     client.read_exact(&mut request).await.unwrap();
@@ -731,7 +786,16 @@ mod approach_tests {
                 }
             };
             let observe = async {
-                assert_eq!(messages.next().await, Some(Some("DP-1".into())));
+                assert_eq!(messages.next().await, Some(None));
+                assert_eq!(
+                    messages.next().await,
+                    Some(Some(("DP-1".into(), Side::Top)))
+                );
+                assert_eq!(messages.next().await, Some(None));
+                assert_eq!(
+                    messages.next().await,
+                    Some(Some(("DP-1".into(), Side::Bottom)))
+                );
                 assert_eq!(messages.next().await, Some(None));
             };
             tokio::time::timeout(Duration::from_secs(3), async {

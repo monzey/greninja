@@ -82,6 +82,7 @@ pub struct Design {
     pub muted: Color,
     pub accent: Color,
     pub error: Color,
+    pub frame_ink: Color,
     pub frame_idle: Color,
     pub cool: Color,
     pub compact: f32,
@@ -103,6 +104,7 @@ impl Design {
             control_font: typography_font(&t.resolve("font.label")?),
             display_font: typography_font(&t.resolve("font.display")?),
             mono_font: typography_font(&t.resolve("font.caption")?),
+            frame_ink: t.color("color.frame.ink")?,
             frame_idle: t.color("color.frame.idle")?,
             cool: t.color("color.etat.succes")?,
             control_line_height: t.resolve("font.label")?["lineHeight"]
