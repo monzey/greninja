@@ -6,13 +6,16 @@ use std::{
     collections::BTreeMap,
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader},
     net::UnixStream,
-    sync::{mpsc, watch},
+    sync::{Notify, mpsc, watch},
 };
 
 pub fn parse_snapshot(
@@ -253,6 +256,16 @@ pub fn invalidates(line: &str) -> bool {
         )
     })
 }
+
+fn is_title_event(line: &str) -> bool {
+    line.split_once(">>")
+        .is_some_and(|(kind, _)| kind == "windowtitle")
+}
+
+fn is_focus_only_event(line: &str) -> bool {
+    line.split_once(">>")
+        .is_some_and(|(kind, _)| kind == "activewindow")
+}
 #[derive(Debug, Clone)]
 pub enum IpcEvent {
     Syncing,
@@ -324,6 +337,9 @@ struct Inner {
     directory: Option<PathBuf>,
     commands: mpsc::Sender<Activation>,
     receiver: Mutex<Option<mpsc::Receiver<Activation>>>,
+    track_titles: Arc<AtomicBool>,
+    stale_titles: Arc<AtomicBool>,
+    wake_refresh: Arc<Notify>,
 }
 #[derive(Clone)]
 pub struct Service(Arc<Inner>);
@@ -351,7 +367,20 @@ impl Service {
             directory,
             commands: tx,
             receiver: Mutex::new(Some(rx)),
+            track_titles: Arc::new(AtomicBool::new(true)),
+            stale_titles: Arc::new(AtomicBool::new(false)),
+            wake_refresh: Arc::new(Notify::new()),
         }))
+    }
+
+    /// Active ou suspend le rafraîchissement immédiat sur changement de titre de fenêtre.
+    /// Hors panneau affichant les fenêtres, les changements de titre marquent seulement
+    /// les titres comme périmés et déclenchent une synchronisation dès réactivation.
+    pub fn set_track_titles(&self, enabled: bool) {
+        let was = self.0.track_titles.swap(enabled, Ordering::Relaxed);
+        if enabled && !was && self.0.stale_titles.swap(false, Ordering::Relaxed) {
+            self.0.wake_refresh.notify_one();
+        }
     }
     pub fn activate(
         &self,
@@ -460,6 +489,9 @@ impl Service {
                                 &mut commands,
                                 &mut output,
                                 &service.0.bands,
+                                &service.0.track_titles,
+                                &service.0.stale_titles,
+                                &service.0.wake_refresh,
                             )
                             .await
                         }
@@ -506,12 +538,16 @@ impl Invalidations {
             .swap(false, std::sync::atomic::Ordering::SeqCst)
     }
 }
+#[allow(clippy::too_many_arguments)]
 async fn session(
     directory: &Path,
     generation: u64,
     commands: &mut mpsc::Receiver<Activation>,
     output: &mut iced::futures::channel::mpsc::Sender<IpcEvent>,
     bands: &Mutex<Vec<MonitorBand>>,
+    track_titles: &Arc<AtomicBool>,
+    stale_titles: &Arc<AtomicBool>,
+    wake_refresh: &Arc<Notify>,
 ) -> Result<(), String> {
     let socket = tokio::time::timeout(
         REQUEST_TIMEOUT,
@@ -523,11 +559,22 @@ async fn session(
     let (notices, mut events) = Invalidations::new();
     let (lost_tx, mut lost) = watch::channel(None::<String>);
     let reader_notices = notices.clone();
+    let reader_track_titles = Arc::clone(track_titles);
+    let reader_stale_titles = Arc::clone(stale_titles);
     let reader = tokio::spawn(async move {
         let mut socket = BufReader::new(socket);
         loop {
             match read_event(&mut socket).await {
                 Ok(line) => {
+                    if is_focus_only_event(&line) {
+                        // `parse_clients` n'exploite pas la fenêtre active : éviter
+                        // trois requêtes IPC et un redraw à chaque changement de focus.
+                        continue;
+                    }
+                    if is_title_event(&line) && !reader_track_titles.load(Ordering::Relaxed) {
+                        reader_stale_titles.store(true, Ordering::Relaxed);
+                        continue;
+                    }
                     if invalidates(&line) {
                         reader_notices.notify();
                     }
@@ -564,6 +611,7 @@ async fn session(
             tokio::time::sleep(Duration::from_millis(50)).await;
             while events.try_recv().is_ok() {}
             notices.take_overflow();
+            stale_titles.store(false, Ordering::Relaxed);
             let read = async {
                 let monitors = request(directory, "j/monitors").await?;
                 let workspaces = request(directory, "j/workspaces").await?;
@@ -616,6 +664,7 @@ async fn session(
         tokio::select! {
             notice=events.recv()=>{if notice.is_none(){return Err("Flux fermé".into());}dirty=true;},
             _=lost.changed()=>return Err(lost.borrow().clone().unwrap_or("Flux fermé".into())),
+            _=wake_refresh.notified()=>dirty=true,
             _=health.tick()=>dirty=true,
             command=commands.recv()=>if let Some(command)=command {
                 if command.generation!=generation {output.send(IpcEvent::Rejected("Commande périmée".into())).await.map_err(|e|e.to_string())?;continue;}

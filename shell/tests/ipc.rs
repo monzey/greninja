@@ -233,3 +233,113 @@ fn legacy_named_ids_are_not_sent_as_relative_numeric_selectors() {
         "dispatch workspace name:web"
     );
 }
+
+#[test]
+fn deferred_title_tracking_skips_idle_snapshots_and_flushes_on_resume() {
+    use greninja::hyprland::{IpcEvent, Service};
+    use iced::futures::StreamExt;
+    use std::{
+        os::unix::fs::DirBuilderExt,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Duration,
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let directory =
+        std::env::temp_dir().join(format!("greninja-ipc-titles-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&directory)
+        .unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let queries = tokio::net::UnixListener::bind(directory.join(".socket.sock")).unwrap();
+        let event_listener =
+            tokio::net::UnixListener::bind(directory.join(".socket2.sock")).unwrap();
+        let updated_title = Arc::new(AtomicBool::new(false));
+        let server_title = Arc::clone(&updated_title);
+        let server = tokio::spawn(async move {
+            while let Ok((mut socket, _)) = queries.accept().await {
+                let title_flag = Arc::clone(&server_title);
+                tokio::spawn(async move {
+                    let mut bytes = [0; 128];
+                    let n = socket.read(&mut bytes).await.unwrap();
+                    let command = std::str::from_utf8(&bytes[..n]).unwrap();
+                    let response = match command {
+                        "j/monitors" => {
+                            br#"[{"name":"DP-1","activeWorkspace":{"id":1}}]"#.to_vec()
+                        }
+                        "j/workspaces" => {
+                            br#"[{"id":1,"name":"1","monitor":"DP-1"}]"#.to_vec()
+                        }
+                        "j/clients" => {
+                            let title = if title_flag.load(Ordering::SeqCst) {
+                                "Compile"
+                            } else {
+                                "Shell"
+                            };
+                            format!(
+                                r#"[{{"class":"foot","title":"{title}","workspace":{{"id":1,"name":"1"}}}}]"#
+                            )
+                            .into_bytes()
+                        }
+                        _ => b"ok".to_vec(),
+                    };
+                    let _ = socket.write_all(&response).await;
+                });
+            }
+        });
+
+        let service = Service::for_instance(directory.clone());
+        service.set_track_titles(false);
+        let recipe = iced::advanced::subscription::into_recipes(service.subscription())
+            .pop()
+            .unwrap();
+        let mut messages = recipe.stream(Box::pin(iced::futures::stream::pending()));
+        let first = async {
+            loop {
+                if let IpcEvent::Snapshot(snapshot) = messages.next().await.unwrap() {
+                    break snapshot;
+                }
+            }
+        };
+        let ((mut event_socket, _), initial) =
+            tokio::join!(async { event_listener.accept().await.unwrap() }, first);
+        assert_eq!(initial.windows[0].title, "Shell");
+
+        updated_title.store(true, Ordering::SeqCst);
+        event_socket
+            .write_all(b"activewindow>>foot,Compile\nwindowtitle>>1234\n")
+            .await
+            .unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(250), messages.next())
+                .await
+                .is_err(),
+            "activewindow et windowtitle ne doivent pas émettre de snapshot quand track_titles=false"
+        );
+
+        service.set_track_titles(true);
+        let refreshed = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if let IpcEvent::Snapshot(snapshot) = messages.next().await.unwrap() {
+                    break snapshot;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(refreshed.windows[0].title, "Compile");
+
+        drop(messages);
+        server.abort();
+    });
+    let _ = std::fs::remove_dir_all(directory);
+}

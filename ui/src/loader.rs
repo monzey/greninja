@@ -15,7 +15,8 @@ use std::time::Instant;
 
 pub const ENTER: f32 = 0.28;
 pub const DEFAULT_BOTTOM_OFFSET: f32 = 44.;
-use greninja_tokens::loader::{CYCLE, EASE, EXIT, HEIGHT, LABEL_X, MAX_LABEL, RIGHT, SIDE_MARGIN};
+pub use greninja_tokens::loader::EXIT;
+use greninja_tokens::loader::{CYCLE, EASE, HEIGHT, LABEL_X, MAX_LABEL, RIGHT, SIDE_MARGIN};
 
 fn label_width(width: f32) -> f32 {
     (width - 2. * SIDE_MARGIN - LABEL_X - RIGHT).clamp(0., MAX_LABEL)

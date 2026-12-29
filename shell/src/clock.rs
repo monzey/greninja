@@ -1,5 +1,17 @@
 //! Wall-clock sampling is injected in tests; no elapsed-minute arithmetic.
-use chrono::{DateTime, Datelike, FixedOffset, Local};
+use chrono::{DateTime, Datelike, FixedOffset, Local, Timelike};
+use std::time::Duration;
+
+/// Durée restante jusqu'au changement de minute suivant (avec une marge de 20 ms
+/// pour éviter de se réveiller juste avant la bascule de l'horloge locale).
+pub fn until_next_minute<Tz: chrono::TimeZone>(now: DateTime<Tz>) -> Duration {
+    let sec = now.second().min(59);
+    let nanos = now.nanosecond().min(999_999_999);
+    let remaining_ns =
+        (60_u64 - u64::from(sec)) * 1_000_000_000_u64 - u64::from(nanos) + 20_000_000;
+    Duration::from_nanos(remaining_ns)
+}
+
 #[derive(Debug, Default)]
 pub struct Clock {
     pub label: String,

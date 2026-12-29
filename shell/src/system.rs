@@ -4,8 +4,19 @@
 //! Toutes les commandes externes (audio et session) passent par [`SystemExecutor`]
 //! afin qu'aucun test ne puisse modifier l'état de l'hôte.
 
-use std::{collections::VecDeque, path::Path, process::Command, sync::Mutex};
+use std::{
+    collections::VecDeque,
+    path::Path,
+    process::Command,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 use sysinfo::{Components, System};
+
+/// Intervalle minimal entre deux appels externes `nvidia-smi` (évite les micro-blocages pilote).
+const NVIDIA_PROBE_INTERVAL: Duration = Duration::from_secs(3);
+/// Intervalle minimal entre deux appels externes `nmcli` pour l'état réseau.
+const NETWORK_PROBE_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Nombre d'échantillons conservés dans l'historique des graphes.
 pub const HISTORY_LEN: usize = 44;
@@ -285,10 +296,20 @@ pub trait SystemExecutor: Send + Sync {
     fn run_session(&self, action: SessionAction) -> Result<(), String>;
 }
 
+#[derive(Default)]
+struct ProbeCache {
+    /// `None` avant le premier test, `Some(false)` si `nvidia-smi` est absent/inopérant
+    /// (évite un fork+exec en échec chaque seconde sur hôte Intel/AMD).
+    nvidia_available: Option<bool>,
+    gpu: Option<(Instant, Option<GpuSnapshot>)>,
+    network: Option<(Instant, NetworkSnapshot)>,
+}
+
 /// Adaptateur Linux réel : utilisé uniquement par le binaire en mode `Run`.
 pub struct LiveMetrics {
     sys: Mutex<System>,
     components: Mutex<Components>,
+    cache: Mutex<ProbeCache>,
 }
 
 impl Default for LiveMetrics {
@@ -307,7 +328,61 @@ impl LiveMetrics {
         Self {
             sys: Mutex::new(sys),
             components: Mutex::new(components),
+            cache: Mutex::new(ProbeCache::default()),
         }
+    }
+
+    fn cached_gpu(&self, now: Instant) -> Option<GpuSnapshot> {
+        let mut cache = self.cache.lock().expect("metrics probe cache");
+        cache.gpu_with(now, probe_nvidia_gpu, || {
+            probe_drm_gpu(Path::new("/sys/class/drm"))
+        })
+    }
+
+    fn cached_network(&self, now: Instant) -> NetworkSnapshot {
+        let mut cache = self.cache.lock().expect("metrics probe cache");
+        cache.network_with(now, probe_network)
+    }
+}
+
+impl ProbeCache {
+    fn gpu_with(
+        &mut self,
+        now: Instant,
+        mut probe_nvidia: impl FnMut() -> Option<GpuSnapshot>,
+        mut probe_drm: impl FnMut() -> Option<GpuSnapshot>,
+    ) -> Option<GpuSnapshot> {
+        if self.nvidia_available == Some(false) {
+            return probe_drm();
+        }
+        if let Some((at, snapshot)) = &self.gpu
+            && now.saturating_duration_since(*at) < NVIDIA_PROBE_INTERVAL
+        {
+            return snapshot.clone();
+        }
+        if let Some(gpu) = probe_nvidia() {
+            self.nvidia_available = Some(true);
+            self.gpu = Some((now, Some(gpu.clone())));
+            return Some(gpu);
+        }
+        self.nvidia_available = Some(false);
+        self.gpu = None;
+        probe_drm()
+    }
+
+    fn network_with(
+        &mut self,
+        now: Instant,
+        mut probe: impl FnMut() -> NetworkSnapshot,
+    ) -> NetworkSnapshot {
+        if let Some((at, snapshot)) = &self.network
+            && now.saturating_duration_since(*at) < NETWORK_PROBE_INTERVAL
+        {
+            return snapshot.clone();
+        }
+        let fresh = probe();
+        self.network = Some((now, fresh.clone()));
+        fresh
     }
 }
 
@@ -362,8 +437,9 @@ impl MetricsSource for LiveMetrics {
             )
         };
 
-        let gpu = probe_gpu();
-        let network = probe_network();
+        let now = Instant::now();
+        let gpu = self.cached_gpu(now);
+        let network = self.cached_network(now);
         let audio = probe_audio();
 
         MetricsSample {
@@ -454,18 +530,15 @@ fn run_stdout(program: &str, args: &[&str]) -> Option<String> {
     String::from_utf8(output.stdout).ok()
 }
 
-fn probe_gpu() -> Option<GpuSnapshot> {
-    if let Some(out) = run_stdout(
+fn probe_nvidia_gpu() -> Option<GpuSnapshot> {
+    run_stdout(
         "nvidia-smi",
         &[
             "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu",
             "--format=csv,noheader,nounits",
         ],
-    ) && let Some(gpu) = parse_nvidia_smi(&out)
-    {
-        return Some(gpu);
-    }
-    probe_drm_gpu(Path::new("/sys/class/drm"))
+    )
+    .and_then(|out| parse_nvidia_smi(&out))
 }
 
 pub fn parse_nvidia_smi(output: &str) -> Option<GpuSnapshot> {
@@ -828,5 +901,84 @@ mod tests {
         assert!(SessionAction::Lock.requires_confirmation());
         assert!(SessionAction::Reboot.requires_confirmation());
         assert!(SessionAction::PowerOff.requires_confirmation());
+    }
+
+    #[test]
+    fn probe_cache_avoids_redundant_nvidia_and_network_spawns() {
+        let t0 = Instant::now();
+        let mut nvidia_cache = ProbeCache::default();
+        let mut nvidia_calls = 0_u32;
+        let sample = |pct| GpuSnapshot {
+            percent: pct,
+            vram_used_gib: None,
+            vram_total_gib: None,
+            temp_c: None,
+            detail: None,
+        };
+        let g1 = nvidia_cache.gpu_with(
+            t0,
+            || {
+                nvidia_calls += 1;
+                Some(sample(50.))
+            },
+            || unreachable!(),
+        );
+        let g2 = nvidia_cache.gpu_with(
+            t0 + Duration::from_secs(1),
+            || {
+                nvidia_calls += 1;
+                Some(sample(99.))
+            },
+            || unreachable!(),
+        );
+        let g3 = nvidia_cache.gpu_with(
+            t0 + NVIDIA_PROBE_INTERVAL,
+            || {
+                nvidia_calls += 1;
+                Some(sample(75.))
+            },
+            || unreachable!(),
+        );
+        assert_eq!(nvidia_calls, 2);
+        assert_eq!(g1.unwrap().percent, 50.);
+        assert_eq!(g2.unwrap().percent, 50.);
+        assert_eq!(g3.unwrap().percent, 75.);
+
+        // Sans nvidia-smi : ne retente plus le binaire externe et lit DRM directement.
+        let mut drm_cache = ProbeCache::default();
+        let mut missing_nvidia_calls = 0_u32;
+        let mut drm_calls = 0_u32;
+        for step in 0..3 {
+            let _ = drm_cache.gpu_with(
+                t0 + Duration::from_secs(step),
+                || {
+                    missing_nvidia_calls += 1;
+                    None
+                },
+                || {
+                    drm_calls += 1;
+                    Some(sample(20.))
+                },
+            );
+        }
+        assert_eq!(missing_nvidia_calls, 1);
+        assert_eq!(drm_calls, 3);
+
+        // Cache réseau de 5 secondes.
+        let mut net_cache = ProbeCache::default();
+        let mut net_calls = 0_u32;
+        let _ = net_cache.network_with(t0, || {
+            net_calls += 1;
+            NetworkSnapshot::default()
+        });
+        let _ = net_cache.network_with(t0 + Duration::from_secs(2), || {
+            net_calls += 1;
+            NetworkSnapshot::default()
+        });
+        let _ = net_cache.network_with(t0 + NETWORK_PROBE_INTERVAL, || {
+            net_calls += 1;
+            NetworkSnapshot::default()
+        });
+        assert_eq!(net_calls, 2);
     }
 }

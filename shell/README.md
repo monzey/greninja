@@ -63,9 +63,9 @@ Les cartes d’Espaces entrent en 120 ms avec un décalage de 14 ms après 25 ms
 sélection. En mouvement réduit, elle apparaît immédiatement, sans reflet ni
 éclair. Le défilement horizontal s’active uniquement si les cartes débordent.
 Les métriques système (CPU et RAM via `sysinfo` avec historique court de 44
-échantillons, GPU NVIDIA via `nvidia-smi` ou Intel/AMD via `/sys/class/drm`
-avec repli `indisponible`, réseau Ethernet/Wi-Fi via `/sys/class/net` et
-`nmcli`, volume et sourdine PipeWire via `wpctl`) ne sont collectées que
+échantillons, GPU NVIDIA via `nvidia-smi` mis en cache 3 s ou Intel/AMD via `/sys/class/drm`
+avec détection unique de l’absence de `nvidia-smi` et repli `indisponible`, réseau Ethernet/Wi-Fi via `/sys/class/net` et
+`nmcli` mis en cache 5 s, volume et sourdine PipeWire via `wpctl`) ne sont collectées que
 lorsque le panneau Système (`Edge::Top`) est ouvert, assurant zéro polling en
 arrière-plan au repos. La pochette reprend l’inclinaison de 7° des cartes. Les trois boutons de session demandent deux activations du même bouton en moins de quatre secondes, y compris pour le verrouillage (`greninja lock`). Redémarrer appelle `systemctl reboot` et Éteindre appelle `systemctl poweroff`. Échap annule la confirmation avant de fermer le panneau. Le changement de bouton, la perte de focus et la fermeture annulent aussi la demande. L’exécuteur de
 commandes système est isolé derrière le trait `SystemExecutor` pour qu’aucun
@@ -251,7 +251,7 @@ Dans le panneau Système, **FERMER** apparaît à 32 px du bas. Dans le sélecte
 
 Entrée restitue sur la sortie standard une ligne JSON comme `{"value":"Été à Montréal"}`, en conservant la casse, les accents et les espaces. Échap, la fermeture du panneau et le remplacement de la demande renvoient `{"cancelled":true}`. La fenêtre libère le clavier à la fermeture. Le champ conserve la sélection et la navigation au clavier sans afficher le curseur clignotant. La touche I sert à naviguer dans la maquette HTML. Dans le shell, la commande ouvre directement le champ de saisie.
 
-- **OSD & Notifications multi-écrans** : une surface persistante par sortie est créée au montage (`idle_layer()` au repos, région d'entrée vide hors écran actif) ; l'OSD (volume/luminosité, sauf `--output` explicite) et les notifications s'affichent toujours sur l'écran focalisé d'Hyprland.
+- **Surfaces overlays à la demande & frames filtrées** : seules les bandes de bord restent créées par écran ; les surfaces d’indice de bord (`greninja-edge-hint*`), d’OSD/chargement (`greninja-osd`) et de notifications (`greninja-notifications`) ne sont créées qu’à la demande sur l’écran cible (l’écran focalisé d’Hyprland par défaut, sauf `--output` explicite pour l’OSD) et détruites une fois masquées. Pendant les animations, les requêtes de frame (`RedrawRequested`) sont filtrées sur l’unique fenêtre pilote afin d’éviter l’amplification multi-écrans. Au repos, l’horloge ne réveille pas la boucle (échantillonnage à l’ouverture puis à la bascule de minute tant qu’un panneau ou l’indice supérieur est affiché), la synchronisation d’accessibilité est limitée aux panneaux `Edge::Top`/`Edge::Left`, et les événements Hyprland `activewindow`/`windowtitle` sont différés tant qu’aucun panneau listant les fenêtres n’est ouvert.
 
 ### Écran de verrouillage (`greninja lock`)
 
