@@ -1,0 +1,31 @@
+# Animations du bouton
+
+Contrat historique. Les identifiants relient les scénarios aux preuves du dossier de validation.
+
+## Comportements
+
+- FR-001 · Le Button réutilisable doit activer par défaut l’éclairage local de survol et le feedback bref d’activation sur tous les boutons compatibles, sans activation explicite par l’application, sans dépendre du décor, du panneau ou de la scène Aurora (US1, US2).
+- FR-002 · Sur un bouton actif survolé, l’éclairage doit présenter un foyer local perceptible au voisinage du pointeur, avec une luminosité décroissante autour de lui ; ce foyer doit suivre les déplacements de la souris. Après sortie, le survol doit rejoindre l’état non survolé selon le profil retenu (US2).
+- FR-003 · Toute activation valide par clic, Entrée ou Espace doit déclencher exactement une action et, si le mouvement est autorisé, une diffusion lumineuse. À la souris, son origine doit être le point du relâchement valide ; au clavier ou lors d’une activation accessible sans coordonnées, elle doit être le centre du bouton (US1).
+- FR-004 · L’animation NE doit introduire aucun délai volontaire dans l’action, bloquer une interaction suivante ou modifier les règles existantes de validation, annulation et répétition clavier (US1).
+- FR-005 · Toute interruption ou inversion doit conserver un raccord continu avec la lumière visible. Une nouvelle activation doit renouveler la séquence de feedback depuis son origine propre ; la lumière précédente ne disparaît pas brutalement, les actions restent immédiates et aucun historique durable ni file d’attente d’effets ne s’accumule. Après la dernière activation, le feedback rejoint le repos dans la durée du profil retenu (US1, US2).
+- FR-006 · Les effets doivent utiliser les tokens sémantiques existants pour les propriétés couvertes. Tout rôle manquant doit être documenté et résolu selon les sources de marque avant approbation visuelle ; aucune valeur expérimentale Aurora ne devient normative implicitement (US1, US2).
+- FR-007 · La réduction du mouvement doit supprimer ces animations temporelles, arrêter celles en cours et conserver immédiatement les états statiques et les actions. La préférence système de réduction prime sur l’autorisation locale (US3).
+- FR-008 · Une fois les transitions terminées, annulées ou supprimées, le bouton NE doit demander aucune nouvelle image pour ses animations. Un survol immobile reste fixe (US2, US3).
+- FR-009 · Les effets doivent préserver libellé, contraste, focus visible, navigation clavier, cible d’interaction et disposition à toutes les échelles prises en charge. Aucun état essentiel ne repose seulement sur la couleur ou le mouvement (US1–US3).
+- FR-010 · Les effets doivent rester indépendants entre boutons. Désactivation et suppression arrêtent les effets concernés ; une pression annulée ne déclenche pas de feedback de réussite (US1–US3).
+- FR-011 · L’intégration doit fournir des exemples vérifiables de survol, activation souris/clavier, interruptions, désactivation et réduction, accompagnés de preuves fonctionnelles distinctes de la validation artistique. Une capture candidate ou un rendu réussi ne vaut pas approbation (US1–US3).
+- FR-012 · Les noms, rôles, états et actions accessibles du bouton doivent être préservés. Les limites de l’adaptation aux technologies d’assistance doivent être documentées ; le report propre à la première galerie ne constitue pas une dérogation pour le contrat réutilisable (US1, US3).
+- FR-013 · Une diffusion déclenchée doit s’étendre progressivement depuis son origine vers les bords, puis s’éteindre. Son étendue lumineuse croît de manière perceptible pendant sa phase de propagation ; son origine reste fixe dans le repère du bouton malgré les mouvements ultérieurs du pointeur. L’effet reste contenu dans sa forme arrondie et dans la portion visible, sans modifier sa géométrie ou celle des voisins (US1).
+
+## Critères de recette
+
+- SC-001 · Pour chacun des trois modes clic, Entrée et Espace, dix activations valides produisent exactement dix actions, y compris pendant un feedback précédent ; les tentatives désactivées ou annulées en produisent zéro.
+- SC-002 · L’action est émise et, hors réduction du mouvement, le feedback est démarré pendant le traitement de l’activation valide, sans délai volontaire. Le feedback devient visible à la première image où le temps a progressé dans son enveloppe active, sans attendre la fin de l’effet.
+- SC-003 · Dix inversions rapides de survol et dix activations à des positions différentes gardent un raccord continu de la lumière visible, produisent les dix actions attendues et rejoignent le repos dans le profil retenu après la dernière activation, sans effet en attente.
+- SC-004 · Après la durée du profil retenu pour la dernière transition, un bouton immobile reste visuellement identique pendant une seconde et ne demande aucune image supplémentaire pour ses effets.
+- SC-005 · Avec réduction active avant ou pendant un effet, 100 % des scénarios d’activation restent fonctionnels, les animations temporelles cessent dès la prise en compte de la préférence et le focus reste inchangé.
+- SC-006 · La revue des états repos, survol, focus, pression, activation et désactivation, avec et sans réduction, confirme la lisibilité et la stabilité de la disposition aux échelles prises en charge ; chaque décision visuelle est tracée comme ouverte ou approuvée, et aucune ouverte n’est présentée comme approuvée.
+- SC-007 · Deux boutons utilisés successivement ne partagent aucun effet : activer ou survoler l’un ne modifie jamais l’état de l’autre.
+- SC-008 · Pour trois clics distincts en haut à gauche, au centre et en bas à droite, le départ de chaque diffusion correspond au point respectif du clic. Déplacer ensuite le pointeur ne déplace pas cette origine. Entrée, Espace et une activation accessible sans coordonnées démarrent chacun au centre.
+- SC-009 · Pour chaque origine testée, trois instants successifs de la phase de propagation montrent une étendue lumineuse croissante vers les zones plus éloignées de cette origine ; après le profil retenu, la diffusion est éteinte. Aucun éclairage ne déborde de la forme du bouton ni de sa portion visible. À trois positions de survol, le foyer lumineux se déplace dans le même sens que la souris et reste localisable.
