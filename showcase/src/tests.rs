@@ -82,7 +82,7 @@ fn every_material_has_one_distinct_story() {
             )
         );
     }
-    assert_eq!(seen.len(), 21);
+    assert_eq!(seen.len(), 23);
 }
 
 #[test]

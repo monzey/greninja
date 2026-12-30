@@ -1,0 +1,469 @@
+{
+  "spec": "greninja-system-redesign",
+  "mode": "web-prototype",
+  "keyframes": [
+    "cardTopGlint",
+    "chromeEnter",
+    "confirmCountdown",
+    "diamondEnterSnap",
+    "iconPop",
+    "segReveal",
+    "sparkDotPop",
+    "sparkDotPulse",
+    "sparkSweepReveal",
+    "tileEnter",
+    "trackSwap",
+    "veilFade",
+    "wedgePulse",
+    "zigzagCoreSweep",
+    "zigzagHaloSweep"
+  ],
+  "cssAnimations": [
+    {
+      "id": "div.scrim-system",
+      "animationName": "veilFade",
+      "duration": "0.245s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "system-topbar",
+      "animationName": "chromeEnter",
+      "duration": "0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "system-header",
+      "animationName": "chromeEnter",
+      "duration": "0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "card-cpu",
+      "animationName": "tileEnter",
+      "duration": "0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "dot-cpu",
+      "animationName": "sparkDotPulse",
+      "duration": "0.26s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "card-ram",
+      "animationName": "tileEnter",
+      "duration": "0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "dot-ram",
+      "animationName": "sparkDotPulse",
+      "duration": "0.26s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "card-gpu",
+      "animationName": "tileEnter",
+      "duration": "0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "dot-gpu",
+      "animationName": "sparkDotPulse",
+      "duration": "0.26s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "disk-root",
+      "animationName": "tileEnter",
+      "duration": "0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "span.disk-seg-fill",
+      "animationName": "segReveal",
+      "duration": "0.2s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "disk-home",
+      "animationName": "tileEnter",
+      "duration": "0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "disk-games",
+      "animationName": "tileEnter",
+      "duration": "0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "disk-archive",
+      "animationName": "tileEnter",
+      "duration": "0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "disk-backup",
+      "animationName": "tileEnter",
+      "duration": "0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "controls-row",
+      "animationName": "chromeEnter",
+      "duration": "0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    },
+    {
+      "id": "system-footer",
+      "animationName": "chromeEnter",
+      "duration": "0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)",
+      "iterationCount": "1"
+    }
+  ],
+  "cssTransitions": [
+    {
+      "id": "player-card",
+      "property": "transform, border-color, box-shadow",
+      "duration": "0.19s, 0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "polygon",
+      "property": "transform",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "player-cover-img",
+      "property": "transform, opacity",
+      "duration": "0.32s, 0.24s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "media-prev",
+      "property": "border-color",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "span.g-icon",
+      "property": "transform",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "media-play",
+      "property": "border-color",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "play-icon-pause",
+      "property": "transform",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "play-icon-play",
+      "property": "transform",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "media-next",
+      "property": "border-color",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "span.media-seg.filled",
+      "property": "background, height",
+      "duration": "0.12s, 0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "span.media-seg.cursor",
+      "property": "background, height",
+      "duration": "0.12s, 0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "span.media-seg",
+      "property": "background, height",
+      "duration": "0.12s, 0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "strong",
+      "property": "color",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "card-cpu",
+      "property": "transform, border-color, box-shadow",
+      "duration": "0.19s, 0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "polygon",
+      "property": "transform, stroke, opacity",
+      "duration": "0.18s, 0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "polyline",
+      "property": "stroke, stroke-width, opacity",
+      "duration": "0.18s, 0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "div.mc-body",
+      "property": "filter",
+      "duration": "0.24s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "span.mc-icon-bare",
+      "property": "transform",
+      "duration": "0.32s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "span.mc-name",
+      "property": "color",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "viz-cpu",
+      "property": "transform",
+      "duration": "0.32s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "area-cpu",
+      "property": "opacity",
+      "duration": "0.24s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "line-cpu",
+      "property": "stroke-width",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "dot-cpu",
+      "property": "transform, fill",
+      "duration": "0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "card-ram",
+      "property": "transform, border-color, box-shadow",
+      "duration": "0.19s, 0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "viz-ram",
+      "property": "transform",
+      "duration": "0.32s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "area-ram",
+      "property": "opacity",
+      "duration": "0.24s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "line-ram",
+      "property": "stroke-width",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "dot-ram",
+      "property": "transform, fill",
+      "duration": "0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "card-gpu",
+      "property": "transform, border-color, box-shadow",
+      "duration": "0.19s, 0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "viz-gpu",
+      "property": "transform",
+      "duration": "0.32s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "area-gpu",
+      "property": "opacity",
+      "duration": "0.24s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "line-gpu",
+      "property": "stroke-width",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "dot-gpu",
+      "property": "transform, fill",
+      "duration": "0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "disks-rail-track",
+      "property": "transform",
+      "duration": "0.2s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "disk-root",
+      "property": "transform, border-color, box-shadow",
+      "duration": "0.19s, 0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "div.disk-body",
+      "property": "filter",
+      "duration": "0.24s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "disk-home",
+      "property": "transform, border-color, box-shadow",
+      "duration": "0.19s, 0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "disk-games",
+      "property": "transform, border-color, box-shadow",
+      "duration": "0.19s, 0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "disk-archive",
+      "property": "transform, border-color, box-shadow",
+      "duration": "0.19s, 0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "disk-backup",
+      "property": "transform, border-color, box-shadow",
+      "duration": "0.19s, 0.18s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "ctrl-ethernet",
+      "property": "border-color, box-shadow, transform",
+      "duration": "0.18s, 0.18s, 0.19s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "ctrl-wifi",
+      "property": "border-color, box-shadow, transform",
+      "duration": "0.18s, 0.18s, 0.19s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "ctrl-volume",
+      "property": "border-color, box-shadow, transform",
+      "duration": "0.18s, 0.18s, 0.19s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "btn-mute",
+      "property": "transform",
+      "duration": "0.12s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "vol-fill",
+      "property": "width, background",
+      "duration": "0.12s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "vol-thumb",
+      "property": "left, opacity",
+      "duration": "0.12s, 0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1), cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "session-lock",
+      "property": "border-color, box-shadow, transform",
+      "duration": "0.18s, 0.18s, 0.19s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "div.session-fill",
+      "property": "transform",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "div.session-inner",
+      "property": "color",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "span.session-icon",
+      "property": "transform",
+      "duration": "0.28s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "div.session-name",
+      "property": "color",
+      "duration": "0.18s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    {
+      "id": "session-reboot",
+      "property": "border-color, box-shadow, transform",
+      "duration": "0.18s, 0.18s, 0.19s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "span.session-icon",
+      "property": "transform",
+      "duration": "0.34s",
+      "timingFunction": "cubic-bezier(0.15, 0.82, 0.22, 1)"
+    },
+    {
+      "id": "session-poweroff",
+      "property": "border-color, box-shadow, transform",
+      "duration": "0.18s, 0.18s, 0.19s",
+      "timingFunction": "cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.25, 0.1, 0.25, 1), cubic-bezier(0.15, 0.82, 0.22, 1)"
+    }
+  ],
+  "shaders": []
+}

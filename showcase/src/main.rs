@@ -174,6 +174,8 @@ impl Story {
                 "Filtre",
                 "Défilement",
                 "Retour",
+                "Courbes",
+                "Disques",
             ],
             Lock => &[
                 "Entrée",
@@ -406,10 +408,7 @@ impl Catalog {
                         + 4. * panel_motion::TILE_DELAY
                         + panel_motion::TILE_ENTER
                 }
-                1 => {
-                    panel_motion::SYSTEM_ENTER
-                        + panel_motion::SYSTEM_LAST as f64 * panel_motion::SYSTEM_DELAY
-                }
+                1 => panel_motion::SYSTEM_SETTLE,
                 2 => panel_motion::EDGE,
                 3 => panel_motion::CLOSE_DURATION,
                 4 => panel_motion::HIGHLIGHT,
@@ -422,7 +421,13 @@ impl Catalog {
                 11 => panel_motion::SLOT,
                 12 => panel_motion::HIGHLIGHT,
                 13 => panel_motion::SCROLL,
-                _ => panel_motion::HIDE,
+                14 => panel_motion::HIDE,
+                15 => {
+                    panel_motion::CURVE_REVEAL_DELAY
+                        + 2. * panel_motion::CURVE_REVEAL_STAGGER
+                        + panel_motion::CURVE_REVEAL
+                }
+                _ => panel_motion::SYSTEM_SETTLE,
             },
             Lock => [
                 T_ENTER_TOTAL,

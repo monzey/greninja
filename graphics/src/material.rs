@@ -9,6 +9,7 @@ pub enum Material<C = [f32; 4]> {
     Strip,
     Wedge {
         lit: f32,
+        remaining: Option<f32>,
     },
     Selectable {
         selected: bool,
@@ -75,6 +76,16 @@ pub enum Material<C = [f32; 4]> {
         progress: f32,
         sep_x: Option<f32>,
     },
+    /// System disk rail card (All-Out Cutout right shard, 4px left bar, focus marks).
+    Disk {
+        critical: bool,
+        seed: f32,
+    },
+    /// Analytic SDF skewed segmented disk gauge (`pose.x` = opening reveal [0, 1]).
+    DiskBar {
+        filled: u8,
+        total: u8,
+    },
 }
 
 /// Données par surface pour les six vecteurs du shader.
@@ -100,7 +111,12 @@ impl<C: Copy> Material<C> {
             ),
             Self::Metric => (2.0, 0.0, f32::from(active), [0.0; 4]),
             Self::Strip => (3.0, 0.0, f32::from(active), [0.0; 4]),
-            Self::Wedge { lit } => (4.0, lit, f32::from(active), [0.0; 4]),
+            Self::Wedge { lit, remaining } => (
+                4.0,
+                lit,
+                f32::from(active),
+                [remaining.unwrap_or(-1.0), 0.0, 0.0, 0.0],
+            ),
             Self::Selectable {
                 selected,
                 activating,
@@ -171,6 +187,10 @@ impl<C: Copy> Material<C> {
                 f32::from(bottom),
                 [frame_width, visibility, sep_x.unwrap_or(-10000.0), 0.0],
             ),
+            Self::Disk { critical, seed } => (22.0, seed, f32::from(critical), [0.0; 4]),
+            Self::DiskBar { filled, total } => {
+                (23.0, f32::from(filled), f32::from(total.max(1)), [0.0; 4])
+            }
         };
         let pose = match self {
             Self::Arrow { base, .. } => rgba(base),

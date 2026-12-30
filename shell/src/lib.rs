@@ -265,6 +265,9 @@ pub struct ShellState {
     pub session_error: Option<String>,
     pub spaces_query: String,
     pub spaces_scroll: f32,
+    pub disks_scroll: f32,
+    pub focused_disk: Option<usize>,
+    pub focused_metric: Option<usize>,
 }
 impl ShellState {
     /// A second activation consumes the request, including for the lock action.
@@ -596,6 +599,9 @@ impl ShellState {
         self.session_error = None;
         self.spaces_query.clear();
         self.spaces_scroll = 0.0;
+        self.disks_scroll = 0.0;
+        self.focused_disk = None;
+        self.focused_metric = None;
         self.hold = None;
         if edge == Edge::Left {
             let initial = self
@@ -633,6 +639,9 @@ impl ShellState {
         self.session_error = None;
         self.spaces_query.clear();
         self.spaces_scroll = 0.0;
+        self.disks_scroll = 0.0;
+        self.focused_disk = None;
+        self.focused_metric = None;
         let mut effects = Vec::new();
         if let Some((output, edge)) = self.panel.take() {
             self.hold = Some((output, edge));
@@ -689,7 +698,7 @@ impl ShellState {
             .collect()
     }
 
-    /// Scroll horizontal anticipé pour le switcher de workspaces (même logique que CardPanel).
+    /// Scroll horizontal anticipé pour le switcher de workspaces (partagé avec le rail disques).
     pub fn ensure_spaces_look_ahead(&mut self, output: u32, track: &panel::SpacesTrack) {
         let items = self.filtered_workspaces(output);
         if items.is_empty() {
@@ -702,18 +711,37 @@ impl ShellState {
             .filter(|(k, _)| *k == output)
             .and_then(|(_, id)| items.iter().position(|w| &w.id == id))
             .unwrap_or(0);
-        let el_left = selected_idx as f32 * track.step;
-        let el_right = el_left + track.card_w;
-        let buffer_right = (track.step * 1.65).round();
-        let buffer_left = (track.step * 1.15).round();
+        self.spaces_scroll = greninja_ui::panel_motion::look_ahead_scroll(
+            self.spaces_scroll,
+            selected_idx,
+            track.step,
+            track.card_w,
+            track.viewport,
+            track.max_scroll(),
+            1.65,
+            1.15,
+        );
+    }
 
-        let mut target = self.spaces_scroll;
-        if el_right + buffer_right > target + track.viewport {
-            target = (el_right + buffer_right) - track.viewport;
-        } else if el_left - buffer_left < target {
-            target = el_left - buffer_left;
+    /// Scroll horizontal anticipé pour le rail disques du panneau Système.
+    pub fn ensure_disks_look_ahead(&mut self, track: &panel::DisksTrack) {
+        let Some(selected_idx) = self.focused_disk else {
+            return;
+        };
+        if track.count == 0 {
+            self.disks_scroll = 0.0;
+            return;
         }
-        self.spaces_scroll = target.clamp(0.0, track.max_scroll());
+        self.disks_scroll = greninja_ui::panel_motion::look_ahead_scroll(
+            self.disks_scroll,
+            selected_idx.min(track.count - 1),
+            track.step,
+            track.card_w,
+            track.viewport,
+            track.max_scroll(),
+            0.78,
+            0.65,
+        );
     }
 }
 pub mod bar;

@@ -64,7 +64,7 @@ sélection. En mouvement réduit, elle apparaît immédiatement, sans reflet ni
 éclair. Le défilement horizontal s’active uniquement si les cartes débordent.
 Les métriques système (CPU et RAM via `sysinfo` avec historique court de 44
 échantillons, GPU NVIDIA via `nvidia-smi` mis en cache 3 s ou Intel/AMD via `/sys/class/drm`
-avec détection unique de l’absence de `nvidia-smi` et repli `indisponible`, réseau Ethernet/Wi-Fi via `/sys/class/net` et
+avec détection unique de l’absence de `nvidia-smi` et repli `indisponible`, disques montés via `/proc/mounts` et `statvfs` (mis en cache 5 s, incluant `/run/media/`, plus points `x-systemd.automount` présents en carte « EN VEILLE » montables au clic sans réveiller ni bloquer l’interface), réseau Ethernet/Wi-Fi via `/sys/class/net` et
 `nmcli` mis en cache 5 s, volume et sourdine PipeWire via `wpctl`) ne sont collectées que
 lorsque le panneau Système (`Edge::Top`) est ouvert, assurant zéro polling en
 arrière-plan au repos. La pochette reprend l’inclinaison de 7° des cartes. Les trois boutons de session demandent deux activations du même bouton en moins de quatre secondes, y compris pour le verrouillage (`greninja lock`). Redémarrer appelle `systemctl reboot` et Éteindre appelle `systemctl poweroff`. Échap annule la confirmation avant de fermer le panneau. Le changement de bouton, la perte de focus et la fermeture annulent aussi la demande. L’exécuteur de
@@ -367,8 +367,9 @@ Le test `osd_notifications_visual` (`-- --include-ignored`) rend les captures
 Les lots visuels sont décrits dans
 [le handoff Ligne de nuit](../docs/design/ligne-de-nuit/handoff.md),
 [le handoff Lot 3 Lanceur & Panel générique](../docs/design/launcher/handoff.md),
-[le handoff Lot 4 OSD & Notifications](../docs/design/osd-notifications/handoff.md) et
-[la maquette Système et saisie](../docs/design/system-input/handoff.md).
+[le handoff Lot 4 OSD & Notifications](../docs/design/osd-notifications/handoff.md),
+[la maquette Système et saisie](../docs/design/system-input/handoff.md) et
+[la maquette cible Panneau Système All-Out Cutout](../docs/design/system-cutout/handoff.md).
 Le lockfile retient winit-core/common 0.31.0-beta.2 : beta.4 ne compile
 pas avec iced_exdevtools 0.19.1.
 
@@ -402,12 +403,12 @@ préréglage. Les paramètres du shader exposent sa pose et ses valeurs effectiv
 | --- | --- |
 | Fondations | `Tokens::entries` parcourt toutes les feuilles, y compris les alias. Résolution, contraste, dimensions, familles, typographie et inspection des durées avec les deux courbes de marque. |
 | Dessin | `geometry::{segment_squared,distance}`, `chrome`, `surfaces`, `icons`, `motif`, `icon_raster`. Palette, teinte, graphe, boîte, carte au repos, sélection et activation. |
-| Matériaux | Une entrée par variante de `graphics::Material` dans `showcase/src/materials.rs`. `PlateProgram` et `SkewPill::program` utilisent le pipeline, les uniformes et les textures de production. |
+| Matériaux | Une entrée par variante de `graphics::Material` (incluant `Disk` et `DiskBar`) dans `showcase/src/materials.rs`. `PlateProgram` et `SkewPill::program` utilisent le pipeline, les uniformes et les textures de production. |
 | Sources | `graphics::PLATE` assemble les bindings, les tokens et les modules WGSL. `graphics::RAIN` et `ligne::Rain` animent la ville et son masque. Le temps de pluie est continu, la fenêtre de lecture limite seulement la durée observée. `graphics::SDF` et `loader::view_at` couvrent les couches, glyphes, défilement, changement de texte et sortie. |
 | Bord et OSD | `edge_hint::Hint` contrôle la glissade (zone d’approche `32 px`) et le délai de contact (`280 ms` par défaut) pour le panneau Système (bord haut avec heure locale / fermeture bas) et le sélecteur d’espaces (bord bas avec nom du workspace actif, largeur adaptative `200–340 px` et troncature / fermeture bord haut), rendu via le shader SDF analytique `Material::EdgeHint` (`PlateProgram`) en GPU et `Canvas` en repli logiciel. `OsdState` gère les changements de volume, de luminosité et de mode muet, la barre, la tranche, le reflet, l’expiration et le retrait. |
 | Notifications | `NotificationStore` et `stack_view` appliquent entrée, tranche, survol, déplacement de pile, confirmation, balayage et retour, fermeture, échéance, urgence et silence. Le Shell conserve le service et les signaux D-Bus. |
 | Lanceur | `card_panel::view` et `CardMotion` couvrent montée, filtrage décalé, sélection, lueur, tranche, bord, texte, tuile, CTA, saisie, icône, compteur, frappe, surlignage, confirmation, barre oblique et défilement. Les applications et les résultats du picker restent dans le Shell. |
-| Panneaux | `panel_motion` fournit cascade, fermeture, surélévation, bordure, zoom, filtre, tranche et éclat. Les pistes de contrôle, lecture multimédia, saisie et filtrage sont inspectées sur des éléments isolés. Le Shell choisit les sorties, actions et espaces. |
+| Panneaux | `panel_motion` fournit cascade unifiée (`TILE_ENTER` / `TILE_DELAY`), fermeture, surélévation, bordure, zoom, filtre, tranche, éclat, tracé synchronisé des courbes (`Courbes`), jauges et défilement anticipé partagé `look_ahead_scroll` pour les disques (`Disques`). Les pistes de contrôle, lecture multimédia, saisie et filtrage sont inspectées sur des éléments isolés. Le Shell choisit les sorties, actions, métriques/disques et espaces. |
 | Verrou | `lock_motion::LockMotion` et `lock_screen::view` couvrent entrée, sortie, saisie claire et masquée, curseur, survol, erreurs, secousse, barre oblique, vérification, pulsation, bandeau, teinte et écran secondaire. Le Shell conserve la session, les horloges, la disposition et PAM. |
 
 La chronologie est locale à chaque événement. Les plans de lecture reconstruisent

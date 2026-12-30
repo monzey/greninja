@@ -6,9 +6,13 @@ use crate::{
 pub const BACKDROP_LEAD: f64 = 0.025;
 pub const TILE_ENTER: f64 = 0.120;
 pub const TILE_DELAY: f64 = 0.014;
-pub const SYSTEM_ENTER: f64 = 0.280;
-pub const SYSTEM_DELAY: f64 = 0.036;
-pub const SYSTEM_LAST: usize = 10;
+pub const SYSTEM_ENTER: f64 = TILE_ENTER;
+pub const SYSTEM_DELAY: f64 = TILE_DELAY;
+pub const SYSTEM_LAST: usize = 9;
+pub const CURVE_REVEAL_DELAY: f64 = 0.045;
+pub const CURVE_REVEAL_STAGGER: f64 = 0.014;
+pub const CURVE_REVEAL: f64 = 0.240;
+pub const SYSTEM_SETTLE: f64 = 0.540;
 pub const LIFT: f64 = 0.190;
 pub const EASE: [f32; 4] = [0.25, 0.1, 0.25, 1.];
 pub const EASE_OUT: [f32; 4] = [0., 0., 0.58, 1.];
@@ -40,17 +44,54 @@ pub fn retarget(tracks: &mut [Transition; 4], from: f32, elapsed: f64) {
         track.retarget(1. - from, elapsed, duration, curve, false);
     }
 }
-pub fn entrance(system: bool, elapsed: f64, index: usize) -> f32 {
-    if system {
-        return cubic(
-            CURVE,
-            ((elapsed - index as f64 * SYSTEM_DELAY) / SYSTEM_ENTER).clamp(0., 1.) as f32,
-        );
-    }
+pub fn entrance(_system: bool, elapsed: f64, index: usize) -> f32 {
     cubic(
         CURVE,
         ((elapsed - BACKDROP_LEAD - index as f64 * TILE_DELAY) / TILE_ENTER).clamp(0., 1.) as f32,
     )
+}
+
+/// Révélation horizontale synchronisée (tracé + aire) des courbes CPU / RAM / GPU.
+pub fn curve_reveal(elapsed: f64, index: usize) -> f32 {
+    let delay = CURVE_REVEAL_DELAY + index as f64 * CURVE_REVEAL_STAGGER;
+    cubic(
+        CURVE,
+        ((elapsed - delay) / CURVE_REVEAL).clamp(0., 1.) as f32,
+    )
+}
+
+/// Remplissage progressif d'un segment de jauge disque à l'ouverture.
+pub fn disk_segment_reveal(elapsed: f64, disk_idx: usize, seg_idx: usize) -> f32 {
+    let enter_delay = BACKDROP_LEAD + (3 + disk_idx) as f64 * TILE_DELAY;
+    let delay = enter_delay + seg_idx as f64 * 0.004;
+    cubic(CURVE, ((elapsed - delay) / 0.200).clamp(0., 1.) as f32)
+}
+
+/// Calcul pur de défilement horizontal anticipé (look-ahead), partagé entre
+/// le sélecteur d'espaces (`SpacesTrack`) et le rail disques (`DisksTrack`).
+#[allow(clippy::too_many_arguments)]
+pub fn look_ahead_scroll(
+    current_scroll: f32,
+    selected_idx: usize,
+    step: f32,
+    card_w: f32,
+    viewport: f32,
+    max_scroll: f32,
+    buffer_right_ratio: f32,
+    buffer_left_ratio: f32,
+) -> f32 {
+    let el_left = selected_idx as f32 * step;
+    let el_right = el_left + card_w;
+    let buffer_right = (step * buffer_right_ratio).round();
+    let buffer_left = (step * buffer_left_ratio).round();
+
+    let mut target = current_scroll;
+    if el_right + buffer_right > target + viewport {
+        target = (el_right + buffer_right) - viewport;
+    } else if el_left - buffer_left < target {
+        target = el_left - buffer_left;
+    }
+    target.clamp(0.0, max_scroll.max(0.0))
 }
 pub fn close_visibility(elapsed: f64) -> f32 {
     1. - cubic(CURVE, (elapsed / CLOSE_DURATION).clamp(0., 1.) as f32)

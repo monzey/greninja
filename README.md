@@ -93,6 +93,7 @@ Les sources visuelles et maquettes de référence vivent dans `tokens/brand.toke
 La [maquette Système et saisie](docs/design/system-input/handoff.md) sert de référence pour le lecteur MPRIS, les cartes réseau et audio, les confirmations et la commande `input`. [Inventaire des fonctions et contrat de saisie](shell/README.md#inventaire-système-et-saisie).
 La [maquette Écran de verrouillage](docs/design/lock-screen/handoff.md) sert de référence pour `greninja lock` (6 états, ancrage central fixe, glyphes `-7°` et authentification PAM).
 La [maquette Espaces All-Out Cutout](docs/design/workspaces-cutout/handoff.md) sert de référence pour `greninja spaces` (cartes `310 × 624 px`, cadrage portrait isotrope `1:1`, découpe zigzag double-encrée, facettes/losange et éclair au focus). Le clavier et la molette utilisent les dimensions des cartes affichées pour conserver une marge de 5 % en bout de liste.
+La [maquette Panneau Système All-Out Cutout](docs/design/system-cutout/handoff.md) prépare la refonte cible du panneau Système (3 cartes stats `CPU` / `RAM` / `GPU` sans glow ni reflet diagonal, rail horizontal plein bord des disques montés avec défilement anticipé identique au sélecteur d’espaces, icônes natives sans conteneur hors boutons transport).
 
 ## Design system
 

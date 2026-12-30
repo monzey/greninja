@@ -1,0 +1,2581 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Greninja — Panneau Système · Motion Switcher Exact & Look-Ahead Disques (iter-11)</title>
+<style>
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: italic;
+  font-weight: 900;
+  font-display: swap;
+  src: url(../ligne-de-nuit/fonts/barlowcondensed.ttf) format('truetype');
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(../ligne-de-nuit/fonts/chakrapetch.ttf) format('truetype');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(../ligne-de-nuit/fonts/ibmplexmono.ttf) format('truetype');
+}
+
+/* =====================================================================
+   TOKENS STRICTS — tokens/brand.tokens.json + ui/src/panel_motion.rs
+   ===================================================================== */
+:root {
+  --n1: #07121f;
+  --n2: #081623;
+  --n3: #0c1c2c;
+  --n4: #7192ab;
+  --n5: #a5bfd4;
+  --n6: #eefaff;
+  --ink: #030b17;
+  --shade: rgba(3, 11, 23, 0.55);
+
+  --accent: #45faff;
+  --accent-soft: rgba(69, 250, 255, 0.16);
+  --succes: #73f9bc;
+  --avertissement: #ffbf65;
+  --erreur: #ff887f;
+
+  --shard-1: #163652;
+  --shard-2: #0e2338;
+
+  --display: 'Barlow Condensed', sans-serif;
+  --ui: 'Chakra Petch', sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+
+  /* Courbes exactes de ui/src/panel_motion.rs */
+  --curve: cubic-bezier(0.15, 0.82, 0.22, 1);      /* chrome::STANDARD (CURVE) */
+  --ease-native: cubic-bezier(0.25, 0.1, 0.25, 1); /* panel_motion::EASE */
+
+  /* Durées exactes de ui/src/panel_motion.rs */
+  --t-backdrop-lead: 25ms;   /* BACKDROP_LEAD */
+  --t-tile-enter: 120ms;     /* TILE_ENTER */
+  --t-tile-delay: 14ms;      /* TILE_DELAY */
+  --t-panel-fade: 245ms;     /* PANEL_FADE */
+  --t-lift: 190ms;           /* LIFT */
+  --t-border: 180ms;         /* BORDER / HIGHLIGHT */
+  --t-zoom: 320ms;           /* ZOOM */
+  --t-filter: 240ms;         /* FILTER / TICK */
+  --t-edge: 340ms;           /* EDGE / POWER_ICON */
+  --t-lock: 280ms;           /* LOCK_ICON */
+  --t-scroll: 200ms;         /* SCROLL */
+  --t-feedback: 120ms;       /* CLOSE_DURATION */
+
+  --radius: 0px;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--n1);
+  color: var(--n6);
+  font-family: var(--ui);
+  font-weight: 700;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  color: inherit;
+  background: none;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+  border-radius: 0;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+svg {
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+/* =====================================================================
+   FOND ILLUSTRÉ + VOILE DIRECTIONNEL + HALFTONE (PANEL_FADE 245ms CURVE)
+   ===================================================================== */
+#wall {
+  position: fixed;
+  inset: 0;
+  background: var(--n1) url(../ligne-de-nuit/assets/city.png) center/cover no-repeat;
+}
+.scrim-system {
+  position: fixed;
+  inset: 0;
+  background:
+    linear-gradient(96deg, rgba(3, 11, 23, 0.96) 0%, rgba(7, 18, 31, 0.91) 42%, rgba(8, 22, 35, 0.68) 72%, rgba(7, 18, 31, 0.34) 100%),
+    linear-gradient(0deg, rgba(3, 11, 23, 0.90) 0%, rgba(3, 11, 23, 0.32) 38%, transparent 66%);
+  animation: veilFade var(--t-panel-fade) var(--curve) both;
+}
+.scrim-system::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(rgba(113, 146, 171, 0.20) 1px, transparent 1px) 0 0 / 6px 6px;
+  mask-image: linear-gradient(25deg, black, transparent 56%, black);
+}
+@keyframes veilFade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* Entrée exacte du switcher d'espaces (shell/src/panel.rs : -4vw X, +1vh Y, 120ms CURVE) */
+@keyframes tileEnter {
+  from {
+    opacity: 0;
+    translate: -4vw 1vh;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes chromeEnter {
+  from {
+    opacity: 0;
+    translate: -2vw 0.6vh;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* =====================================================================
+   EFFETS VECTORIELS NETS (SANS REFLET DIAGONAL NI GLOW FLOU)
+   - Glint net bord haut (340ms CURVE)
+   - Éclair net sur la déchirure zigzag (340ms CURVE)
+   - Impulsion coin bas-droite (-7px) + snap losange entrée (+26° -> 0°)
+   ===================================================================== */
+.card-top-glint {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  width: 38%;
+  height: 4px;
+  pointer-events: none;
+  z-index: 9;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.85) 36%,
+    #ffffff 50%,
+    rgba(255, 255, 255, 0.85) 64%,
+    transparent 100%
+  );
+  transform: translateX(-10%);
+  opacity: 0;
+}
+.anim-fx .card-top-glint {
+  animation: cardTopGlint var(--t-edge) var(--curve) both;
+}
+@keyframes cardTopGlint {
+  0%   { opacity: 0; transform: translateX(0%); }
+  55%  { opacity: 1; transform: translateX(92%); }
+  100% { opacity: 0; transform: translateX(162%); }
+}
+
+.cut-wedge {
+  transition: transform var(--t-border) var(--ease-native);
+}
+.anim-fx .cut-wedge {
+  animation: wedgePulse var(--t-edge) var(--curve) both;
+}
+@keyframes wedgePulse {
+  0%   { transform: translate(0, 0); }
+  50%  { transform: translate(-7px, -4px); }
+  100% { transform: translate(0, 0); }
+}
+
+.cut-glint-halo {
+  stroke-dasharray: 120 680;
+  stroke-dashoffset: 760;
+  opacity: 0;
+}
+.cut-glint-core {
+  stroke-dasharray: 78 680;
+  stroke-dashoffset: 760;
+  opacity: 0;
+}
+.cut-glint-halo.is-enter-trace {
+  animation: zigzagHaloSweep var(--t-tile-enter) var(--curve) var(--enter-delay, 25ms) both;
+}
+.cut-glint-core.is-enter-trace {
+  animation: zigzagCoreSweep var(--t-tile-enter) var(--curve) var(--enter-delay, 25ms) both;
+}
+.anim-fx .cut-glint-halo {
+  animation: zigzagHaloSweep var(--t-edge) var(--curve) both;
+}
+.anim-fx .cut-glint-core {
+  animation: zigzagCoreSweep var(--t-edge) var(--curve) both;
+}
+@keyframes zigzagHaloSweep {
+  0%   { stroke-dashoffset: 660; opacity: 0.72; }
+  65%  { opacity: 0.52; }
+  100% { stroke-dashoffset: -130; opacity: 0; }
+}
+@keyframes zigzagCoreSweep {
+  0%   { stroke-dashoffset: 650; opacity: 0.98; }
+  65%  { opacity: 0.85; }
+  100% { stroke-dashoffset: -110; opacity: 0; }
+}
+
+@keyframes diamondEnterSnap {
+  from { transform: rotate(26deg) scale(0.92); opacity: 0.4; }
+  to   { transform: rotate(0deg) scale(1); opacity: 0.72; }
+}
+
+/* =====================================================================
+   CHÂSSIS PRINCIPAL (grille 96px ; rail disques plein bord 100vw)
+   ===================================================================== */
+.shell {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 36px 96px 26px;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-bottom: 12px;
+  animation: chromeEnter var(--t-tile-enter) var(--curve) 12ms both;
+}
+.host-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 16px;
+  transform: skewX(-7deg);
+  background: rgba(8, 22, 35, 0.92);
+  border: 1px solid rgba(113, 146, 171, 0.55);
+  border-left: 3px solid var(--accent);
+  box-shadow: -3px 3px 0 var(--ink);
+}
+.host-pill-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  transform: skewX(7deg);
+  font: 500 13px/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.host-pill .host-icon { display: inline-flex; }
+.host-pill .host-name { color: var(--n6); font-family: var(--ui); font-weight: 700; font-size: 14px; }
+.host-pill .host-sep  { color: var(--n4); }
+.host-pill .host-os   { color: var(--accent); font-family: var(--ui); font-weight: 700; font-size: 14px; }
+.host-pill .host-up   { color: var(--n5); margin-left: 6px; padding-left: 10px; border-left: 1px solid rgba(113, 146, 171, 0.38); }
+
+/* =====================================================================
+   EN-TÊTE : TITRE + HORLOGE & LECTEUR MÉDIA ALL-OUT
+   ===================================================================== */
+.header-band {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  margin-bottom: 24px;
+  animation: chromeEnter var(--t-tile-enter) var(--curve) 24ms both;
+}
+.identity-block {
+  display: flex;
+  align-items: flex-end;
+  gap: 28px;
+  min-width: 0;
+}
+.title-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.panel-title {
+  margin: 0;
+  font: italic 900 76px/0.86 var(--display);
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+  color: var(--n6);
+  text-shadow: 0 4px 18px rgba(3, 11, 23, 0.85);
+}
+.panel-title span { color: var(--accent); }
+.panel-date {
+  height: 22px;
+  display: flex;
+  align-items: baseline;
+  font: 700 18px/1 var(--ui);
+  color: var(--n5);
+  letter-spacing: 0.02em;
+}
+
+.head-slash {
+  width: 3px;
+  height: 84px;
+  align-self: center;
+  background: linear-gradient(180deg, var(--accent) 0%, rgba(113, 146, 171, 0.45) 100%);
+  transform: skewX(-16deg);
+  box-shadow: -3px 3px 0 var(--ink);
+  flex: 0 0 auto;
+}
+
+.clock-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.clock-time {
+  font: italic 900 76px/0.86 var(--display);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--n6);
+  text-shadow: 0 4px 18px rgba(3, 11, 23, 0.88), -3px 3px 0 var(--ink);
+}
+.clock-colon {
+  color: var(--accent);
+  padding: 0 2px;
+  text-shadow: -2px 3px 0 var(--ink);
+}
+.clock-meta {
+  height: 22px;
+  display: flex;
+  align-items: baseline;
+  font: 500 13px/1 var(--mono);
+  color: var(--n5);
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+}
+
+/* Lecteur Média (seule zone où les icônes transport gardent un conteneur bouton) */
+.player-card {
+  position: relative;
+  width: 636px;
+  height: 142px;
+  flex: 0 0 636px;
+  margin-right: 10px;
+  transform: skewX(-7deg) translateY(0);
+  background: var(--n2);
+  border: 2px solid var(--n4);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -6px 6px 0 var(--ink),
+    0 14px 30px rgba(1, 7, 19, 0.62);
+  transition:
+    transform var(--t-lift) var(--curve),
+    border-color var(--t-border) var(--ease-native),
+    box-shadow var(--t-border) var(--ease-native);
+}
+.player-card:hover,
+.player-card:focus-within {
+  border-color: var(--accent);
+  transform: skewX(-7deg) translateY(-6px);
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    0 0 0 2px var(--ink),
+    -6px 6px 0 var(--accent),
+    -9px 9px 0 var(--ink),
+    0 18px 36px rgba(1, 7, 19, 0.78);
+}
+.player-card::before {
+  content: '';
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  right: 18px;
+  top: -6px;
+  width: 64px;
+  height: 10px;
+  transform: skewX(-31deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0 7%,
+    var(--accent) 7% 14%,
+    var(--ink) 14% 20%,
+    var(--accent) 20% 34%,
+    var(--ink) 34% 40%,
+    var(--accent) 40% 100%
+  );
+  box-shadow: 2px 2px 0 var(--ink);
+  opacity: 0;
+  transition: opacity var(--t-border) var(--ease-native);
+}
+.player-card:hover::before,
+.player-card:focus-within::before {
+  opacity: 1;
+}
+.player-bg-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.player-cutout-svg {
+  position: absolute;
+  inset: 0 -22px;
+  width: calc(100% + 44px);
+  height: 100%;
+  transform: skewX(7deg);
+}
+.player-body {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 22px 16px 18px;
+}
+.player-cover {
+  position: relative;
+  width: 102px;
+  height: 102px;
+  flex: 0 0 102px;
+  border: 2px solid var(--accent);
+  box-shadow: -3px 3px 0 var(--ink);
+  overflow: hidden;
+  background: var(--n1);
+}
+.player-cover-img {
+  position: absolute;
+  inset: -4px -14px;
+  transform: skewX(7deg) scale(1);
+  background: url(../ligne-de-nuit/assets/cast.png) 0% 10% / 500% auto no-repeat;
+  transition: transform var(--t-zoom) var(--curve), opacity var(--t-filter) var(--ease-native);
+}
+.player-card:hover .player-cover-img {
+  transform: skewX(7deg) scale(1.055);
+}
+.player-card.track-swap .player-cover-img,
+.player-card.track-swap .player-meta-block {
+  animation: trackSwap var(--t-filter) var(--curve);
+}
+@keyframes trackSwap {
+  0%   { opacity: 0.25; transform: skewX(7deg) translateX(18px); }
+  100% { opacity: 1;    transform: skewX(7deg) translateX(0); }
+}
+.player-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  transform: skewX(7deg);
+}
+.player-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.player-meta-block {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.player-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.12em;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+.player-card.is-paused .player-status { color: var(--n5); }
+.player-status-dot {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+}
+.player-title {
+  font: italic 900 28px/1.12 var(--display);
+  letter-spacing: -0.01em;
+  color: var(--n6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.player-artist {
+  font: 700 13px/1.2 var(--ui);
+  color: var(--n5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.player-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.transport-btn {
+  position: relative;
+  overflow: hidden;
+  width: 38px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(3, 11, 23, 0.88);
+  border: 1px solid var(--n4);
+  transition: border-color var(--t-border) var(--curve);
+}
+.transport-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transform: translateX(-101%);
+  transition: transform var(--t-border) var(--curve);
+  z-index: 0;
+}
+.transport-btn:hover::before { transform: translateX(0); }
+.transport-btn:hover { border-color: var(--accent); }
+.transport-btn .g-icon { position: relative; z-index: 1; display: inline-flex; transition: transform var(--t-border) var(--curve); }
+.transport-btn[data-dir="prev"]:hover .g-icon { transform: translateX(-2px); }
+.transport-btn[data-dir="next"]:hover .g-icon { transform: translateX(2px); }
+.transport-btn:hover .g-icon svg [fill]:not([fill="none"]) { fill: var(--n1); }
+.transport-btn:hover .g-icon svg [stroke]:not([stroke="none"]) { stroke: var(--n1); }
+
+.transport-btn.is-primary {
+  width: 52px;
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: -2px 2px 0 var(--ink);
+}
+.transport-btn.is-primary .g-icon svg [fill]:not([fill="none"]) { fill: var(--n1); }
+.transport-btn.is-primary::before { background: var(--n6); }
+.player-card.is-paused .transport-btn.is-primary {
+  background: var(--n3);
+  border-color: var(--accent);
+}
+.player-card.is-paused .transport-btn.is-primary .g-icon svg [fill]:not([fill="none"]) { fill: var(--accent); }
+.player-card.is-paused .transport-btn.is-primary:hover .g-icon svg [fill]:not([fill="none"]) { fill: var(--n1); }
+
+.player-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 2px;
+}
+.media-rail {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 12px;
+  cursor: pointer;
+}
+.media-seg {
+  flex: 1;
+  height: 8px;
+  transform: skewX(-18deg);
+  background: rgba(113, 146, 171, 0.28);
+  transition: background var(--t-feedback) var(--curve), height var(--t-feedback) var(--curve);
+}
+.media-seg.filled { background: var(--accent); }
+.player-card.is-paused .media-seg.filled { background: var(--n4); }
+.media-seg.cursor { background: var(--n6); height: 12px; }
+.player-time {
+  font: 500 12px/1 var(--mono);
+  color: var(--n5);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.player-time strong { color: var(--accent); font-weight: 500; transition: color var(--t-border) var(--ease-native); }
+.player-card.is-paused .player-time strong { color: var(--n5); }
+
+/* =====================================================================
+   SCÈNE PRINCIPALE
+   ===================================================================== */
+.stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+}
+
+/* =====================================================================
+   RANGÉE 1 — 3 CARTES STATS · COURBES NETTES (ZÉRO GLOW, ZÉRO REFLET)
+   ===================================================================== */
+.metrics-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  padding: 16px 22px 6px 24px;
+}
+
+.metric-card {
+  --card-accent: var(--accent);
+  --card-border: var(--n4);
+  position: relative;
+  min-width: 0;
+  height: 318px;
+  transform: skewX(-7deg) translateY(0);
+  background: var(--n2);
+  border: 2px solid var(--card-border);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -6px 6px 0 var(--ink),
+    0 16px 34px rgba(1, 7, 19, 0.66);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  transition:
+    transform var(--t-lift) var(--curve),
+    border-color var(--t-border) var(--ease-native),
+    box-shadow var(--t-border) var(--ease-native);
+  animation: tileEnter var(--t-tile-enter) var(--curve) var(--enter-delay, 25ms) both;
+}
+
+.metric-card::before {
+  content: '';
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  right: 20px;
+  top: -7px;
+  width: 74px;
+  height: 11px;
+  transform: skewX(-31deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0 6%,
+    var(--accent) 6% 14%,
+    var(--ink) 14% 20%,
+    var(--accent) 20% 34%,
+    var(--ink) 34% 40%,
+    var(--accent) 40% 100%
+  );
+  box-shadow: 2px 2px 0 var(--ink);
+  opacity: 0;
+  transition: opacity var(--t-border) var(--ease-native);
+}
+
+.metric-card:hover,
+.metric-card.is-focus {
+  --card-border: var(--accent);
+  z-index: 6;
+  transform: skewX(-7deg) translateY(-14px);
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    0 0 0 2px var(--ink),
+    -6px 6px 0 0 var(--accent),
+    -9px 9px 0 0 var(--ink),
+    0 22px 42px rgba(1, 7, 19, 0.84);
+}
+.metric-card:hover::before,
+.metric-card.is-focus::before {
+  opacity: 1;
+}
+
+.mc-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.mc-cutout-svg {
+  position: absolute;
+  top: 0;
+  left: -30px;
+  width: calc(100% + 60px);
+  height: 100%;
+  transform: skewX(7deg);
+}
+.cut-ink {
+  transition: transform var(--t-border) var(--ease-native);
+}
+.metric-card:hover .cut-ink,
+.metric-card.is-focus .cut-ink {
+  transform: translate(-6px, -5px);
+}
+.cut-diamond {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    transform var(--t-border) var(--ease-native),
+    stroke var(--t-border) var(--ease-native),
+    opacity var(--t-border) var(--ease-native);
+}
+.cut-diamond.is-enter-snap {
+  animation: diamondEnterSnap var(--t-tile-enter) var(--curve) var(--enter-delay, 25ms) both;
+}
+.metric-card:hover .cut-diamond,
+.metric-card.is-focus .cut-diamond {
+  transform: rotate(15deg) scale(1.123);
+  stroke: var(--accent);
+  opacity: 0.96;
+}
+.cut-line {
+  transition:
+    stroke var(--t-border) var(--ease-native),
+    stroke-width var(--t-border) var(--ease-native),
+    opacity var(--t-border) var(--ease-native);
+}
+.metric-card:hover .cut-line,
+.metric-card.is-focus .cut-line {
+  stroke: var(--accent);
+  stroke-width: 3.2;
+  opacity: 0.96;
+}
+
+.mc-body {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 24px 16px 24px;
+  overflow: visible;
+  filter: brightness(0.95) saturate(0.95);
+  transition: filter var(--t-filter) var(--ease-native);
+}
+.metric-card:hover .mc-body,
+.metric-card.is-focus .mc-body {
+  filter: brightness(1.04) saturate(1.06);
+}
+
+.mc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transform: skewX(7deg);
+}
+.mc-head-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mc-icon-bare {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  transition: transform var(--t-zoom) var(--curve);
+}
+.metric-card:hover .mc-icon-bare,
+.metric-card.is-focus .mc-icon-bare {
+  transform: scale(1.06);
+}
+.mc-name {
+  font: italic 900 42px/0.88 var(--display);
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  color: var(--series-color, var(--accent));
+  text-shadow: 0 3px 12px rgba(3, 11, 23, 0.9);
+  transition: color var(--t-border) var(--ease-native);
+}
+.metric-card:hover .mc-name,
+.metric-card.is-focus .mc-name {
+  color: var(--accent);
+}
+.mc-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.mc-pct {
+  font: italic 900 66px/0.84 var(--display);
+  letter-spacing: -0.03em;
+  color: var(--n6);
+  text-shadow: 0 3px 12px rgba(3, 11, 23, 0.92);
+}
+.mc-unit {
+  font: italic 900 36px/0.9 var(--display);
+  color: var(--series-color, var(--accent));
+}
+
+.mc-visual {
+  transform: skewX(7deg) scale(1);
+  transform-origin: center center;
+  height: 120px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 6px 10px 8px 4px;
+  overflow: visible;
+  transition: transform var(--t-zoom) var(--curve);
+}
+.metric-card:hover .mc-visual,
+.metric-card.is-focus .mc-visual {
+  transform: skewX(7deg) scale(1.028);
+}
+
+.sparkline-svg {
+  width: 100%;
+  height: 108px;
+  overflow: visible;
+}
+.spark-grid {
+  stroke: rgba(113, 146, 171, 0.28);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+.spark-axis {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 500;
+  fill: rgba(165, 191, 212, 0.90);
+}
+
+.spark-reveal-group {
+  clip-path: inset(-12px -12px -12px -12px);
+  animation: sparkSweepReveal 380ms var(--curve) var(--curve-delay, 85ms) both;
+}
+.spark-reveal-group.is-revealed {
+  clip-path: none;
+  animation: none;
+}
+@keyframes sparkSweepReveal {
+  from { clip-path: inset(-12px 100% -12px -12px); }
+  to   { clip-path: inset(-12px -12px -12px -12px); }
+}
+
+.spark-area {
+  transition: opacity var(--t-filter) var(--ease-native);
+}
+.spark-line {
+  fill: none;
+  stroke: var(--series-color, var(--accent));
+  stroke-width: 2.6;
+  stroke-linejoin: miter;
+  transition: stroke-width var(--t-border) var(--ease-native);
+}
+.metric-card:hover .spark-line,
+.metric-card.is-focus .spark-line {
+  stroke-width: 3.2;
+}
+
+.spark-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform var(--t-border) var(--curve), fill var(--t-border) var(--ease-native);
+  animation: sparkDotPop 180ms var(--curve) calc(var(--curve-delay, 85ms) + 320ms) both;
+}
+.metric-card:hover .spark-dot,
+.metric-card.is-focus .spark-dot {
+  transform: scale(1.42);
+  fill: var(--accent);
+}
+.spark-dot.is-pulse {
+  animation: sparkDotPulse 260ms var(--curve);
+}
+@keyframes sparkDotPop {
+  from { transform: scale(0); opacity: 0; }
+  to   { transform: scale(1); opacity: 1; }
+}
+@keyframes sparkDotPulse {
+  0%   { transform: scale(1); }
+  45%  { transform: scale(1.65); }
+  100% { transform: scale(1); }
+}
+
+.mc-bottom {
+  transform: skewX(7deg);
+  height: 54px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 3px;
+  padding: 6px 64px 2px 4px;
+}
+.mc-sub {
+  font: 500 16px/1.2 var(--mono);
+  color: var(--n6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+/* =====================================================================
+   RANGÉE 2 — RAIL DISQUES PLEIN BORD (100vw)
+   Miroir exact de SpacesTrack + ensure_spaces_look_ahead (SCROLL 200ms CURVE)
+   ===================================================================== */
+.disks-section {
+  position: relative;
+}
+
+.disks-rail-stage {
+  position: relative;
+  width: calc(100% + 192px);
+  margin-left: -96px;
+  margin-right: -96px;
+  height: 186px;
+  margin-top: -16px;
+  margin-bottom: -10px;
+  overflow: clip;
+  padding: 30px 0 22px 0;
+}
+
+.disks-rail-track {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding-left: 120px;
+  padding-right: 120px;
+  will-change: transform;
+  transition: transform var(--t-scroll) var(--curve); /* Exact panel_motion::SCROLL 200ms CURVE */
+}
+
+.disk-card {
+  --disk-tone: var(--accent);
+  --disk-border: var(--n4);
+  position: relative;
+  flex: 0 0 518px;
+  width: 518px;
+  height: 134px;
+  transform: skewX(-7deg) translateY(0);
+  background: rgba(8, 22, 35, 0.96);
+  border: 2px solid var(--disk-border);
+  border-left: 4px solid var(--disk-tone);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -5px 5px 0 var(--ink),
+    0 12px 26px rgba(1, 7, 19, 0.58);
+  text-align: left;
+  transition:
+    transform var(--t-lift) var(--curve),
+    border-color var(--t-border) var(--ease-native),
+    box-shadow var(--t-border) var(--ease-native);
+  animation: tileEnter var(--t-tile-enter) var(--curve) var(--enter-delay, 67ms) both;
+}
+
+.disk-card.is-critical {
+  background: linear-gradient(112deg, rgba(255, 136, 127, 0.12) 0%, rgba(8, 22, 35, 0.96) 54%);
+  --disk-border: rgba(255, 136, 127, 0.65);
+}
+
+.disk-card::before {
+  content: '';
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  right: 16px;
+  top: -6px;
+  width: 58px;
+  height: 9px;
+  transform: skewX(-31deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0 7%,
+    var(--disk-tone) 7% 14%,
+    var(--ink) 14% 20%,
+    var(--disk-tone) 20% 34%,
+    var(--ink) 34% 40%,
+    var(--disk-tone) 40% 100%
+  );
+  box-shadow: 2px 2px 0 var(--ink);
+  opacity: 0;
+  transition: opacity var(--t-border) var(--ease-native);
+}
+
+.disk-card.is-focus {
+  --disk-border: var(--disk-tone);
+  z-index: 6;
+  transform: skewX(-7deg) translateY(-12px);
+  box-shadow:
+    inset 0 0 0 2px var(--disk-tone),
+    0 0 0 2px var(--ink),
+    -6px 6px 0 0 var(--disk-tone),
+    -9px 9px 0 0 var(--ink),
+    0 18px 34px rgba(1, 7, 19, 0.78);
+}
+.disk-card.is-focus::before {
+  opacity: 1;
+}
+
+.disk-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.disk-svg {
+  position: absolute;
+  inset: 0 -18px;
+  width: calc(100% + 36px);
+  height: 100%;
+  transform: skewX(7deg);
+}
+.disk-ink {
+  transition: transform var(--t-border) var(--ease-native);
+}
+.disk-card.is-focus .disk-ink {
+  transform: translate(-5px, -4px);
+}
+.disk-diamond {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform var(--t-border) var(--ease-native);
+}
+.disk-diamond.is-enter-snap {
+  animation: diamondEnterSnap var(--t-tile-enter) var(--curve) var(--enter-delay, 67ms) both;
+}
+.disk-card.is-focus .disk-diamond {
+  transform: rotate(15deg) scale(1.123);
+}
+
+.disk-body {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  transform: skewX(7deg);
+  padding: 13px 22px 13px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  filter: brightness(0.96) saturate(0.96);
+  transition: filter var(--t-filter) var(--ease-native);
+}
+.disk-card.is-focus .disk-body {
+  filter: brightness(1.05) saturate(1.06);
+}
+.disk-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.disk-id-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.disk-icon-bare {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.disk-mount {
+  font: 500 14px/1 var(--mono);
+  color: var(--n6);
+  background: rgba(3, 11, 23, 0.90);
+  border: 1px solid rgba(113, 146, 171, 0.52);
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+.disk-card.is-primary .disk-mount {
+  border-color: rgba(69, 250, 255, 0.55);
+  color: var(--accent);
+}
+.disk-label {
+  font: 700 14px/1 var(--ui);
+  color: var(--n5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.disk-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+.disk-state-pill {
+  display: inline-flex;
+  align-items: center;
+  font: 700 11px/1 var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 5px 9px;
+  color: var(--n1);
+  background: var(--disk-tone);
+  box-shadow: -2px 2px 0 var(--ink);
+}
+.disk-pct {
+  font: italic 900 38px/0.86 var(--display);
+  color: var(--n6);
+  font-variant-numeric: tabular-nums;
+}
+.disk-pct span {
+  font-size: 22px;
+  color: var(--disk-tone);
+}
+
+.disk-bar {
+  display: flex;
+  gap: 3px;
+  height: 16px;
+  padding: 2px;
+  background: rgba(3, 11, 23, 0.90);
+  border: 1px solid rgba(113, 146, 171, 0.45);
+}
+.disk-seg {
+  flex: 1;
+  transform: skewX(-16deg);
+  background: rgba(113, 146, 171, 0.16);
+  position: relative;
+  overflow: hidden;
+}
+.disk-seg-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--disk-tone);
+  transform-origin: left center;
+  animation: segReveal 200ms var(--curve) var(--seg-delay, 120ms) both;
+}
+@keyframes segReveal {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+
+.disk-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-right: 96px;
+  font: 500 12px/1 var(--mono);
+  color: var(--n6);
+  font-variant-numeric: tabular-nums;
+}
+.disk-fs {
+  color: var(--n5);
+  white-space: nowrap;
+}
+
+/* =====================================================================
+   RANGÉE 3 — RÉSEAU, VOLUME & ACTIONS SESSION
+   ===================================================================== */
+.controls-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 0.86fr) minmax(0, 1.78fr) minmax(0, 0.63fr) minmax(0, 0.63fr) minmax(0, 0.63fr);
+  gap: 16px;
+  padding: 4px 22px 0 24px;
+  animation: chromeEnter var(--t-tile-enter) var(--curve) 136ms both;
+}
+
+.ctrl-card {
+  --ctrl-tone: var(--n4);
+  position: relative;
+  min-width: 0;
+  height: 102px;
+  transform: skewX(-7deg) translateY(0);
+  background: rgba(8, 22, 35, 0.96);
+  border: 2px solid var(--n4);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -5px 5px 0 var(--ink),
+    0 12px 26px rgba(1, 7, 19, 0.55);
+  transition:
+    border-color var(--t-border) var(--ease-native),
+    box-shadow var(--t-border) var(--ease-native),
+    transform var(--t-lift) var(--curve);
+}
+.ctrl-card::before {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  right: 14px;
+  top: -5px;
+  width: 50px;
+  height: 8px;
+  transform: skewX(-31deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0 7%,
+    var(--ctrl-tone) 7% 14%,
+    var(--ink) 14% 20%,
+    var(--ctrl-tone) 20% 34%,
+    var(--ink) 34% 40%,
+    var(--ctrl-tone) 40% 100%
+  );
+  box-shadow: 2px 2px 0 var(--ink);
+  opacity: 0;
+  transition: opacity var(--t-border) var(--ease-native);
+}
+.ctrl-card.is-connected {
+  --ctrl-tone: var(--accent);
+  border-left: 4px solid var(--accent);
+}
+.ctrl-card.is-offline {
+  --ctrl-tone: var(--n4);
+  border-left: 4px solid var(--n4);
+}
+.ctrl-body {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  transform: skewX(7deg);
+  padding: 0 22px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.ctrl-icon-bare {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.ctrl-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ctrl-title {
+  font: italic 900 28px/0.92 var(--display);
+  letter-spacing: -0.01em;
+  color: var(--n6);
+}
+.ctrl-detail {
+  font: 500 13px/1.15 var(--mono);
+  color: var(--n5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.volume-card {
+  --ctrl-tone: var(--accent);
+  border-color: var(--n4);
+}
+.volume-card:hover,
+.volume-card:focus-within,
+.volume-card.is-active {
+  border-color: var(--accent);
+  transform: skewX(-7deg) translateY(-6px);
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    0 0 0 2px var(--ink),
+    -5px 5px 0 0 var(--accent),
+    -8px 8px 0 0 var(--ink),
+    0 16px 30px rgba(1, 7, 19, 0.72);
+}
+.volume-card:hover::before,
+.volume-card:focus-within::before,
+.volume-card.is-active::before,
+.volume-card.is-muted::before {
+  opacity: 1;
+}
+.volume-card.is-muted {
+  --ctrl-tone: var(--erreur);
+  border-color: var(--erreur);
+  box-shadow:
+    inset 0 0 0 2px var(--erreur),
+    0 0 0 2px var(--ink),
+    -5px 5px 0 0 var(--erreur),
+    -8px 8px 0 0 var(--ink),
+    0 12px 28px rgba(1, 7, 19, 0.62);
+}
+.mute-btn {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  transition: transform var(--t-feedback) var(--curve);
+}
+.mute-btn:hover { transform: scale(1.12); }
+.mute-btn.anim-tick { animation: iconPop var(--t-filter) var(--curve); }
+@keyframes iconPop {
+  0%   { transform: scale(0.65); }
+  65%  { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+
+.vol-center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.vol-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.vol-label {
+  font: 700 13px/1 var(--ui);
+  letter-spacing: 0.10em;
+  color: var(--n5);
+  text-transform: uppercase;
+}
+.volume-card.is-muted .vol-label { color: var(--erreur); }
+.vol-slider-wrap {
+  position: relative;
+  height: 16px;
+  display: flex;
+  align-items: center;
+}
+.vol-track {
+  position: relative;
+  width: 100%;
+  height: 10px;
+  background: rgba(113, 146, 171, 0.22);
+  border: 1px solid rgba(113, 146, 171, 0.55);
+  overflow: hidden;
+}
+.vol-fill {
+  height: 100%;
+  width: 64%;
+  background: var(--accent);
+  transition: width var(--t-feedback) var(--curve), background var(--t-border) var(--ease-native);
+}
+.volume-card.is-muted .vol-fill {
+  width: 0% !important;
+  background: var(--erreur);
+}
+.vol-thumb {
+  position: absolute;
+  top: 1px;
+  left: 64%;
+  width: 5px;
+  height: 14px;
+  margin-left: -2.5px;
+  background: var(--n6);
+  border: 1px solid var(--ink);
+  pointer-events: none;
+  transition: left var(--t-feedback) var(--curve), opacity var(--t-border) var(--ease-native);
+}
+.volume-card.is-muted .vol-thumb { opacity: 0; }
+.vol-range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  margin: 0;
+}
+.vol-readout {
+  min-width: 82px;
+  text-align: right;
+  font: italic 900 40px/0.9 var(--display);
+  color: var(--n6);
+  font-variant-numeric: tabular-nums;
+}
+.volume-card.is-muted .vol-readout {
+  color: var(--erreur);
+  font-size: 32px;
+}
+
+.session-btn {
+  --sess-tone: var(--accent);
+  position: relative;
+  min-width: 0;
+  height: 102px;
+  transform: skewX(-7deg) translateY(0);
+  background: rgba(8, 22, 35, 0.96);
+  border: 2px solid var(--n4);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -5px 5px 0 var(--ink),
+    0 12px 26px rgba(1, 7, 19, 0.55);
+  overflow: visible;
+  transition:
+    border-color var(--t-border) var(--ease-native),
+    box-shadow var(--t-border) var(--ease-native),
+    transform var(--t-lift) var(--curve);
+}
+.session-btn::before {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  right: 10px;
+  top: -5px;
+  width: 42px;
+  height: 8px;
+  transform: skewX(-31deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0 7%,
+    var(--sess-tone) 7% 14%,
+    var(--ink) 14% 20%,
+    var(--sess-tone) 20% 34%,
+    var(--ink) 34% 40%,
+    var(--sess-tone) 40% 100%
+  );
+  box-shadow: 2px 2px 0 var(--ink);
+  opacity: 0;
+  transition: opacity var(--t-border) var(--ease-native);
+}
+.session-btn.is-power {
+  --sess-tone: var(--erreur);
+  border-color: rgba(255, 136, 127, 0.78);
+  background: linear-gradient(155deg, rgba(255, 136, 127, 0.14) 0%, rgba(8, 22, 35, 0.96) 55%);
+}
+.session-fill-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.session-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--sess-tone);
+  transform: translateY(101%);
+  transition: transform var(--t-border) var(--curve);
+}
+.session-btn:hover,
+.session-btn:focus-visible,
+.session-btn.is-confirming {
+  border-color: var(--sess-tone);
+  transform: skewX(-7deg) translateY(-6px);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    -5px 5px 0 0 var(--sess-tone),
+    -8px 8px 0 0 var(--ink),
+    0 16px 30px rgba(1, 7, 19, 0.74);
+}
+.session-btn:hover::before,
+.session-btn:focus-visible::before,
+.session-btn.is-confirming::before,
+.session-btn.is-confirmed::before {
+  opacity: 1;
+}
+.session-btn:hover .session-fill,
+.session-btn.is-confirming .session-fill {
+  transform: translateY(0);
+}
+.session-btn.is-confirmed {
+  --sess-tone: var(--succes);
+  border-color: var(--succes);
+}
+.session-btn.is-confirmed .session-fill {
+  transform: translateY(0);
+  background: var(--succes);
+}
+
+.session-inner {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  transform: skewX(7deg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px 10px;
+  color: var(--n6);
+  transition: color var(--t-border) var(--ease-native);
+}
+.session-btn.is-power .session-inner { color: var(--erreur); }
+.session-btn:hover .session-inner,
+.session-btn.is-confirming .session-inner,
+.session-btn.is-confirmed .session-inner {
+  color: var(--n1);
+}
+.session-btn:hover .session-icon svg [fill]:not([fill="none"]) { fill: var(--n1); }
+.session-btn:hover .session-icon svg [stroke]:not([stroke="none"]) { stroke: var(--n1); }
+
+.session-idle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.session-icon {
+  display: inline-flex;
+  transition: transform var(--t-edge) var(--curve);
+}
+.session-btn[data-action="lock"] .session-icon { transition-duration: var(--t-lock); }
+.session-btn[data-action="reboot"]:hover .session-icon { transform: rotate(360deg); }
+.session-btn[data-action="lock"]:hover .session-icon   { transform: translateY(-3px); }
+.session-btn[data-action="poweroff"]:hover .session-icon { transform: scale(1.14); }
+
+.session-name {
+  font: 700 11px/1 var(--ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--n5);
+  transition: color var(--t-border) var(--ease-native);
+}
+.session-btn.is-power .session-name { color: var(--erreur); }
+.session-btn:hover .session-name { color: var(--n1); }
+
+.session-confirm-stack {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+}
+.session-btn.is-confirming .session-idle,
+.session-btn.is-confirmed .session-idle { display: none; }
+.session-btn.is-confirming .session-confirm-stack,
+.session-btn.is-confirmed .session-confirm-stack { display: flex; }
+
+.session-confirm-title {
+  font: italic 900 20px/0.95 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.session-confirm-sub {
+  font: 700 12px/1 var(--ui);
+  text-transform: uppercase;
+}
+.session-confirm-esc {
+  font: 500 10px/1 var(--mono);
+  opacity: 0.78;
+}
+
+.session-timer-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  background: var(--ink);
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.session-btn.is-confirming .session-timer-track { opacity: 1; }
+.session-timer-bar {
+  width: 100%;
+  height: 100%;
+  background: var(--n6);
+  transform-origin: left center;
+  transform: scaleX(1);
+}
+.session-btn.is-confirming .session-timer-bar {
+  animation: confirmCountdown 4000ms linear forwards;
+}
+@keyframes confirmCountdown {
+  from { transform: scaleX(1); }
+  to   { transform: scaleX(0); }
+}
+
+.foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+  padding-top: 8px;
+  font-size: 14px;
+  color: var(--n5);
+  animation: chromeEnter var(--t-tile-enter) var(--curve) 150ms both;
+}
+.foot-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.foot kbd {
+  font: 500 13px var(--mono);
+  padding: 3px 8px;
+  border: 1px solid var(--n4);
+  background: rgba(12, 28, 44, 0.92);
+  color: var(--n6);
+}
+.foot-act { color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+  .spark-reveal-group { clip-path: none !important; }
+}
+body.reduced-motion *,
+body.reduced-motion *::before,
+body.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0ms !important;
+}
+body.reduced-motion .spark-reveal-group { clip-path: none !important; }
+</style>
+</head>
+<body>
+<div id="wall" aria-hidden="true"></div>
+<div class="scrim-system" aria-hidden="true"></div>
+
+<main class="shell" data-smeargle-id="system-shell">
+  <div class="topbar" data-smeargle-id="system-topbar">
+    <div class="host-pill" data-smeargle-id="host-pill">
+      <div class="host-pill-inner">
+        <span class="host-icon" data-glyph="cpu" data-size="16"></span>
+        <span class="host-name">GARDEVOIR</span>
+        <span class="host-sep">//</span>
+        <span class="host-os">NIXOS</span>
+        <span class="host-up">UP 04h 18m</span>
+      </div>
+    </div>
+  </div>
+
+  <header class="header-band" data-smeargle-id="system-header">
+    <div class="identity-block" data-smeargle-id="identity-block">
+      <div class="title-col">
+        <h1 class="panel-title">PANNEAU <span>SYSTÈME</span></h1>
+        <div class="panel-date" id="panel-date">samedi 26 décembre 2026</div>
+      </div>
+      <div class="head-slash" aria-hidden="true"></div>
+      <div class="clock-block" data-smeargle-id="clock-block">
+        <div class="clock-time" id="clock-time">08<span class="clock-colon">:</span>38</div>
+        <div class="clock-meta">HEURE LOCALE · CET</div>
+      </div>
+    </div>
+
+    <section class="player-card" id="player-card" data-smeargle-id="player-card" aria-label="Lecteur média">
+      <div class="card-top-glint" aria-hidden="true"></div>
+      <div class="player-bg-clip" aria-hidden="true">
+        <svg class="player-cutout-svg" viewBox="0 0 680 142" preserveAspectRatio="none">
+          <polygon points="494,0 680,0 680,142 462,142 488,88 470,76 504,28 484,18" fill="#030B17" opacity="0.88"/>
+          <polygon points="502,0 680,0 680,142 470,142 496,88 478,76 512,28 492,18" fill="#0E2338" opacity="0.96"/>
+          <polygon points="558,0 680,0 680,108 544,124 572,58 538,48" fill="#163652" opacity="0.96"/>
+          <polygon class="cut-wedge" points="588,142 680,74 680,142" fill="#030B17" opacity="0.86"/>
+          <polygon class="cut-wedge" points="620,142 680,96 680,142" fill="#45FAFF" opacity="0.16"/>
+          <polyline points="502,0 492,18 512,28 478,76 496,88 470,142" fill="none" stroke="#7192AB" stroke-width="1.8" opacity="0.52"/>
+          <polyline class="cut-glint-halo" points="502,0 492,18 512,28 478,76 496,88 470,142" fill="none" stroke="#45FAFF" stroke-width="8"/>
+          <polyline class="cut-glint-core" points="502,0 492,18 512,28 478,76 496,88 470,142" fill="none" stroke="#FFFFFF" stroke-width="3.2"/>
+        </svg>
+      </div>
+      <div class="player-body">
+        <div class="player-cover">
+          <div class="player-cover-img" id="player-cover-img"></div>
+        </div>
+        <div class="player-main">
+          <div class="player-top-row">
+            <div class="player-meta-block">
+              <div class="player-status" id="player-status">
+                <span class="player-status-dot"></span>
+                <span id="player-status-text">EN LECTURE</span>
+              </div>
+              <div class="player-title" id="player-title">Ligne de nuit</div>
+              <div class="player-artist" id="player-artist">Ondée · Milotic OST</div>
+            </div>
+            <div class="player-controls">
+              <button class="transport-btn" id="btn-prev" data-dir="prev" data-smeargle-id="media-prev" aria-label="Piste précédente">
+                <span class="g-icon" data-glyph="previous" data-size="18"></span>
+              </button>
+              <button class="transport-btn is-primary" id="btn-play" data-smeargle-id="media-play" aria-label="Mettre en pause">
+                <span class="g-icon" id="play-icon-pause" data-glyph="pause" data-size="18"></span>
+                <span class="g-icon" id="play-icon-play" data-glyph="play" data-size="18" style="display:none"></span>
+              </button>
+              <button class="transport-btn" id="btn-next" data-dir="next" data-smeargle-id="media-next" aria-label="Piste suivante">
+                <span class="g-icon" data-glyph="next" data-size="18"></span>
+              </button>
+            </div>
+          </div>
+          <div class="player-progress-row">
+            <div class="media-rail" id="media-rail" data-smeargle-id="media-rail" role="slider" aria-label="Position de lecture" aria-valuemin="0" aria-valuemax="100" aria-valuenow="39"></div>
+            <div class="player-time" id="player-time"><strong>1:36</strong> / 4:04</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </header>
+
+  <div class="stage" data-smeargle-id="system-stage">
+    <!-- RANGÉE 1 : 3 CARTES STATS -->
+    <section class="metrics-row" id="metrics-row" data-smeargle-id="metrics-row" aria-label="Métriques système">
+      <article class="metric-card" id="card-cpu" data-smeargle-id="card-cpu" style="--series-color: var(--accent); --enter-delay: 25ms; --curve-delay: 85ms;" tabindex="0">
+        <div class="card-top-glint" aria-hidden="true"></div>
+        <div class="mc-clip" data-cutout="cpu"></div>
+        <div class="mc-body">
+          <div class="mc-top">
+            <div class="mc-head-left">
+              <span class="mc-icon-bare" data-glyph="cpu" data-size="32"></span>
+              <span class="mc-name">CPU</span>
+            </div>
+            <div class="mc-value"><span class="mc-pct" id="pct-cpu">26</span><span class="mc-unit">%</span></div>
+          </div>
+          <div class="mc-visual" id="viz-cpu"></div>
+          <div class="mc-bottom">
+            <div class="mc-sub">4,2 GHz   /   54 °C</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="metric-card" id="card-ram" data-smeargle-id="card-ram" style="--series-color: var(--n6); --enter-delay: 39ms; --curve-delay: 105ms;" tabindex="0">
+        <div class="card-top-glint" aria-hidden="true"></div>
+        <div class="mc-clip" data-cutout="ram"></div>
+        <div class="mc-body">
+          <div class="mc-top">
+            <div class="mc-head-left">
+              <span class="mc-icon-bare" data-glyph="ram" data-size="32"></span>
+              <span class="mc-name">RAM</span>
+            </div>
+            <div class="mc-value"><span class="mc-pct" id="pct-ram">42</span><span class="mc-unit">%</span></div>
+          </div>
+          <div class="mc-visual" id="viz-ram"></div>
+          <div class="mc-bottom">
+            <div class="mc-sub">13,4 Go   /   32 Go</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="metric-card" id="card-gpu" data-smeargle-id="card-gpu" style="--series-color: var(--succes); --enter-delay: 53ms; --curve-delay: 125ms;" tabindex="0">
+        <div class="card-top-glint" aria-hidden="true"></div>
+        <div class="mc-clip" data-cutout="gpu"></div>
+        <div class="mc-body">
+          <div class="mc-top">
+            <div class="mc-head-left">
+              <span class="mc-icon-bare" data-glyph="gpu" data-size="32"></span>
+              <span class="mc-name">GPU</span>
+            </div>
+            <div class="mc-value"><span class="mc-pct" id="pct-gpu">67</span><span class="mc-unit">%</span></div>
+          </div>
+          <div class="mc-visual" id="viz-gpu"></div>
+          <div class="mc-bottom">
+            <div class="mc-sub">VRAM  6,1 / 12 Go · 58 °C</div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- RANGÉE 2 : RAIL DISQUES PLEIN BORD (scroll fluide vers les bords à la souris) -->
+    <section class="disks-section" id="disks-section" data-smeargle-id="disks-section" aria-label="Espace disque">
+      <div class="disks-rail-stage" id="disks-rail-stage" data-smeargle-id="disks-rail-stage">
+        <div class="disks-rail-track" id="disks-rail-track" data-smeargle-id="disks-rail-track"></div>
+      </div>
+    </section>
+
+    <!-- RANGÉE 3 : RÉSEAU, VOLUME & ACTIONS SESSION -->
+    <section class="controls-row" id="controls-row" data-smeargle-id="controls-row" aria-label="Contrôles réseau, audio et session">
+      <div class="ctrl-card is-connected" data-smeargle-id="ctrl-ethernet">
+        <div class="ctrl-body">
+          <span class="ctrl-icon-bare" data-glyph="ethernet" data-size="30"></span>
+          <div class="ctrl-text">
+            <div class="ctrl-title">ETHERNET</div>
+            <div class="ctrl-detail">Connecté · 1 Gbit/s</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ctrl-card is-offline" data-smeargle-id="ctrl-wifi">
+        <div class="ctrl-body">
+          <span class="ctrl-icon-bare" data-glyph="wifi-off" data-size="30"></span>
+          <div class="ctrl-text">
+            <div class="ctrl-title">WI-FI</div>
+            <div class="ctrl-detail">Déconnecté</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ctrl-card volume-card" id="ctrl-volume" data-smeargle-id="ctrl-volume">
+        <div class="ctrl-body">
+          <button type="button" class="mute-btn" id="btn-mute" data-smeargle-id="btn-mute" aria-label="Couper le son">
+            <span id="vol-icon-on" data-glyph="volume" data-size="30"></span>
+            <span id="vol-icon-off" data-glyph="volume-muted" data-size="30" style="display:none"></span>
+          </button>
+          <div class="vol-center">
+            <div class="vol-head">
+              <span class="vol-label" id="vol-label">VOLUME · PIPEWIRE</span>
+            </div>
+            <div class="vol-slider-wrap">
+              <div class="vol-track">
+                <div class="vol-fill" id="vol-fill"></div>
+              </div>
+              <div class="vol-thumb" id="vol-thumb"></div>
+              <input type="range" class="vol-range" id="vol-range" min="0" max="100" value="64" aria-label="Volume sonore">
+            </div>
+          </div>
+          <div class="vol-readout" id="vol-readout">64 %</div>
+        </div>
+      </div>
+
+      <button type="button" class="session-btn" id="btn-lock" data-action="lock" data-smeargle-id="session-lock" aria-label="Verrouiller la session">
+        <div class="session-fill-clip"><div class="session-fill"></div></div>
+        <div class="session-inner">
+          <div class="session-idle">
+            <span class="session-icon" data-glyph="lock" data-size="28"></span>
+            <div class="session-name">Verrouiller</div>
+          </div>
+          <div class="session-confirm-stack">
+            <span class="session-confirm-title">VERROUILLER</span>
+            <span class="session-confirm-sub">Confirmer</span>
+            <span class="session-confirm-esc">Échap annuler</span>
+          </div>
+        </div>
+        <div class="session-timer-track"><div class="session-timer-bar"></div></div>
+      </button>
+
+      <button type="button" class="session-btn" id="btn-reboot" data-action="reboot" data-smeargle-id="session-reboot" aria-label="Redémarrer">
+        <div class="session-fill-clip"><div class="session-fill"></div></div>
+        <div class="session-inner">
+          <div class="session-idle">
+            <span class="session-icon" data-glyph="reboot" data-size="28"></span>
+            <div class="session-name">Redémarrer</div>
+          </div>
+          <div class="session-confirm-stack">
+            <span class="session-confirm-title">REDÉMARRER</span>
+            <span class="session-confirm-sub">Confirmer</span>
+            <span class="session-confirm-esc">Échap annuler</span>
+          </div>
+        </div>
+        <div class="session-timer-track"><div class="session-timer-bar"></div></div>
+      </button>
+
+      <button type="button" class="session-btn is-power" id="btn-poweroff" data-action="poweroff" data-smeargle-id="session-poweroff" aria-label="Éteindre">
+        <div class="session-fill-clip"><div class="session-fill"></div></div>
+        <div class="session-inner">
+          <div class="session-idle">
+            <span class="session-icon" data-glyph="poweroff" data-size="28"></span>
+            <div class="session-name">Éteindre</div>
+          </div>
+          <div class="session-confirm-stack">
+            <span class="session-confirm-title">ÉTEINDRE</span>
+            <span class="session-confirm-sub">Confirmer</span>
+            <span class="session-confirm-esc">Échap annuler</span>
+          </div>
+        </div>
+        <div class="session-timer-track"><div class="session-timer-bar"></div></div>
+      </button>
+    </section>
+  </div>
+
+  <footer class="foot" data-smeargle-id="system-footer">
+    <span class="foot-group"><kbd>←</kbd><kbd>→</kbd><span class="foot-act">Défiler disques</span></span>
+    <span class="foot-group"><kbd>Espace</kbd><span>Lecture / Pause</span></span>
+    <span class="foot-group"><kbd>M</kbd><span>Muet</span></span>
+    <span class="foot-group"><kbd>Échap</kbd><span>Fermer</span></span>
+  </footer>
+</main>
+
+<script>
+const GRENINJA_GLYPHS = {
+  cpu: `
+    <polygon points="6,10 9,5 26,5 26,22 23,27 6,27" fill="none" stroke="#EEFAFF" stroke-width="2.8" stroke-linejoin="miter"/>
+    <path d="M12,1 V5 M20,1 V5 M12,27 V31 M20,27 V31 M1,12 H6 M1,20 H6 M26,12 H31 M26,20 H31" fill="none" stroke="#EEFAFF" stroke-width="2.8" stroke-linecap="square"/>
+    <polygon points="11,21 17,11 22,11 16,21" fill="#45FAFF"/>
+  `,
+  ram: `
+    <polygon points="2,7 30,7 30,20 27,24 2,24" fill="none" stroke="#EEFAFF" stroke-width="2.8" stroke-linejoin="miter"/>
+    <path d="M8,24 V28 M16,24 V28 M24,24 V28" fill="none" stroke="#EEFAFF" stroke-width="2.8" stroke-linecap="square"/>
+    <polygon points="5,19 10,11 14,11 9,19" fill="#45FAFF"/>
+    <polygon points="12,19 17,11 21,11 16,19" fill="#45FAFF"/>
+    <polygon points="19,19 24,11 28,11 23,19" fill="#73F9BC"/>
+  `,
+  gpu: `
+    <polyline points="1,5 4,5 4,23 27,23 30,18 30,7 4,7" fill="none" stroke="#EEFAFF" stroke-width="2.8" stroke-linejoin="miter"/>
+    <line x1="10" y1="28" x2="23" y2="28" stroke="#EEFAFF" stroke-width="2.8" stroke-linecap="square"/>
+    <polygon points="10,15 13,11 17,11 20,15 17,19 13,19" fill="none" stroke="#45FAFF" stroke-width="2.8"/>
+    <path d="M23,13 H27 M23,17 H27" fill="none" stroke="#45FAFF" stroke-width="2.8" stroke-linecap="square"/>
+  `,
+  disk: `
+    <polygon points="4,6 25,6 28,10 28,26 4,26" fill="none" stroke="#EEFAFF" stroke-width="2.8" stroke-linejoin="miter"/>
+    <line x1="4" y1="19" x2="28" y2="19" stroke="#EEFAFF" stroke-width="2.4"/>
+    <polygon points="8,15.5 11.5,10 23.5,10 20,15.5" fill="#45FAFF"/>
+    <line x1="8" y1="22.8" x2="15" y2="22.8" stroke="#A5BFD4" stroke-width="2.4" stroke-linecap="square"/>
+    <polygon points="20,21.4 24.5,21.4 23.5,24.2 19,24.2" fill="#73F9BC"/>
+  `,
+  ethernet: `
+    <polygon points="3,5 29,5 29,20 23,26 9,26 3,20" fill="none" stroke="#EEFAFF" stroke-width="2.8" stroke-linejoin="miter"/>
+    <path d="M10,9 V14 M16,9 V14 M22,9 V14" fill="none" stroke="#73F9BC" stroke-width="2.8" stroke-linecap="square"/>
+    <polygon points="11,26 11,19 21,19 21,26" fill="#45FAFF"/>
+  `,
+  'wifi-off': `
+    <path d="M2,12 L10,7 M23,8 L30,12 M7,18 L12,15 M21,16 L25,18" fill="none" stroke="#A5BFD4" stroke-width="2.8" stroke-linecap="square"/>
+    <polygon points="15,21 18,20 22,23 17,28 14,25" fill="#A5BFD4"/>
+    <line x1="6" y1="30" x2="23" y2="2" stroke="#FFBF65" stroke-width="3.3" stroke-linecap="square"/>
+  `,
+  volume: `
+    <polyline points="21,11 24,14 24,18 21,21" fill="none" stroke="#45FAFF" stroke-width="2.8"/>
+    <polyline points="25,5 30,11 30,21 25,27" fill="none" stroke="#73F9BC" stroke-width="2.8"/>
+    <polygon points="2,11 8,11 17,4 17,28 8,21 2,21" fill="#EEFAFF"/>
+    <polygon points="2,11 8,11 2,21" fill="#45FAFF"/>
+  `,
+  'volume-muted': `
+    <path d="M21,11 L30,21 M21,21 L30,11" fill="none" stroke="#FF887F" stroke-width="3.2" stroke-linecap="square"/>
+    <polygon points="2,11 8,11 17,4 17,28 8,21 2,21" fill="#A5BFD4"/>
+    <polygon points="2,11 8,11 2,21" fill="#EEFAFF"/>
+  `,
+  lock: `
+    <polyline points="9,14 9,9 13,4 19,4 23,9 23,14" fill="none" stroke="#EEFAFF" stroke-width="2.8" stroke-linejoin="miter"/>
+    <path fill="#45FAFF" fill-rule="evenodd" d="M4,13 H28 V23 L25,28 H4 Z M13,17 H19 V21 H17.5 V25 H14.5 V21 H13 Z"/>
+  `,
+  reboot: `
+    <polyline points="10,6 22,6 29,15 23,26 10,26 5,20" fill="none" stroke="#EEFAFF" stroke-width="2.8" stroke-linejoin="miter"/>
+    <polygon points="3,4 3,16 15,16" fill="#FFBF65"/>
+    <polyline points="29,15 23,26 16,26" fill="none" stroke="#45FAFF" stroke-width="2.8" stroke-linejoin="miter"/>
+  `,
+  poweroff: `
+    <polyline points="10,6 4,13 4,22 11,29 21,29 28,22 28,13 22,6" fill="none" stroke="#FF887F" stroke-width="2.8" stroke-linejoin="miter"/>
+    <polygon points="14,18 14,2 18,2 18,14 16,18" fill="#EEFAFF"/>
+    <polygon points="14,18 18,11 18,16 16,20" fill="#FF887F"/>
+  `,
+  previous: `
+    <polygon points="2,5 6,5 6,27 2,27" fill="#45FAFF"/>
+    <polygon points="8,16 18,5 18,27" fill="#EEFAFF"/>
+    <polygon points="19,16 30,5 30,27" fill="#A5BFD4"/>
+  `,
+  play: `
+    <polygon points="6,3 29,16 6,29" fill="#45FAFF"/>
+    <polygon points="6,3 15.2,8.2 6,23" fill="#EEFAFF"/>
+  `,
+  pause: `
+    <polygon points="7,4 15,4 12,9 12,28 7,28" fill="#EEFAFF"/>
+    <polygon points="20,4 25,4 25,28 17,28 20,23" fill="#45FAFF"/>
+  `,
+  next: `
+    <polygon points="30,5 26,5 26,27 30,27" fill="#45FAFF"/>
+    <polygon points="24,16 14,5 14,27" fill="#EEFAFF"/>
+    <polygon points="13,16 2,5 2,27" fill="#A5BFD4"/>
+  `
+};
+
+function renderGlyphSvg(name, size) {
+  const inner = GRENINJA_GLYPHS[name] || '';
+  return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true">${inner}</svg>`;
+}
+
+document.querySelectorAll('[data-glyph]').forEach(el => {
+  el.innerHTML = renderGlyphSvg(el.dataset.glyph, el.dataset.size || 20);
+});
+
+const SERIES = {
+  cpu: [32,25,26,56,27,36,38,39,29,38,33,38,19,35,17,27,35,24,9,12,7,21,17,12,14,15,20,29,29,53,26,43,46,42,41,42,26,31,21,32,25,23,28,26],
+  ram: [44,43,44,45,45,43,45,41,42,40,41,43,39,42,42,41,38,40,41,39,40,40,43,44,45,44,44,42,44,45,45,42,41,41,44,41,41,41,42,39,41,44,44,42],
+  gpu: [80,74,82,82,72,62,59,59,52,57,46,44,47,47,63,58,80,69,61,79,72,76,79,84,86,75,86,77,72,96,77,73,60,68,63,64,58,62,53,58,62,74,73,67]
+};
+
+const LIVE_NEXT = {
+  cpu: [29, 34, 31, 24, 28, 37, 33, 25, 22, 30],
+  ram: [42, 43, 43, 42, 41, 42, 43, 44, 43, 42],
+  gpu: [65, 71, 69, 64, 68, 73, 70, 66, 63, 67]
+};
+
+const ALL_DISKS = [
+  {
+    id: 'disk-root',
+    primary: true,
+    mount: '/',
+    label: 'NVMe Système',
+    percent: 68,
+    used: '342 Go',
+    total: '500 Go',
+    free: '158 Go libres',
+    fs: 'ext4 · nvme0n1p2',
+    tone: 'var(--accent)',
+    toneHex: '#45FAFF',
+    stateLabel: 'SYSTÈME',
+    critical: false
+  },
+  {
+    id: 'disk-home',
+    primary: false,
+    mount: '/home',
+    label: 'NVMe Données',
+    percent: 78,
+    used: '624 Go',
+    total: '800 Go',
+    free: '176 Go libres',
+    fs: 'ext4 · nvme1n1p1',
+    tone: 'var(--avertissement)',
+    toneHex: '#FFBF65',
+    stateLabel: 'ATTENTION',
+    critical: false
+  },
+  {
+    id: 'disk-games',
+    primary: false,
+    mount: '/mnt/games',
+    label: 'SSD Jeux',
+    percent: 92,
+    used: '1,84 To',
+    total: '2,0 To',
+    free: '160 Go libres',
+    fs: 'btrfs · nvme2n1p1',
+    tone: 'var(--erreur)',
+    toneHex: '#FF887F',
+    stateLabel: 'CRITIQUE',
+    critical: true
+  },
+  {
+    id: 'disk-archive',
+    primary: false,
+    mount: '/mnt/archive',
+    label: 'HDD Archive',
+    percent: 34,
+    used: '1,36 To',
+    total: '4,0 To',
+    free: '2,64 To libres',
+    fs: 'ext4 · sda1',
+    tone: 'var(--succes)',
+    toneHex: '#73F9BC',
+    stateLabel: 'SAIN',
+    critical: false
+  },
+  {
+    id: 'disk-backup',
+    primary: false,
+    mount: '/mnt/backup',
+    label: 'SSD Sauvegarde',
+    percent: 51,
+    used: '1,02 To',
+    total: '2,0 To',
+    free: '980 Go libres',
+    fs: 'btrfs · sdb1',
+    tone: 'var(--succes)',
+    toneHex: '#73F9BC',
+    stateLabel: 'SAIN',
+    critical: false
+  }
+];
+
+const TRACKS = [
+  { title: 'Ligne de nuit', artist: 'Ondée · Milotic OST', pos: '1:36', dur: '4:04', pct: 39, x: '0%' },
+  { title: 'Reflet sur l’acier', artist: 'Ondée · Sessions', pos: '0:48', dur: '3:12', pct: 25, x: '25%' },
+  { title: 'Pluie diagonale', artist: 'Greninja Live', pos: '2:14', dur: '3:50', pct: 58, x: '75%' }
+];
+
+function buildMetricCutoutSvg(seed, accentHex) {
+  const dy = ((seed * 17) % 10) - 5;
+  const yL = 232 + dy;
+  const yR = 206 + dy;
+  const zig = [
+    [0,   yL],
+    [118, yL - 10],
+    [140, yL + 8],
+    [274, yL - 16],
+    [300, yL + 2],
+    [432, yR + 6],
+    [458, yR - 10],
+    [600, yR - 14]
+  ];
+  const zigPts = zig.map(p => p.join(',')).join(' ');
+  const inkPts = zig.map(([x, y]) => `${x - 4},${y - 11}`).join(' ') + ' 600,318 0,318';
+  const mainPts = `${zigPts} 600,318 0,318`;
+  const shard2 = `356,${yL - 4} 432,${yR + 6} 458,${yR - 10} 600,${yR - 14} 600,318 332,318 368,268 344,256`;
+  const shard1 = `430,${yR + 8} 458,${yR - 10} 600,${yR - 14} 600,278 416,300 450,252 424,240`;
+
+  return `
+    <svg class="mc-cutout-svg" viewBox="0 0 600 318" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <radialGradient id="wash-${seed}" cx="80%" cy="18%" r="72%">
+          <stop offset="0%" stop-color="${accentHex}" stop-opacity="0.10"/>
+          <stop offset="100%" stop-color="${accentHex}" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <rect x="0" y="0" width="600" height="${yL + 10}" fill="url(#wash-${seed})"/>
+      <polygon class="cut-ink" points="${inkPts}" fill="#030B17" opacity="0.94"/>
+      <polygon points="${mainPts}" fill="#081623" opacity="0.98"/>
+      <polygon points="${shard2}" fill="#0E2338" opacity="0.98"/>
+      <polygon points="${shard1}" fill="#163652" opacity="0.98"/>
+      <polygon class="cut-wedge" points="452,318 600,232 600,318" fill="#030B17" opacity="0.90"/>
+      <polygon class="cut-wedge" points="494,318 600,254 600,318" fill="${accentHex}" opacity="0.18"/>
+      <polygon class="cut-diamond is-enter-snap" points="498,270 514,256 524,274 508,288" fill="#030B17" stroke="${accentHex}" stroke-width="2.1" opacity="0.72"/>
+      <polyline class="cut-line" points="${zigPts}" fill="none" stroke="#7192AB" stroke-width="2.2" opacity="0.62"/>
+      <polyline class="cut-glint-halo is-enter-trace" points="${zigPts}" fill="none" stroke="#45FAFF" stroke-width="8.5"/>
+      <polyline class="cut-glint-core is-enter-trace" points="${zigPts}" fill="none" stroke="#FFFFFF" stroke-width="3.4"/>
+    </svg>
+  `;
+}
+
+function computeSparkPaths(values) {
+  const w = 480, h = 108;
+  const x0 = 26;
+  const plotW = w - x0 - 6;
+  const padTop = 14;
+  const padBot = 10;
+  const pts = values.map((v, i) => {
+    const x = x0 + (i / (values.length - 1)) * plotW;
+    const y = h - padBot - (v / 100) * (h - padTop - padBot);
+    return [x, y];
+  });
+  const lineD = pts.map((p, i) => (i === 0 ? `M${p[0].toFixed(1)},${p[1].toFixed(1)}` : `L${p[0].toFixed(1)},${p[1].toFixed(1)}`)).join(' ');
+  const areaD = `${lineD} L${(x0 + plotW).toFixed(1)},${h - 4} L${x0},${h - 4} Z`;
+  const last = pts[pts.length - 1];
+  return { lineD, areaD, lastX: last[0], lastY: last[1], w, h, x0, padTop, padBot };
+}
+
+function mountSparkline(key, colorHex, gradId) {
+  const { lineD, areaD, lastX, lastY, w, h, x0, padTop, padBot } = computeSparkPaths(SERIES[key]);
+  const span = h - padTop - padBot;
+  const y75 = (h - padBot - 0.75 * span).toFixed(1);
+  const y50 = (h - padBot - 0.50 * span).toFixed(1);
+  const y25 = (h - padBot - 0.25 * span).toFixed(1);
+
+  const host = document.getElementById(`viz-${key}`);
+  host.innerHTML = `
+    <svg class="sparkline-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${colorHex}" stop-opacity="0.34"/>
+          <stop offset="100%" stop-color="${colorHex}" stop-opacity="0.03"/>
+        </linearGradient>
+      </defs>
+      <text class="spark-axis" x="0" y="${Number(y75) + 3}">75</text>
+      <line class="spark-grid" x1="${x0}" y1="${y75}" x2="${w}" y2="${y75}"/>
+      <text class="spark-axis" x="0" y="${Number(y50) + 3}">50</text>
+      <line class="spark-grid" x1="${x0}" y1="${y50}" x2="${w}" y2="${y50}"/>
+      <text class="spark-axis" x="0" y="${Number(y25) + 3}">25</text>
+      <line class="spark-grid" x1="${x0}" y1="${y25}" x2="${w}" y2="${y25}"/>
+      <g class="spark-reveal-group" id="reveal-${key}">
+        <path class="spark-area" id="area-${key}" d="${areaD}" fill="url(#${gradId})"/>
+        <path class="spark-line" id="line-${key}" d="${lineD}"/>
+      </g>
+      <rect class="spark-dot" id="dot-${key}" x="${(lastX - 3.5).toFixed(1)}" y="${(lastY - 3.5).toFixed(1)}" width="7" height="7" fill="#EEFAFF" stroke="#030B17" stroke-width="1.5"/>
+    </svg>
+  `;
+
+  const revealEl = document.getElementById(`reveal-${key}`);
+  revealEl.addEventListener('animationend', () => revealEl.classList.add('is-revealed'), { once: true });
+}
+
+function updateSparklineDom(key, values, pulseDot) {
+  const { lineD, areaD, lastX, lastY } = computeSparkPaths(values);
+  document.getElementById(`area-${key}`).setAttribute('d', areaD);
+  document.getElementById(`line-${key}`).setAttribute('d', lineD);
+  const dot = document.getElementById(`dot-${key}`);
+  dot.setAttribute('x', (lastX - 3.5).toFixed(1));
+  dot.setAttribute('y', (lastY - 3.5).toFixed(1));
+  if (pulseDot) {
+    dot.classList.remove('is-pulse');
+    void dot.getBoundingClientRect();
+    dot.classList.add('is-pulse');
+  }
+  const latest = Math.round(values[values.length - 1]);
+  document.getElementById(`pct-${key}`).textContent = String(latest);
+}
+
+const reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+let liveStep = 0;
+let liveActive = true;
+const liveSeries = {
+  cpu: [...SERIES.cpu],
+  ram: [...SERIES.ram],
+  gpu: [...SERIES.gpu]
+};
+
+function isReducedMotion() {
+  return reducedMq.matches || document.body.classList.contains('reduced-motion');
+}
+
+function animateSeriesTick(key, nextVal) {
+  const from = [...liveSeries[key]];
+  const to = [...from.slice(1), nextVal];
+  liveSeries[key] = to;
+  if (isReducedMotion()) {
+    updateSparklineDom(key, to, false);
+    return;
+  }
+  const start = performance.now();
+  const dur = 240;
+  function step(now) {
+    const raw = Math.min(1, (now - start) / dur);
+    const t = 1 - Math.pow(1 - raw, 3);
+    const interp = from.map((v, i) => v + (to[i] - v) * t);
+    updateSparklineDom(key, interp, raw === 1);
+    if (raw < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+const cutoutConfig = {
+  cpu: { seed: 11, hex: '#45FAFF' },
+  ram: { seed: 23, hex: '#EEFAFF' },
+  gpu: { seed: 37, hex: '#73F9BC' }
+};
+document.querySelectorAll('[data-cutout]').forEach(el => {
+  const cfg = cutoutConfig[el.dataset.cutout];
+  el.innerHTML = buildMetricCutoutSvg(cfg.seed, cfg.hex);
+});
+
+mountSparkline('cpu', '#45FAFF', 'grad-cpu');
+mountSparkline('ram', '#EEFAFF', 'grad-ram');
+mountSparkline('gpu', '#73F9BC', 'grad-gpu');
+
+setInterval(() => {
+  if (!liveActive || isReducedMotion()) return;
+  const idx = liveStep % LIVE_NEXT.cpu.length;
+  animateSeriesTick('cpu', LIVE_NEXT.cpu[idx]);
+  animateSeriesTick('ram', LIVE_NEXT.ram[idx]);
+  animateSeriesTick('gpu', LIVE_NEXT.gpu[idx]);
+  liveStep += 1;
+}, 1250);
+
+function bindEnterCleanup(root) {
+  root.querySelectorAll('.is-enter-trace').forEach(el => {
+    el.addEventListener('animationend', () => el.classList.remove('is-enter-trace'), { once: true });
+  });
+  root.querySelectorAll('.is-enter-snap').forEach(el => {
+    el.addEventListener('animationend', () => el.classList.remove('is-enter-snap'), { once: true });
+  });
+}
+bindEnterCleanup(document);
+
+function triggerFocusFx(el) {
+  el.querySelectorAll('.is-enter-trace').forEach(n => n.classList.remove('is-enter-trace'));
+  el.querySelectorAll('.is-enter-snap').forEach(n => n.classList.remove('is-enter-snap'));
+  el.classList.remove('anim-fx');
+  void el.offsetWidth;
+  el.classList.add('anim-fx');
+}
+
+// =========================================================================
+// RAIL DISQUES PLEIN BORD — MIROIR EXACT DE SpacesTrack + Rail::update
+// Défilement anticipé (ensure_spaces_look_ahead, SCROLL = 200ms CURVE)
+// déclenché au vrai déplacement souris (mousemove), clavier ou molette.
+// =========================================================================
+const disksStage = document.getElementById('disks-rail-stage');
+const disksTrack = document.getElementById('disks-rail-track');
+
+const CARD_W = 518;
+const CARD_GAP = 20;
+const CARD_STEP = CARD_W + CARD_GAP; // 538px
+const SIDE_PAD = 120;
+
+let diskScrollX = 0;
+let focusedDiskIdx = -1;
+let lastMouseX = null;
+let lastMouseY = null;
+
+disksTrack.innerHTML = ALL_DISKS.map((d, idx) => {
+  const totalSegs = 22;
+  const filledSegs = Math.round((d.percent / 100) * totalSegs);
+  const enterDelay = 67 + idx * 14;
+  const segsHtml = Array.from({ length: totalSegs }, (_, sIdx) => {
+    const isFilled = sIdx < filledSegs;
+    const delay = enterDelay + 55 + sIdx * 7;
+    return `<span class="disk-seg ${isFilled ? 'filled' : ''}">${
+      isFilled ? `<span class="disk-seg-fill" style="--seg-delay: ${delay}ms;"></span>` : ''
+    }</span>`;
+  }).join('');
+
+  return `
+    <button type="button"
+      class="disk-card ${d.primary ? 'is-primary' : ''} ${d.critical ? 'is-critical' : ''}"
+      id="${d.id}"
+      data-smeargle-id="${d.id}"
+      data-disk-idx="${idx}"
+      style="--disk-tone: ${d.tone}; --enter-delay: ${enterDelay}ms;"
+      aria-label="Disque ${d.mount} ${d.label} utilisé à ${d.percent} pour cent">
+      <div class="card-top-glint" aria-hidden="true"></div>
+      <div class="disk-clip" aria-hidden="true">
+        <svg class="disk-svg" viewBox="0 0 554 134" preserveAspectRatio="none">
+          <polygon class="disk-ink" points="468,134 504,76 554,66 554,134" fill="#030B17" opacity="0.78"/>
+          <polygon points="474,134 508,80 554,70 554,134" fill="#0E2338" opacity="0.96"/>
+          <polygon points="500,134 524,90 554,82 554,134" fill="#163652" opacity="0.96"/>
+          <polygon class="cut-wedge" points="518,134 554,100 554,134" fill="${d.toneHex}" opacity="0.20"/>
+          <polygon class="disk-diamond is-enter-snap" points="506,105 515,96 523,107 514,116" fill="#030B17" stroke="${d.toneHex}" stroke-width="1.9" opacity="0.90"/>
+          <polyline points="474,134 492,106 486,98 508,80 554,70" fill="none" stroke="${d.toneHex}" stroke-width="1.8" opacity="0.48"/>
+          <polyline class="cut-glint-halo is-enter-trace" points="474,134 492,106 486,98 508,80 554,70" fill="none" stroke="${d.toneHex}" stroke-width="7.5"/>
+          <polyline class="cut-glint-core is-enter-trace" points="474,134 492,106 486,98 508,80 554,70" fill="none" stroke="#FFFFFF" stroke-width="3"/>
+        </svg>
+      </div>
+      <div class="disk-body">
+        <div class="disk-top">
+          <div class="disk-id-group">
+            <span class="disk-icon-bare">${renderGlyphSvg('disk', 22)}</span>
+            <span class="disk-mount">${d.mount}</span>
+            <span class="disk-label">${d.label}</span>
+          </div>
+          <div class="disk-right">
+            <span class="disk-state-pill">${d.stateLabel}</span>
+            <span class="disk-pct">${d.percent}<span>%</span></span>
+          </div>
+        </div>
+        <div class="disk-bar" aria-hidden="true">${segsHtml}</div>
+        <div class="disk-meta">
+          <span>${d.used} / ${d.total} · ${d.free}</span>
+          <span class="disk-fs">${d.fs}</span>
+        </div>
+      </div>
+    </button>
+  `;
+}).join('');
+
+bindEnterCleanup(disksTrack);
+
+const diskCards = Array.from(disksTrack.querySelectorAll('.disk-card'));
+
+function getDiskViewport() {
+  return Math.max(320, disksStage.clientWidth - SIDE_PAD * 2);
+}
+
+function getMaxScroll() {
+  const totalW = ALL_DISKS.length * CARD_STEP - CARD_GAP;
+  return Math.max(0, totalW - getDiskViewport());
+}
+
+function applyScrollTransform() {
+  diskScrollX = Math.max(0, Math.min(getMaxScroll(), diskScrollX));
+  disksTrack.style.transform = `translate3d(${-diskScrollX.toFixed(2)}px, 0, 0)`;
+}
+
+function hitTestDiskAt(clientX) {
+  if (clientX === null) return -1;
+  for (let i = 0; i < diskCards.length; i++) {
+    const r = diskCards[i].getBoundingClientRect();
+    if (clientX >= r.left && clientX <= r.right) return i;
+  }
+  return -1;
+}
+
+function setDiskFocus(idx, scrollLookAhead = true) {
+  const changed = focusedDiskIdx !== idx;
+  focusedDiskIdx = idx;
+  diskCards.forEach((c, i) => c.classList.toggle('is-focus', i === idx));
+  if (idx >= 0 && diskCards[idx]) {
+    if (changed) triggerFocusFx(diskCards[idx]);
+    if (scrollLookAhead) ensureDiskLookAhead(idx);
+  }
+}
+
+/**
+ * Miroir exact de ShellState::ensure_spaces_look_ahead (shell/src/lib.rs) :
+ * dès qu'une carte disque reçoit le survol souris (CursorMoved) ou le focus clavier,
+ * le rail glisse sur SCROLL = 200ms CURVE pour anticiper le volume suivant.
+ */
+function ensureDiskLookAhead(idx) {
+  const viewport = getDiskViewport();
+  const elLeft = idx * CARD_STEP;
+  const elRight = elLeft + CARD_W;
+  const bufferRight = Math.round(CARD_STEP * 0.78);
+  const bufferLeft = Math.round(CARD_STEP * 0.65);
+
+  let target = diskScrollX;
+  if (elRight + bufferRight > target + viewport) {
+    target = (elRight + bufferRight) - viewport;
+  } else if (elLeft - bufferLeft < target) {
+    target = elLeft - bufferLeft;
+  }
+  diskScrollX = Math.max(0, Math.min(getMaxScroll(), target));
+  applyScrollTransform();
+}
+
+// Miroir exact de Rail::update(Event::CursorMoved) dans shell/src/panel.rs :
+// ne réagit qu'aux déplacements réels du curseur (aucun emballement si la souris reste fixe).
+disksStage.addEventListener('mousemove', e => {
+  const moved =
+    lastMouseX === null ||
+    Math.hypot(e.clientX - lastMouseX, e.clientY - lastMouseY) > 1.5;
+  if (!moved) return;
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+  const hit = hitTestDiskAt(e.clientX);
+  if (hit !== -1 && hit !== focusedDiskIdx) {
+    setDiskFocus(hit, true);
+  }
+});
+
+disksStage.addEventListener('mouseleave', () => {
+  lastMouseX = null;
+  lastMouseY = null;
+  focusedDiskIdx = -1;
+  diskCards.forEach(c => c.classList.remove('is-focus'));
+});
+
+diskCards.forEach((card, idx) => {
+  card.addEventListener('focus', () => setDiskFocus(idx, true));
+  card.addEventListener('click', () => setDiskFocus(idx, true));
+});
+
+disksStage.addEventListener('wheel', e => {
+  const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  if (Math.abs(delta) > 2) {
+    e.preventDefault();
+    diskScrollX += delta * 1.45;
+    applyScrollTransform();
+  }
+}, { passive: false });
+
+applyScrollTransform();
+
+document.querySelectorAll('.metric-card').forEach(card => {
+  card.addEventListener('mouseenter', () => triggerFocusFx(card));
+  card.addEventListener('focus', () => {
+    document.querySelectorAll('.metric-card').forEach(c => c.classList.remove('is-focus'));
+    card.classList.add('is-focus');
+    triggerFocusFx(card);
+  });
+  card.addEventListener('blur', () => card.classList.remove('is-focus'));
+});
+
+const playerCard = document.getElementById('player-card');
+playerCard.addEventListener('mouseenter', () => triggerFocusFx(playerCard));
+
+let trackIdx = 0;
+let isPaused = false;
+const mediaRail = document.getElementById('media-rail');
+
+function renderMediaRail(pct) {
+  const total = 36;
+  const cur = Math.max(0, Math.min(total - 1, Math.round((pct / 100) * (total - 1))));
+  let html = '';
+  for (let i = 0; i < total; i++) {
+    const cls = i === cur ? 'media-seg cursor' : (i < cur ? 'media-seg filled' : 'media-seg');
+    html += `<span class="${cls}" data-seg="${i}"></span>`;
+  }
+  mediaRail.innerHTML = html;
+}
+
+function renderTrack(animate) {
+  const t = TRACKS[trackIdx];
+  document.getElementById('player-title').textContent = t.title;
+  document.getElementById('player-artist').textContent = t.artist;
+  document.getElementById('player-time').innerHTML = `<strong>${t.pos}</strong> / ${t.dur}`;
+  document.getElementById('player-cover-img').style.backgroundPosition = `${t.x} 10%`;
+  renderMediaRail(t.pct);
+  if (animate) {
+    playerCard.classList.remove('track-swap');
+    void playerCard.offsetWidth;
+    playerCard.classList.add('track-swap');
+  }
+}
+
+function togglePause() {
+  isPaused = !isPaused;
+  playerCard.classList.toggle('is-paused', isPaused);
+  document.getElementById('player-status-text').textContent = isPaused ? 'EN PAUSE' : 'EN LECTURE';
+  document.getElementById('play-icon-pause').style.display = isPaused ? 'none' : '';
+  document.getElementById('play-icon-play').style.display = isPaused ? '' : 'none';
+}
+
+document.getElementById('btn-play').addEventListener('click', togglePause);
+document.getElementById('btn-prev').addEventListener('click', () => {
+  trackIdx = (trackIdx - 1 + TRACKS.length) % TRACKS.length;
+  renderTrack(true);
+});
+document.getElementById('btn-next').addEventListener('click', () => {
+  trackIdx = (trackIdx + 1) % TRACKS.length;
+  renderTrack(true);
+});
+mediaRail.addEventListener('click', e => {
+  const seg = e.target.closest('[data-seg]');
+  if (!seg) return;
+  const pct = Math.round((Number(seg.dataset.seg) / 35) * 100);
+  TRACKS[trackIdx].pct = pct;
+  renderMediaRail(pct);
+});
+renderTrack(false);
+
+let volumeVal = 64;
+let isMuted = false;
+const ctrlVolume = document.getElementById('ctrl-volume');
+const volRange = document.getElementById('vol-range');
+const volFill = document.getElementById('vol-fill');
+const volThumb = document.getElementById('vol-thumb');
+const volReadout = document.getElementById('vol-readout');
+const btnMute = document.getElementById('btn-mute');
+
+function syncVolume() {
+  ctrlVolume.classList.toggle('is-muted', isMuted);
+  document.getElementById('vol-icon-on').style.display = isMuted ? 'none' : '';
+  document.getElementById('vol-icon-off').style.display = isMuted ? '' : 'none';
+  volFill.style.width = `${volumeVal}%`;
+  volThumb.style.left = `${volumeVal}%`;
+  volReadout.textContent = isMuted ? 'MUET' : `${volumeVal} %`;
+}
+volRange.addEventListener('input', e => {
+  volumeVal = Number(e.target.value);
+  if (isMuted && volumeVal > 0) isMuted = false;
+  syncVolume();
+});
+volRange.addEventListener('pointerdown', () => ctrlVolume.classList.add('is-active'));
+window.addEventListener('pointerup', () => ctrlVolume.classList.remove('is-active'));
+btnMute.addEventListener('click', () => {
+  isMuted = !isMuted;
+  btnMute.classList.remove('anim-tick');
+  void btnMute.offsetWidth;
+  btnMute.classList.add('anim-tick');
+  syncVolume();
+});
+syncVolume();
+
+let pendingBtn = null;
+let pendingTimer = null;
+
+function cancelSessionConfirm() {
+  if (!pendingBtn) return;
+  pendingBtn.classList.remove('is-confirming', 'is-confirmed');
+  pendingBtn.querySelector('.session-confirm-sub').textContent = 'Confirmer';
+  pendingBtn = null;
+  if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+}
+
+document.querySelectorAll('.session-btn').forEach(btn => {
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
+    if (pendingBtn === btn) {
+      if (pendingTimer) clearTimeout(pendingTimer);
+      btn.classList.remove('is-confirming');
+      btn.classList.add('is-confirmed');
+      btn.querySelector('.session-confirm-sub').textContent = 'Simulé';
+      pendingTimer = setTimeout(() => cancelSessionConfirm(), 1100);
+      return;
+    }
+    cancelSessionConfirm();
+    pendingBtn = btn;
+    btn.classList.add('is-confirming');
+    pendingTimer = setTimeout(() => cancelSessionConfirm(), 4000);
+  });
+});
+
+document.addEventListener('click', e => {
+  if (pendingBtn && !pendingBtn.contains(e.target)) cancelSessionConfirm();
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (pendingBtn) { cancelSessionConfirm(); return; }
+  } else if (e.key === 'ArrowRight') {
+    const next = focusedDiskIdx < 0 ? 1 : Math.min(ALL_DISKS.length - 1, focusedDiskIdx + 1);
+    setDiskFocus(next, true);
+  } else if (e.key === 'ArrowLeft') {
+    const prev = focusedDiskIdx <= 0 ? 0 : focusedDiskIdx - 1;
+    setDiskFocus(prev, true);
+  } else if (e.key === 'm' || e.key === 'M') {
+    btnMute.click();
+  } else if (e.key === ' ' && document.activeElement === document.body) {
+    e.preventDefault();
+    togglePause();
+  }
+});
+
+window.__smeargle = {
+  ready: document.fonts.ready,
+  async seek(t) {
+    liveActive = false;
+    const anims = document.getAnimations({ subtree: true });
+    for (const a of anims) {
+      try {
+        a.pause();
+        a.currentTime = t * 1000;
+      } catch (_) {}
+    }
+    await new Promise(r => requestAnimationFrame(r));
+  }
+};
+</script>
+</body>
+</html>

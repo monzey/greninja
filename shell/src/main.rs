@@ -911,6 +911,15 @@ impl App {
         let track = self.spaces_track(output);
         self.state.ensure_spaces_look_ahead(output, &track);
     }
+    fn disks_track(&self, output: u32) -> panel::DisksTrack {
+        let (w, h) = self
+            .active_panel
+            .as_ref()
+            .filter(|p| p.output == output && p.size.0 > 0 && p.size.1 > 0)
+            .map(|p| (p.size.0 as f32, p.size.1 as f32))
+            .unwrap_or((1920.0, 1080.0));
+        panel::DisksTrack::new(w, h, self.metrics.disks.len())
+    }
     fn open_spaces(&mut self, output: u32) -> Task<Message> {
         self.focus_epoch += 1;
         let epoch = self.focus_epoch;
@@ -1215,6 +1224,31 @@ impl App {
                 }
             }
             iced::mouse::Event::WheelScrolled { delta }
+                if edge == Edge::Top
+                    && self.input.is_none()
+                    && self.state.panel == Some((output, Edge::Top)) =>
+            {
+                let d = match delta {
+                    iced::mouse::ScrollDelta::Lines { x, y } => {
+                        if x.abs() > 0.01 {
+                            x * 96.0
+                        } else {
+                            y * 96.0
+                        }
+                    }
+                    iced::mouse::ScrollDelta::Pixels { x, y } => {
+                        if x.abs() > 0.01 {
+                            x
+                        } else {
+                            y
+                        }
+                    }
+                };
+                let max_scroll = self.disks_track(output).max_scroll();
+                self.state.disks_scroll = (self.state.disks_scroll - d).clamp(0.0, max_scroll);
+                Task::none()
+            }
+            iced::mouse::Event::WheelScrolled { delta }
                 if edge == Edge::Left && self.state.panel == Some((output, Edge::Left)) =>
             {
                 let d = match delta {
@@ -1263,6 +1297,41 @@ impl App {
                 self.state.focused_workspace = Some((output, workspace.clone()));
                 self.effects(Event::Activate { output, workspace })
                     .chain(self.accessible())
+            }
+            panel::Message::SelectMetric(idx) => {
+                if idx.is_some() && self.active_panel.as_ref().is_some_and(|p| !p.pointer.awake) {
+                    return Task::none();
+                }
+                self.state.focused_metric = idx;
+                Task::none()
+            }
+            panel::Message::SelectDisk(idx) => {
+                if idx.is_some() && self.active_panel.as_ref().is_some_and(|p| !p.pointer.awake) {
+                    return Task::none();
+                }
+                self.state.focused_disk = idx;
+                if let Some((output, Edge::Top)) = self.state.panel {
+                    let track = self.disks_track(output);
+                    self.state.ensure_disks_look_ahead(&track);
+                }
+                Task::none()
+            }
+            panel::Message::MountDisk(mount) => {
+                let source = Arc::clone(&self.metrics_source);
+                Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            if let Err(err) = system::trigger_automount(&mount) {
+                                eprintln!("{err}");
+                            }
+                            source.invalidate_disks();
+                            source.sample()
+                        })
+                        .await
+                        .ok()
+                    },
+                    |sample| sample.map_or(Message::Noop, Message::MetricsSample),
+                )
             }
             panel::Message::ClearSpacesQuery => {
                 self.state.spaces_query.clear();
@@ -1517,6 +1586,8 @@ impl App {
             message,
             Message::Panel(
                 panel::Message::Hover { .. }
+                    | panel::Message::SelectMetric(_)
+                    | panel::Message::SelectDisk(_)
                     | panel::Message::InputChanged(_)
                     | panel::Message::ToggleMute
             ) | Message::Player(_)
@@ -2235,14 +2306,58 @@ impl App {
                     if self.input.is_some() {
                         return Task::none();
                     }
-                    if key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab) {
-                        self.state.pending_session = None;
-                        let task = if modifiers.shift() {
-                            iced::widget::operation::focus_previous()
-                        } else {
-                            iced::widget::operation::focus_next()
-                        };
-                        return task.map(|()| Message::Noop).chain(self.accessible());
+                    use iced::keyboard::{Key, key::Named};
+                    match &key {
+                        Key::Named(Named::Tab) => {
+                            self.state.pending_session = None;
+                            let task = if modifiers.shift() {
+                                iced::widget::operation::focus_previous()
+                            } else {
+                                iced::widget::operation::focus_next()
+                            };
+                            return task.map(|()| Message::Noop).chain(self.accessible());
+                        }
+                        Key::Named(Named::ArrowRight) if !self.metrics.disks.is_empty() => {
+                            let max_idx = self.metrics.disks.len() - 1;
+                            let next = match self.state.focused_disk {
+                                None => 1.min(max_idx),
+                                Some(i) => (i + 1).min(max_idx),
+                            };
+                            self.state.focused_disk = Some(next);
+                            let track = self.disks_track(output);
+                            self.state.ensure_disks_look_ahead(&track);
+                            return Task::none();
+                        }
+                        Key::Named(Named::ArrowLeft) if !self.metrics.disks.is_empty() => {
+                            let prev = match self.state.focused_disk {
+                                None | Some(0) => 0,
+                                Some(i) => i - 1,
+                            };
+                            self.state.focused_disk = Some(prev);
+                            let track = self.disks_track(output);
+                            self.state.ensure_disks_look_ahead(&track);
+                            return Task::none();
+                        }
+                        Key::Named(Named::Space) if !modifiers.control() && !modifiers.alt() => {
+                            if self
+                                .player
+                                .as_ref()
+                                .is_some_and(|p| p.enabled(greninja::media::Transport::Toggle))
+                            {
+                                return self.panel(panel::Message::Transport(
+                                    greninja::media::Transport::Toggle,
+                                ));
+                            }
+                        }
+                        Key::Character(c)
+                            if (c.as_str() == "m" || c.as_str() == "M")
+                                && !modifiers.control()
+                                && !modifiers.alt()
+                                && self.metrics.audio.available =>
+                        {
+                            return self.panel(panel::Message::ToggleMute);
+                        }
+                        _ => {}
                     }
                 }
                 if matches!(edge, Edge::Bottom | Edge::Right) {

@@ -2,58 +2,65 @@ fn paint_wedge(p: vec2f, alpha: f32) -> vec4f {
     let size = u.bounds.zw;
     let s = u.metrics.x;
     let inset = u.metrics.y;
+    let line = u.metrics.z;
     let scale = u.color.w;
     let tint = u.color.rgb;
     let border = u.pose.x;
-    let lit = u.mode.y;
+    let edge_t = u.pose.z;
+    let brightness = u.pose.w;
+    let lit = clamp(u.mode.y, 0.0, 1.0);
+    let is_power = u.mode.w;
+    let remaining = u.extra.x;
     let d = sd_para(p, size, inset);
-    var out = vec4f(0.0);
-    // Power button: drop shadow, warm dark/lit fill, 2px #944b4c border, 2px #ff887f top rule.
-    let sh = 0.0022 * 1920.0 * s;
-    let d_sh = sd_para(p - vec2f(-sh, sh), size, inset);
-    out = over(out, shadow_sys, cov_fill(d_sh) * alpha);
-
-    let rest_rgb = vec3f(30.0, 21.0, 32.0) / 255.0;
-    let hot_rgb = vec3f(1.0, 136.0 / 255.0, 127.0 / 255.0);
-    let fill_rgb = mix(rest_rgb, hot_rgb, lit);
     let fill_cov = cov_fill(d);
-    out = over(out, fill_rgb, fill_cov * alpha);
-    if lit < 0.85 {
-        out = apply_all_out_cutout(
-            out,
-            p,
-            size,
-            inset,
-            s,
-            scale,
-            fill_cov,
-            alpha * (1.0 - lit),
-            rest_rgb,
-            mix(rest_rgb, hot_rgb, 0.7),
-            lit,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            9.2,
-        );
+    let focus_k = max(border, lit);
+    var out = paint_cutout_shell_bg(p, size, inset, line, s, scale, alpha, focus_k, tint);
+
+    if fill_cov > 0.001 {
+        let left_at_y = inset + (size.y - inset - p.y) * LEAN;
+        let right_at_y = size.x - inset - (p.y - inset) * LEAN;
+        let inner_w = max(right_at_y - left_at_y, 1.0);
+        let inner_h = max(size.y - 2.0 * inset, 1.0);
+
+        if is_power > 0.5 && lit < 0.99 {
+            let u_local = clamp((p.x - left_at_y) / inner_w, 0.0, 1.0);
+            let v_local = clamp((p.y - inset) / inner_h, 0.0, 1.0);
+            let grad = max(0.0, 1.0 - (u_local * 0.42 + v_local * 0.90) / 0.55) * 0.042;
+            out = over(out, tint, grad * (1.0 - lit) * fill_cov * alpha);
+        }
+
+        // Directional bottom-up fill clipped to exact sd_para inset
+        if lit > 0.001 {
+            let bottom = size.y - inset;
+            let top = bottom - inner_h * lit;
+            let d_fill = max(d, top - p.y);
+            out = over(out, tint, cov_fill(d_fill) * alpha);
+        }
+
+        // Full-bleed -7deg skewed 6px confirmation countdown bar flush with bottom edge
+        if remaining >= 0.0 {
+            let bottom = size.y - inset;
+            let bar_h = 6.0 * s;
+            let bar_top = bottom - bar_h;
+            let d_track = max(d, bar_top - p.y);
+            out = over(out, ink, cov_fill(d_track) * alpha);
+            let frac = clamp(remaining, 0.0, 1.0);
+            if frac > 0.001 {
+                let x_end = left_at_y + inner_w * frac;
+                let d_prog = max(d_track, (p.x - x_end) * COS7);
+                let text_col = vec3f(0.9333, 0.9804, 1.0);
+                out = over(out, text_col, cov_fill(d_prog) * alpha);
+            }
+        }
     }
 
-    let rim = vec3f(148.0 / 255.0, 75.0 / 255.0, 76.0 / 255.0);
-    out = over(out, rim, cov_stroke(d, 2.0 * scale) * alpha);
-
-    let left = inset + (size.y - 2.0 * inset) * LEAN;
-    let right = size.x - inset;
-    let top_x = cov_fill(max(left - p.x, p.x - right));
-    let top_y = cov_fill(abs(p.y - inset) - 1.0 * scale);
-    out = over(out, hot_rgb, top_x * top_y * alpha);
-    let band_w = min(66.0 * s, size.x * 0.48);
-    let band_h = 8.0 * s;
-    let marks_y = inset - scale - 2.0 * s;
-    let origin = vec2f(size.x - inset - 20.0 * s - band_w, marks_y);
-    let d_mk = sd_speed_marks(p - origin, band_w, band_h);
-    out = over(out, tint, cov_fill(d_mk) * alpha);
-    return out;
+    let idle_rim = select(steel_rim, mix(steel_rim, tint, 0.78), is_power > 0.5);
+    let rim_rgb = mix(idle_rim, tint, focus_k);
+    let band_w = min(44.0 * s, size.x * 0.42);
+    return paint_cutout_shell_fg(
+        out, p, size, inset, line, s, alpha, focus_k, edge_t, brightness,
+        rim_rgb, tint, band_w, 8.0 * s, 10.0 * s,
+    );
 }
 
 fn paint_skew_pill(p: vec2f, alpha: f32) -> vec4f {

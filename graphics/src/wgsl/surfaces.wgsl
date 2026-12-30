@@ -26,5 +26,7 @@
     if kind == 17 { return paint_arrow(p, alpha); }
     if kind == 18 { return paint_solid_banner(p, alpha); }
     if kind == 21 { return paint_edge_hint(p, alpha); }
+    if kind == 22 { return paint_disk(p, alpha); }
+    if kind == 23 { return paint_disk_bar(p, alpha); }
     return vec4f(0.0);
 }

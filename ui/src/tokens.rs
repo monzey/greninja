@@ -81,6 +81,7 @@ pub struct Design {
     pub text: Color,
     pub muted: Color,
     pub accent: Color,
+    pub warn: Color,
     pub error: Color,
     pub frame_ink: Color,
     pub frame_idle: Color,
@@ -118,6 +119,7 @@ impl Design {
             text: t.color("color.text.primary")?,
             muted: t.color("color.text.muted")?,
             accent: t.color("color.accent.default")?,
+            warn: t.color("color.etat.avertissement")?,
             error: t.color("color.etat.erreur")?,
             compact: t.dimension("space.compact", 1.0)?,
             radius: t.dimension("radius.compact", 1.0)?,
@@ -149,10 +151,7 @@ impl Design {
                     .tokens
                     .color("color.etat.succes")
                     .unwrap_or(self.accent),
-                warning: self
-                    .tokens
-                    .color("color.etat.avertissement")
-                    .unwrap_or(self.accent),
+                warning: self.warn,
                 danger: self.error,
             },
         )

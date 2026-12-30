@@ -6,6 +6,7 @@
 
 use std::{
     collections::VecDeque,
+    fs,
     path::Path,
     process::Command,
     sync::Mutex,
@@ -17,6 +18,8 @@ use sysinfo::{Components, System};
 const NVIDIA_PROBE_INTERVAL: Duration = Duration::from_secs(3);
 /// Intervalle minimal entre deux appels externes `nmcli` pour l'état réseau.
 const NETWORK_PROBE_INTERVAL: Duration = Duration::from_secs(5);
+/// Intervalle minimal entre deux lectures de la table des disques montés.
+const DISK_PROBE_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Nombre d'échantillons conservés dans l'historique des graphes.
 pub const HISTORY_LEN: usize = 44;
@@ -109,11 +112,93 @@ pub struct AudioSnapshot {
     pub muted: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiskStatus {
+    System,
+    Healthy,
+    Warning,
+    Critical,
+    Standby,
+}
+
+impl DiskStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "SYSTÈME",
+            Self::Healthy => "SAIN",
+            Self::Warning => "ATTENTION",
+            Self::Critical => "CRITIQUE",
+            Self::Standby => "EN VEILLE",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiskSnapshot {
+    pub mount: String,
+    pub label: String,
+    pub filesystem: String,
+    pub device: String,
+    pub used_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: f32,
+    pub primary: bool,
+    pub mounted: bool,
+}
+
+impl DiskSnapshot {
+    pub fn status(&self) -> DiskStatus {
+        if !self.mounted {
+            DiskStatus::Standby
+        } else if self.primary {
+            DiskStatus::System
+        } else if self.percent >= 90.0 {
+            DiskStatus::Critical
+        } else if self.percent >= 75.0 {
+            DiskStatus::Warning
+        } else {
+            DiskStatus::Healthy
+        }
+    }
+
+    pub fn filled_segments(&self, total: u8) -> u8 {
+        if !self.mounted {
+            return 0;
+        }
+        ((self.percent.clamp(0.0, 100.0) / 100.0) * f32::from(total))
+            .round()
+            .clamp(0.0, f32::from(total)) as u8
+    }
+
+    pub fn summary_line(&self) -> String {
+        if !self.mounted {
+            return "Cliquer pour monter".into();
+        }
+        let free = self.total_bytes.saturating_sub(self.used_bytes);
+        format!(
+            "{} / {} · {} libres",
+            format_storage_fr(self.used_bytes, false),
+            format_storage_fr(self.total_bytes, true),
+            format_storage_fr(free, false),
+        )
+    }
+
+    pub fn fs_line(&self) -> String {
+        if self.device.is_empty() {
+            self.filesystem.clone()
+        } else {
+            format!("{} · {}", self.filesystem, self.device)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MetricsSample {
     pub cpu: Option<CpuSnapshot>,
     pub ram: Option<RamSnapshot>,
     pub gpu: Option<GpuSnapshot>,
+    pub disks: Vec<DiskSnapshot>,
+    pub uptime: Option<String>,
     pub network: NetworkSnapshot,
     pub audio: AudioSnapshot,
 }
@@ -124,6 +209,8 @@ pub struct SystemMetrics {
     pub cpu: Option<CpuSnapshot>,
     pub ram: Option<RamSnapshot>,
     pub gpu: Option<GpuSnapshot>,
+    pub disks: Vec<DiskSnapshot>,
+    pub uptime: Option<String>,
     pub network: NetworkSnapshot,
     pub audio: AudioSnapshot,
     pub cpu_history: VecDeque<f32>,
@@ -145,6 +232,12 @@ impl SystemMetrics {
         self.cpu = sample.cpu;
         self.ram = sample.ram;
         self.gpu = sample.gpu;
+        if !sample.disks.is_empty() {
+            self.disks = sample.disks;
+        }
+        if sample.uptime.is_some() {
+            self.uptime = sample.uptime;
+        }
         self.network = sample.network;
         self.audio = sample.audio;
     }
@@ -255,7 +348,95 @@ impl SystemMetrics {
             volume: 64,
             muted: false,
         };
+        const GB: u64 = 1_000_000_000;
+        const TB: u64 = 1_000_000_000_000;
+        metrics.uptime = Some("UP 04h 18m".into());
+        metrics.disks = vec![
+            DiskSnapshot {
+                mount: "/".into(),
+                label: "NVMe Système".into(),
+                filesystem: "ext4".into(),
+                device: "nvme0n1p2".into(),
+                used_bytes: 342 * GB,
+                total_bytes: 500 * GB,
+                percent: 68.0,
+                primary: true,
+                mounted: true,
+            },
+            DiskSnapshot {
+                mount: "/home".into(),
+                label: "NVMe Données".into(),
+                filesystem: "ext4".into(),
+                device: "nvme1n1p1".into(),
+                used_bytes: 624 * GB,
+                total_bytes: 800 * GB,
+                percent: 78.0,
+                primary: false,
+                mounted: true,
+            },
+            DiskSnapshot {
+                mount: "/mnt/games".into(),
+                label: "SSD Jeux".into(),
+                filesystem: "btrfs".into(),
+                device: "nvme2n1p1".into(),
+                used_bytes: 1_840 * GB,
+                total_bytes: 2 * TB,
+                percent: 92.0,
+                primary: false,
+                mounted: true,
+            },
+            DiskSnapshot {
+                mount: "/mnt/archive".into(),
+                label: "HDD Archive".into(),
+                filesystem: "ext4".into(),
+                device: "sda1".into(),
+                used_bytes: 1_360 * GB,
+                total_bytes: 4 * TB,
+                percent: 34.0,
+                primary: false,
+                mounted: true,
+            },
+            DiskSnapshot {
+                mount: "/mnt/backup".into(),
+                label: "SSD Sauvegarde".into(),
+                filesystem: "btrfs".into(),
+                device: "sdb1".into(),
+                used_bytes: 1_020 * GB,
+                total_bytes: 2 * TB,
+                percent: 51.0,
+                primary: false,
+                mounted: true,
+            },
+        ];
         metrics
+    }
+}
+
+pub fn format_storage_fr(bytes: u64, total_style: bool) -> String {
+    const TB: f64 = 1_000_000_000_000.0;
+    const GB: f64 = 1_000_000_000.0;
+    let b = bytes as f64;
+    if b >= TB {
+        let tb = b / TB;
+        if total_style {
+            format!("{} To", format!("{tb:.1}").replace('.', ","))
+        } else {
+            format!("{} To", format!("{tb:.2}").replace('.', ","))
+        }
+    } else {
+        let gb = (b / GB).round() as u64;
+        format!("{gb} Go")
+    }
+}
+
+pub fn format_uptime(secs: u64) -> String {
+    let mins = secs / 60;
+    let hours = mins / 60;
+    let days = hours / 24;
+    if days > 0 {
+        format!("UP {days}j {:02}h", hours % 24)
+    } else {
+        format!("UP {:02}h {:02}m", hours, mins % 60)
     }
 }
 
@@ -286,6 +467,7 @@ pub fn format_fr_total_gib(value: f32) -> String {
 /// Source de métriques injectable pour isoler la collecte système des tests.
 pub trait MetricsSource: Send + Sync {
     fn sample(&self) -> MetricsSample;
+    fn invalidate_disks(&self) {}
 }
 
 /// Exécuteur d'actions système injectable pour garantir qu'aucun test n'exécute
@@ -303,6 +485,7 @@ struct ProbeCache {
     nvidia_available: Option<bool>,
     gpu: Option<(Instant, Option<GpuSnapshot>)>,
     network: Option<(Instant, NetworkSnapshot)>,
+    disks: Option<(Instant, Vec<DiskSnapshot>)>,
 }
 
 /// Adaptateur Linux réel : utilisé uniquement par le binaire en mode `Run`.
@@ -342,6 +525,11 @@ impl LiveMetrics {
     fn cached_network(&self, now: Instant) -> NetworkSnapshot {
         let mut cache = self.cache.lock().expect("metrics probe cache");
         cache.network_with(now, probe_network)
+    }
+
+    fn cached_disks(&self, now: Instant) -> Vec<DiskSnapshot> {
+        let mut cache = self.cache.lock().expect("metrics probe cache");
+        cache.disks_with(now, probe_disks)
     }
 }
 
@@ -384,9 +572,30 @@ impl ProbeCache {
         self.network = Some((now, fresh.clone()));
         fresh
     }
+
+    fn disks_with(
+        &mut self,
+        now: Instant,
+        mut probe: impl FnMut() -> Vec<DiskSnapshot>,
+    ) -> Vec<DiskSnapshot> {
+        if let Some((at, snapshot)) = &self.disks
+            && now.saturating_duration_since(*at) < DISK_PROBE_INTERVAL
+        {
+            return snapshot.clone();
+        }
+        let fresh = probe();
+        self.disks = Some((now, fresh.clone()));
+        fresh
+    }
 }
 
 impl MetricsSource for LiveMetrics {
+    fn invalidate_disks(&self) {
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.disks = None;
+        }
+    }
+
     fn sample(&self) -> MetricsSample {
         let (cpu, ram) = {
             let mut sys = self.sys.lock().expect("metrics system mutex");
@@ -440,16 +649,284 @@ impl MetricsSource for LiveMetrics {
         let now = Instant::now();
         let gpu = self.cached_gpu(now);
         let network = self.cached_network(now);
+        let disks = self.cached_disks(now);
+        let uptime = Some(format_uptime(System::uptime()));
         let audio = probe_audio();
 
         MetricsSample {
             cpu,
             ram,
             gpu,
+            disks,
+            uptime,
             network,
             audio,
         }
     }
+}
+
+fn is_pseudo_filesystem(fs: &str, mount: &str) -> bool {
+    const IGNORED_FS: &[&str] = &[
+        "tmpfs",
+        "devtmpfs",
+        "overlay",
+        "squashfs",
+        "proc",
+        "sysfs",
+        "efivarfs",
+        "ramfs",
+        "tracefs",
+        "debugfs",
+        "cgroup",
+        "cgroup2",
+        "fuse.portal",
+        "autofs",
+    ];
+    if IGNORED_FS
+        .iter()
+        .any(|ignored| fs.eq_ignore_ascii_case(ignored))
+    {
+        return true;
+    }
+    mount == "/boot"
+        || mount.starts_with("/boot/")
+        || mount == "/nix/store"
+        || (mount.starts_with("/run/") && !mount.starts_with("/run/media/"))
+        || mount.starts_with("/sys")
+        || mount.starts_with("/proc")
+        || mount.starts_with("/dev")
+}
+
+/// Déclenche le montage d'un point `x-systemd.automount` (à appeler dans une tâche bloquante).
+pub fn trigger_automount(mount: &str) -> Result<(), String> {
+    fs::read_dir(mount)
+        .map(|_| ())
+        .map_err(|e| format!("Montage {mount} : {e}"))
+}
+
+fn unescape_mount_field(raw: &str) -> String {
+    raw.replace("\\040", " ").replace("\\011", "\t")
+}
+
+fn parent_block_device(device: &str) -> &str {
+    if device.starts_with("nvme") || device.starts_with("mmcblk") {
+        if let Some((base, part)) = device.rsplit_once('p')
+            && !part.is_empty()
+            && part.bytes().all(|b| b.is_ascii_digit())
+        {
+            return base;
+        }
+        return device;
+    }
+    device.trim_end_matches(|c: char| c.is_ascii_digit())
+}
+
+fn resolve_block_device(spec: &str) -> Option<(String, sysinfo::DiskKind)> {
+    let path = if let Some(uuid) = spec.strip_prefix("UUID=") {
+        Path::new("/dev/disk/by-uuid").join(uuid)
+    } else if let Some(label) = spec.strip_prefix("LABEL=") {
+        Path::new("/dev/disk/by-label").join(label)
+    } else if let Some(part) = spec.strip_prefix("PARTUUID=") {
+        Path::new("/dev/disk/by-partuuid").join(part)
+    } else if spec.starts_with("/dev/") {
+        Path::new(spec).to_path_buf()
+    } else {
+        return None;
+    };
+    let canonical = fs::canonicalize(path).ok()?;
+    let device = canonical.file_name()?.to_string_lossy().into_owned();
+    let parent = parent_block_device(&device);
+    let kind = match fs::read_to_string(format!("/sys/block/{parent}/queue/rotational"))
+        .ok()
+        .as_deref()
+        .map(str::trim)
+    {
+        Some("0") => sysinfo::DiskKind::SSD,
+        Some("1") => sysinfo::DiskKind::HDD,
+        _ => sysinfo::DiskKind::Unknown(-1),
+    };
+    Some((device, kind))
+}
+
+fn parse_standby_autofs(
+    mounts_txt: &str,
+    fstab_txt: &str,
+    seen_mounts: &std::collections::BTreeSet<String>,
+    resolve_device: impl Fn(&str) -> Option<(String, sysinfo::DiskKind)>,
+) -> Vec<DiskSnapshot> {
+    let mut fstab_by_mount = std::collections::BTreeMap::new();
+    for line in fstab_txt.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let mut fields = trimmed.split_whitespace();
+        let (Some(spec), Some(mount), Some(fs_type)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let mount = unescape_mount_field(mount);
+        fstab_by_mount.insert(mount, (spec.to_owned(), fs_type.to_owned()));
+    }
+
+    let mut standby = Vec::new();
+    let mut seen_autofs = std::collections::BTreeSet::new();
+    for line in mounts_txt.lines() {
+        let mut fields = line.split_whitespace();
+        let (Some(_src), Some(raw_mount), Some(fs_type)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        if !fs_type.eq_ignore_ascii_case("autofs") {
+            continue;
+        }
+        let mount = unescape_mount_field(raw_mount);
+        if seen_mounts.contains(&mount) || !seen_autofs.insert(mount.clone()) {
+            continue;
+        }
+        let Some((spec, fstab_fs)) = fstab_by_mount.get(&mount) else {
+            continue;
+        };
+        if is_pseudo_filesystem(fstab_fs, &mount) {
+            continue;
+        }
+        let Some((device, kind)) = resolve_device(spec) else {
+            continue;
+        };
+        standby.push(DiskSnapshot {
+            label: infer_disk_label(&mount, &device, kind),
+            mount,
+            filesystem: fstab_fs.clone(),
+            device,
+            used_bytes: 0,
+            total_bytes: 0,
+            percent: 0.0,
+            primary: false,
+            mounted: false,
+        });
+    }
+    standby
+}
+
+fn infer_disk_label(mount: &str, device: &str, kind: sysinfo::DiskKind) -> String {
+    let media = if device.starts_with("nvme") {
+        "NVMe"
+    } else {
+        match kind {
+            sysinfo::DiskKind::SSD => "SSD",
+            sysinfo::DiskKind::HDD => "HDD",
+            sysinfo::DiskKind::Unknown(_) => "Disque",
+        }
+    };
+    let role = match mount {
+        "/" => "Système".to_owned(),
+        "/home" => "Données".to_owned(),
+        other => other
+            .rsplit('/')
+            .find(|s| !s.is_empty())
+            .map(|seg| {
+                let mut chars = seg.chars();
+                match chars.next() {
+                    Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                    None => "Volume".to_owned(),
+                }
+            })
+            .unwrap_or_else(|| "Volume".to_owned()),
+    };
+    format!("{media} {role}")
+}
+
+fn statvfs_space(mount: &str) -> Option<(u64, u64)> {
+    let st = rustix::fs::statvfs(mount).ok()?;
+    let unit = if st.f_frsize > 0 {
+        st.f_frsize
+    } else {
+        st.f_bsize
+    };
+    if unit == 0 || st.f_blocks == 0 {
+        return None;
+    }
+    let total = st.f_blocks.saturating_mul(unit);
+    let avail = st.f_bavail.saturating_mul(unit).min(total);
+    Some((total, avail))
+}
+
+fn probe_disks_from(
+    mounts_txt: &str,
+    fstab_txt: &str,
+    resolve_device: impl Fn(&str) -> Option<(String, sysinfo::DiskKind)>,
+    measure_space: impl Fn(&str) -> Option<(u64, u64)>,
+) -> Vec<DiskSnapshot> {
+    // Dernier montage réel non-autofs par point de montage (gère les montages empilés
+    // sur x-systemd.automount où la ligne autofs précède le vrai ext4/btrfs).
+    let mut real_mounts = std::collections::BTreeMap::new();
+    for line in mounts_txt.lines() {
+        let mut fields = line.split_whitespace();
+        let (Some(spec), Some(raw_mount), Some(fs_type)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let mount = unescape_mount_field(raw_mount);
+        if fs_type.eq_ignore_ascii_case("autofs") || is_pseudo_filesystem(fs_type, &mount) {
+            continue;
+        }
+        real_mounts.insert(mount, (spec.to_owned(), fs_type.to_owned()));
+    }
+
+    let mut seen_mounts = std::collections::BTreeSet::new();
+    let mut result = Vec::new();
+    for (mount, (spec, fs)) in real_mounts {
+        let Some((total, avail)) = measure_space(&mount) else {
+            continue;
+        };
+        if total == 0 {
+            continue;
+        }
+        seen_mounts.insert(mount.clone());
+        let used = total.saturating_sub(avail);
+        let percent = ((used as f64 / total as f64) * 100.0).clamp(0.0, 100.0) as f32;
+        let (device, kind) = resolve_device(&spec).unwrap_or_else(|| {
+            let short = spec.rsplit('/').next().unwrap_or(&spec).to_owned();
+            (short, sysinfo::DiskKind::Unknown(-1))
+        });
+        let primary = mount == "/";
+        result.push(DiskSnapshot {
+            label: infer_disk_label(&mount, &device, kind),
+            mount,
+            filesystem: fs,
+            device,
+            used_bytes: used,
+            total_bytes: total,
+            percent,
+            primary,
+            mounted: true,
+        });
+    }
+
+    result.extend(parse_standby_autofs(
+        mounts_txt,
+        fstab_txt,
+        &seen_mounts,
+        &resolve_device,
+    ));
+    result.sort_by(|a, b| {
+        b.primary
+            .cmp(&a.primary)
+            .then_with(|| b.mounted.cmp(&a.mounted))
+            .then_with(|| a.mount.cmp(&b.mount))
+    });
+    result
+}
+
+fn probe_disks() -> Vec<DiskSnapshot> {
+    let Ok(mounts_txt) = fs::read_to_string("/proc/mounts") else {
+        return Vec::new();
+    };
+    let fstab_txt = fs::read_to_string("/etc/fstab").unwrap_or_default();
+    probe_disks_from(&mounts_txt, &fstab_txt, resolve_block_device, statvfs_space)
 }
 
 fn pick_cpu_temperature(components: &Components) -> Option<f32> {
@@ -980,5 +1457,97 @@ mod tests {
             NetworkSnapshot::default()
         });
         assert_eq!(net_calls, 2);
+    }
+
+    #[test]
+    fn disk_snapshot_thresholds_segments_and_filtering() {
+        let fixture = SystemMetrics::realistic_fixture();
+        assert_eq!(fixture.disks.len(), 5);
+        assert_eq!(fixture.disks[0].mount, "/");
+        assert_eq!(fixture.disks[0].status(), DiskStatus::System);
+        assert_eq!(fixture.disks[0].filled_segments(22), 15);
+        assert_eq!(
+            fixture.disks[0].summary_line(),
+            "342 Go / 500 Go · 158 Go libres"
+        );
+        assert_eq!(fixture.disks[1].status(), DiskStatus::Warning);
+        assert_eq!(fixture.disks[1].filled_segments(22), 17);
+        assert_eq!(fixture.disks[2].status(), DiskStatus::Critical);
+        assert_eq!(fixture.disks[2].filled_segments(22), 20);
+        assert_eq!(
+            fixture.disks[2].summary_line(),
+            "1,84 To / 2,0 To · 160 Go libres"
+        );
+        assert_eq!(fixture.disks[3].status(), DiskStatus::Healthy);
+        assert_eq!(fixture.disks[3].filled_segments(22), 7);
+        assert!(is_pseudo_filesystem("tmpfs", "/run/user/1000"));
+        assert!(!is_pseudo_filesystem("vfat", "/run/media/monzey/BONSLY"));
+        assert!(is_pseudo_filesystem("ext4", "/boot"));
+        assert!(is_pseudo_filesystem("ext4", "/nix/store"));
+        assert!(!is_pseudo_filesystem("ext4", "/"));
+        assert!(!is_pseudo_filesystem("btrfs", "/mnt/games"));
+        assert_eq!(format_uptime(4 * 3600 + 18 * 60), "UP 04h 18m");
+
+        let mounts = "\
+systemd-1 /mnt/games autofs rw 0 0\n\
+systemd-1 /mnt/media autofs rw 0 0\n\
+systemd-1 /mnt/missing autofs rw 0 0\n\
+systemd-1 /proc/sys/fs/binfmt_misc autofs rw 0 0\n";
+        let fstab = "\
+/dev/disk/by-uuid/games /mnt/games ext4 nofail,x-systemd.automount 0 2\n\
+/dev/disk/by-uuid/media /mnt/media ext4 nofail,x-systemd.automount 0 2\n\
+/dev/disk/by-uuid/missing /mnt/missing ext4 nofail,x-systemd.automount 0 2\n";
+        let mut seen = std::collections::BTreeSet::new();
+        seen.insert("/mnt/games".to_owned());
+        let standby = parse_standby_autofs(mounts, fstab, &seen, |spec| match spec {
+            "/dev/disk/by-uuid/media" => Some(("sdc1".to_owned(), sysinfo::DiskKind::HDD)),
+            _ => None,
+        });
+        assert_eq!(standby.len(), 1);
+        assert_eq!(standby[0].mount, "/mnt/media");
+        assert_eq!(standby[0].label, "HDD Media");
+        assert_eq!(standby[0].status(), DiskStatus::Standby);
+        assert_eq!(standby[0].filled_segments(22), 0);
+        assert_eq!(standby[0].summary_line(), "Cliquer pour monter");
+        assert_eq!(standby[0].fs_line(), "ext4 · sdc1");
+
+        // Montage réel empilé après autofs : doit apparaître monté (et jamais rester EN VEILLE)
+        // tandis que /mnt/misc (autofs seul) reste EN VEILLE sans appeler statvfs dessus.
+        let stacked_mounts = "\
+/dev/nvme0n1p2 / ext4 rw 0 0\n\
+systemd-1 /mnt/media autofs rw 0 0\n\
+systemd-1 /mnt/misc autofs rw 0 0\n\
+/dev/sdc1 /mnt/media ext4 rw 0 0\n";
+        let stacked_fstab = "\
+/dev/disk/by-uuid/media /mnt/media ext4 nofail,x-systemd.automount 0 2\n\
+/dev/disk/by-uuid/misc /mnt/misc ext4 nofail,x-systemd.automount 0 2\n";
+        let probed = probe_disks_from(
+            stacked_mounts,
+            stacked_fstab,
+            |spec| match spec {
+                "/dev/nvme0n1p2" => Some(("nvme0n1p2".into(), sysinfo::DiskKind::SSD)),
+                "/dev/sdc1" | "/dev/disk/by-uuid/media" => {
+                    Some(("sdc1".into(), sysinfo::DiskKind::HDD))
+                }
+                "/dev/disk/by-uuid/misc" => Some(("sda1".into(), sysinfo::DiskKind::SSD)),
+                _ => None,
+            },
+            |mount| match mount {
+                "/" => Some((500_000_000_000, 160_000_000_000)),
+                "/mnt/media" => Some((1_000_000_000_000, 800_000_000_000)),
+                other => panic!("statvfs ne doit jamais toucher un autofs non monté : {other}"),
+            },
+        );
+        assert_eq!(probed.len(), 3);
+        assert_eq!(probed[0].mount, "/");
+        assert!(probed[0].mounted);
+        assert_eq!(probed[1].mount, "/mnt/media");
+        assert!(probed[1].mounted);
+        assert_eq!(probed[1].filesystem, "ext4");
+        assert_eq!(probed[1].device, "sdc1");
+        assert_eq!(probed[1].status(), DiskStatus::Healthy);
+        assert_eq!(probed[2].mount, "/mnt/misc");
+        assert!(!probed[2].mounted);
+        assert_eq!(probed[2].status(), DiskStatus::Standby);
     }
 }

@@ -8,6 +8,7 @@ pub enum Icon {
     Cpu,
     Ram,
     Gpu,
+    Disk,
     Ethernet,
     Wifi,
     WifiOff,
@@ -26,6 +27,7 @@ pub const ALL: &[Icon] = &[
     Icon::Cpu,
     Icon::Ram,
     Icon::Gpu,
+    Icon::Disk,
     Icon::Ethernet,
     Icon::Wifi,
     Icon::WifiOff,
@@ -133,6 +135,19 @@ impl Icon {
                 );
                 g.stroke(CYAN, &[(23., 13.), (27., 13.)]);
                 g.stroke(CYAN, &[(23., 17.), (27., 17.)]);
+            }
+            Self::Disk => {
+                g.outline(
+                    WHITE,
+                    &[(4., 6.), (25., 6.), (28., 10.), (28., 26.), (4., 26.)],
+                );
+                g.stroke_width(WHITE, &[(4., 19.), (28., 19.)], 2.4);
+                g.fill(CYAN, &[(8., 15.5), (11.5, 10.), (23.5, 10.), (20., 15.5)]);
+                g.stroke_width(STEEL, &[(8., 22.8), (15., 22.8)], 2.4);
+                g.fill(
+                    MINT,
+                    &[(20., 21.4), (24.5, 21.4), (23.5, 24.2), (19., 24.2)],
+                );
             }
             Self::Ethernet => {
                 g.outline(

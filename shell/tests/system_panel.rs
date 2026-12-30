@@ -89,6 +89,7 @@ fn system_panel_displays_fake_metrics_and_handles_audio_and_session_actions() {
             volume: 64,
             muted: false,
         },
+        ..Default::default()
     });
     let mut metrics = SystemMetrics::default();
     for _ in 0..5 {
@@ -164,7 +165,7 @@ fn system_panel_displays_fake_metrics_and_handles_audio_and_session_actions() {
         1920.,
         1080.,
     );
-    ui_confirm_cancel.find("Confirmer").unwrap();
+    ui_confirm_cancel.find("CONFIRMER").unwrap();
     ui_confirm_cancel
         .click(selector::id("session-lock"))
         .unwrap();
@@ -185,7 +186,7 @@ fn system_panel_displays_fake_metrics_and_handles_audio_and_session_actions() {
         1920.,
         1080.,
     );
-    ui_confirm_ok.find("Confirmer").unwrap();
+    ui_confirm_ok.find("CONFIRMER").unwrap();
     ui_confirm_ok
         .click(selector::id("session-poweroff"))
         .unwrap();

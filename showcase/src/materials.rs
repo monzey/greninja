@@ -24,6 +24,8 @@ pub const NAMES: &[&str] = &[
     "SweepRule",
     "Pips",
     "EdgeHint",
+    "Disk",
+    "DiskBar",
 ];
 
 impl Catalog {
@@ -42,7 +44,10 @@ impl Catalog {
             },
             1 => Metric,
             2 => Strip,
-            3 => Wedge { lit },
+            3 => Wedge {
+                lit,
+                remaining: None,
+            },
             4 => Selectable {
                 selected,
                 activating: lit == 1.,
@@ -96,6 +101,14 @@ impl Catalog {
                 visibility: 1.,
                 progress: t,
                 sep_x: Some(-36.),
+            },
+            21 => Disk {
+                critical: selected,
+                seed: 1. + s.index,
+            },
+            22 => DiskBar {
+                filled: ((lit * 22.).round() as u8).min(22),
+                total: 22,
             },
             _ => unreachable!(),
         }

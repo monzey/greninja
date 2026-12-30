@@ -672,6 +672,120 @@ impl Catalog {
                         )),
                     )
                 }
+                15 => {
+                    let sample: std::collections::VecDeque<f32> = [
+                        32., 25., 26., 56., 27., 36., 38., 39., 29., 38., 33., 38., 19., 35., 17.,
+                        27., 35., 24., 9., 12., 7., 21., 17., 12., 14., 15., 20., 29., 29., 53.,
+                        26., 43., 46., 42., 41., 42., 26., 31., 21., 32., 25., 23., 28., 26.,
+                    ]
+                    .into_iter()
+                    .collect();
+                    for (idx, (label_name, color)) in
+                        [("CPU", d.accent), ("RAM", d.text), ("GPU", d.cool)]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        let rev = if d.reduced {
+                            1.
+                        } else {
+                            curve_reveal(time, idx)
+                        };
+                        scene = scene.push(
+                            row![
+                                text(label_name)
+                                    .font(d.display_font)
+                                    .size(24)
+                                    .color(color)
+                                    .width(54),
+                                greninja_ui::icon_raster::metric_graph_revealed(
+                                    &sample,
+                                    color,
+                                    1.,
+                                    380.,
+                                    76.,
+                                    1.,
+                                    44,
+                                    rev,
+                                    f32::from(self.settings.active),
+                                    f32::from(self.settings.active),
+                                ),
+                                text(format!("{:.0}%", rev * 100.)).font(d.mono_font),
+                            ]
+                            .spacing(12)
+                            .align_y(iced::Center),
+                        );
+                    }
+                }
+                16 => {
+                    for (idx, (mount, pct, tone, critical)) in [
+                        ("/", 68_u8, d.accent, false),
+                        ("/home", 78, d.warn, false),
+                        ("/mnt/games", 92, d.error, true),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let alpha = if d.reduced {
+                            1.
+                        } else {
+                            entrance(true, time, 3 + idx)
+                        };
+                        let seg = if d.reduced {
+                            1.
+                        } else {
+                            disk_segment_reveal(time, idx, 10)
+                        };
+                        let filled = ((f32::from(pct) / 100.) * 22.).round() as u8;
+                        let bar = PlateProgram {
+                            color: tone,
+                            s: 1.,
+                            inset: 0.,
+                            line: 0.,
+                            alpha,
+                            border: seg,
+                            slice: 0.,
+                            edge: 0.,
+                            brightness: 1.,
+                            active: false,
+                            mode: Mode::DiskBar { filled, total: 22 },
+                        };
+                        let card = PlateProgram {
+                            color: tone,
+                            s: 1.,
+                            inset: 10.,
+                            line: if self.settings.active && idx == 0 {
+                                4.
+                            } else {
+                                2.
+                            },
+                            alpha,
+                            border: f32::from(self.settings.active && idx == 0),
+                            slice: 0.,
+                            edge: 0.,
+                            brightness: 1.,
+                            active: critical,
+                            mode: Mode::Disk {
+                                critical,
+                                seed: idx as f32 + 1.,
+                            },
+                        };
+                        scene = scene.push(
+                            row![
+                                greninja_ui::icons::Icon::Disk.image(22.).opacity(alpha),
+                                text(mount).font(d.mono_font).width(108),
+                                shader(card).width(150).height(52),
+                                shader(bar).width(220).height(16),
+                                text(format!("{pct}% · {filled}/22")).font(d.mono_font),
+                            ]
+                            .spacing(10)
+                            .align_y(iced::Center),
+                        );
+                    }
+                    let scroll = look_ahead_scroll(0., 2, 538., 534., 1680., 990., 0.78, 0.65);
+                    scene = scene.push(
+                        text(format!("Look-ahead disque #2 → {scroll:.0} px")).font(d.mono_font),
+                    );
+                }
                 _ => unreachable!(),
             }
             return scene.into();

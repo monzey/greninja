@@ -365,13 +365,15 @@ fn metric_curves_keep_the_latest_sample_on_the_right() {
     let view = iced::widget::column![graph(&[]), graph(&[0.]), graph(&[0., 100.])];
     let shot = support::render(view.into(), 128., 144., 1., None);
     let brightness = |x: usize, y: usize| shot.rgba[(y * 128 + x) * 4];
-    assert_eq!(brightness(124, 44), 0);
-    assert_eq!(brightness(84, 48 + 44), 0);
-    assert!(brightness(124, 48 + 44) > 200);
-    // The two samples occupy only the final interval, joined at half height.
-    assert_eq!(brightness(64, 96 + 24), 0);
-    assert!(brightness(104, 96 + 24) > 150);
-    assert!(brightness(124, 96 + 4) > 200);
+    // Row 0 (empty): blank on the right.
+    assert_eq!(brightness(122, 39), 0);
+    // Row 1 (single 0% sample): square terminal marker on the bottom-right, blank on the left.
+    assert!(brightness(60, 48 + 39) < 80);
+    assert!(brightness(122, 48 + 39) > 200);
+    // Row 2 ([0%, 100%]): occupies only the final interval, rising from bottom to top-right.
+    assert!(brightness(40, 96 + 24) < 80);
+    assert!(brightness(102, 96 + 25) > 150);
+    assert!(brightness(122, 96 + 11) > 200);
 }
 
 #[test]
@@ -546,4 +548,261 @@ fn system_gpu_smoke() {
             .iter()
             .any(|p| p[1] > 200 && p[2] > 200)
     );
+}
+
+fn save_candidate_png(dir: &std::path::Path, file: &str, shot: &iced::window::Screenshot) {
+    let mut png = png::Encoder::new(
+        std::fs::File::create(dir.join(file)).unwrap(),
+        shot.size.width,
+        shot.size.height,
+    );
+    png.set_color(png::ColorType::Rgba);
+    png.set_depth(png::BitDepth::Eight);
+    png.set_compression(png::Compression::Fastest);
+    png.write_header()
+        .unwrap()
+        .write_image_data(&shot.rgba)
+        .unwrap();
+}
+
+fn render_system_cutout_states(gpu_aa: bool, prefix: &str) {
+    use greninja::{media::Player, system::SessionAction};
+    use std::time::{Duration, Instant};
+
+    let mut design = Design::brand().unwrap();
+    design.reduced = false;
+    design.gpu_aa = gpu_aa;
+    let clock = Clock {
+        label: "08:38".into(),
+        date: "samedi 26 décembre 2026".into(),
+    };
+    let playing = Player {
+        title: "Ligne de nuit".into(),
+        artist: "Ondée · Milotic OST".into(),
+        playing: true,
+        toggle: true,
+        previous: true,
+        next: true,
+        seek: true,
+        position: Some(96_000_000),
+        duration: Some(244_000_000),
+        track: Some("/track/1".into()),
+        ..Player::default()
+    };
+    let mut paused = playing.clone();
+    paused.playing = false;
+
+    let metrics = SystemMetrics::realistic_fixture();
+    let mut muted_metrics = metrics.clone();
+    muted_metrics.audio.muted = true;
+
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/visual-candidates");
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let mut base_state = overview_state();
+    base_state.panel = Some((1, Edge::Top));
+    let start = Instant::now();
+    let settled = start + Duration::from_millis(600);
+
+    // 1. Default (settled)
+    let mut m_default = panel::Motion::default();
+    m_default.sync(&base_state, false, start);
+    m_default.sync(&base_state, false, settled);
+    assert!(!m_default.running());
+    let shot_default = support::render(
+        panel::system_view(
+            "GARDEVOIR",
+            &clock,
+            &design,
+            &metrics,
+            None,
+            None,
+            &m_default,
+            Some(&playing),
+            1.,
+        ),
+        1920.,
+        1080.,
+        1.,
+        None,
+    );
+    save_candidate_png(&dir, &format!("{prefix}-default.png"), &shot_default);
+
+    // 2. Enter mid-flight (t = 95ms : cards sliding + curves drawing + disk bars filling, exact handoff snapshot)
+    let mut m_enter = panel::Motion::default();
+    m_enter.sync(&base_state, false, start);
+    m_enter.sync(&base_state, false, start + Duration::from_millis(95));
+    assert!(m_enter.running());
+    let shot_enter = support::render(
+        panel::system_view(
+            "GARDEVOIR",
+            &clock,
+            &design,
+            &metrics,
+            None,
+            None,
+            &m_enter,
+            Some(&playing),
+            1.,
+        ),
+        1920.,
+        1080.,
+        1.,
+        None,
+    );
+    assert_ne!(shot_default.rgba, shot_enter.rgba);
+    save_candidate_png(&dir, &format!("{prefix}-enter-mid.png"), &shot_enter);
+
+    // 3. Hover CPU (lift -14px, 4px cyan border, 31deg marks, crisp curve without glow)
+    let mut s_cpu = overview_state();
+    s_cpu.panel = Some((1, Edge::Top));
+    let mut m_cpu = m_default.clone();
+    s_cpu.focused_metric = Some(0);
+    m_cpu.sync(&s_cpu, false, settled + Duration::from_millis(10));
+    m_cpu.sync(&s_cpu, false, settled + Duration::from_millis(390));
+    let shot_cpu = support::render(
+        panel::system_view(
+            "GARDEVOIR",
+            &clock,
+            &design,
+            &metrics,
+            None,
+            None,
+            &m_cpu,
+            Some(&playing),
+            1.,
+        ),
+        1920.,
+        1080.,
+        1.,
+        None,
+    );
+    assert_ne!(shot_default.rgba, shot_cpu.rgba);
+    save_candidate_png(&dir, &format!("{prefix}-hover-cpu.png"), &shot_cpu);
+
+    // 4. Hover /mnt/games (look-ahead scroll 200ms CURVE)
+    let track = panel::DisksTrack::new(1920., 1080., metrics.disks.len());
+    let mut s_disk = overview_state();
+    s_disk.panel = Some((1, Edge::Top));
+    s_disk.focused_disk = Some(2);
+    s_disk.ensure_disks_look_ahead(&track);
+    let mut m_disk = m_default.clone();
+    m_disk.sync(&s_disk, false, settled + Duration::from_millis(10));
+    m_disk.sync(&s_disk, false, settled + Duration::from_millis(390));
+    let shot_disk = support::render(
+        panel::system_view(
+            "GARDEVOIR",
+            &clock,
+            &design,
+            &metrics,
+            None,
+            None,
+            &m_disk,
+            Some(&playing),
+            1.,
+        ),
+        1920.,
+        1080.,
+        1.,
+        None,
+    );
+    assert_ne!(shot_default.rgba, shot_disk.rgba);
+    save_candidate_png(&dir, &format!("{prefix}-hover-disk-games.png"), &shot_disk);
+
+    // 5. Hover /mnt/archive (look-ahead reveals /mnt/backup)
+    s_disk.focused_disk = Some(3);
+    s_disk.ensure_disks_look_ahead(&track);
+    m_disk.sync(&s_disk, false, settled + Duration::from_millis(400));
+    m_disk.sync(&s_disk, false, settled + Duration::from_millis(790));
+    let shot_archive = support::render(
+        panel::system_view(
+            "GARDEVOIR",
+            &clock,
+            &design,
+            &metrics,
+            None,
+            None,
+            &m_disk,
+            Some(&playing),
+            1.,
+        ),
+        1920.,
+        1080.,
+        1.,
+        None,
+    );
+    assert_ne!(shot_disk.rgba, shot_archive.rgba);
+    save_candidate_png(
+        &dir,
+        &format!("{prefix}-hover-disk-archive.png"),
+        &shot_archive,
+    );
+
+    // 6. Controls active (muted + paused media + poweroff confirm)
+    let shot_controls = support::render(
+        panel::system_view(
+            "GARDEVOIR",
+            &clock,
+            &design,
+            &muted_metrics,
+            Some(SessionAction::PowerOff),
+            None,
+            &m_default,
+            Some(&paused),
+            0.72,
+        ),
+        1920.,
+        1080.,
+        1.,
+        None,
+    );
+    save_candidate_png(
+        &dir,
+        &format!("{prefix}-controls-active.png"),
+        &shot_controls,
+    );
+
+    // 7. Reduced motion + 200% scale check
+    let mut reduced_design = design.clone();
+    reduced_design.reduced = true;
+    reduced_design.set_device_scale(2.0);
+    let mut m_reduced = panel::Motion::default();
+    m_reduced.sync(&base_state, true, start);
+    assert!(!m_reduced.running());
+    let shot_200 = support::render(
+        panel::system_view(
+            "GARDEVOIR",
+            &clock,
+            &reduced_design,
+            &metrics,
+            None,
+            None,
+            &m_reduced,
+            Some(&playing),
+            1.,
+        ),
+        960.,
+        540.,
+        2.,
+        None,
+    );
+    assert_eq!(shot_200.size, iced::Size::new(1920, 1080));
+    save_candidate_png(&dir, &format!("{prefix}-reduced-200.png"), &shot_200);
+}
+
+#[test]
+fn system_cutout_visual() {
+    if support::isolated("system_cutout_visual") {
+        return;
+    }
+    render_system_cutout_states(false, "system-cutout-cpu");
+}
+
+#[test]
+#[ignore = "requires a Vulkan adapter (software is sufficient)"]
+fn system_cutout_gpu_visual() {
+    if support::isolated_backend("system_cutout_gpu_visual", "wgpu") {
+        return;
+    }
+    render_system_cutout_states(true, "system-cutout-gpu");
 }
