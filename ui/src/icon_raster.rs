@@ -5,7 +5,10 @@
 //! `image::Handle` keyed by `(source, px)`. Opacity is applied on GPU
 //! via `image::Image::opacity`, so fade animations never invalidate the cache.
 
-use iced::{Color, Element, Length, widget::image};
+use iced::{
+    Color, Element, Length,
+    widget::{container, image, pin, scrollable, stack},
+};
 use std::{
     collections::{HashMap, VecDeque},
     hash::{Hash, Hasher},
@@ -17,7 +20,8 @@ use tiny_skia::{
 };
 
 const ICON_CACHE_CAP: usize = 256;
-const GRAPH_CACHE_CAP: usize = 32;
+const GRAPH_CACHE_CAP: usize = 16;
+const GRID_CACHE_CAP: usize = 8;
 
 #[derive(Hash, PartialEq, Eq, Clone, Copy)]
 struct IconCacheKey {
@@ -35,15 +39,22 @@ static ICON_CACHE: LazyLock<Mutex<HashMap<IconCacheKey, image::Handle>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[derive(Hash, PartialEq, Eq, Clone, Copy)]
+struct GridCacheKey {
+    w_px: u32,
+    h_px: u32,
+    scale_q: u32,
+}
+
+static GRID_CACHE: LazyLock<Mutex<HashMap<GridCacheKey, image::Handle>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+#[derive(Hash, PartialEq, Eq, Clone, Copy)]
 struct GraphCacheKey {
     w_px: u32,
     h_px: u32,
     rgb: [u8; 3],
     slots: usize,
     scale_q: u32,
-    reveal_q: u16,
-    zoom_q: u8,
-    filter_q: u8,
     values_hash: u64,
 }
 
@@ -204,9 +215,9 @@ pub fn metric_graph_widget<'a, M: 'a>(
 }
 
 /// Courbe système All-Out Cutout : segments nets (LineJoin::Miter, zéro glow),
-/// grille pointillée 25/50/75, aire dégradée (vers transparent), point terminal carré,
-/// révélation horizontale synchronisée `reveal`, et pistes continues `zoom` (1 -> 1.028)
-/// et `filter` (contraste/luminosité) au survol.
+/// grille pointillée 25/50/75 mise en cache statiquement, aire dégradée (vers transparent),
+/// point terminal carré. Les pistes `reveal`, `zoom` (1 -> 1.028) et `filter` sont appliquées
+/// 100 % côté GPU (clip + scale + opacity) sans jamais re-rastériser ni ré-uploader de texture.
 #[allow(clippy::too_many_arguments)]
 pub fn metric_graph_revealed<'a, M: 'a>(
     values: &VecDeque<f32>,
@@ -226,17 +237,38 @@ pub fn metric_graph_revealed<'a, M: 'a>(
             .height(Length::Fixed(height.max(0.0)))
             .into();
     }
-    let scale = 2.0_f32;
+    let scale = 1.5_f32;
     let w_px = (width * scale).ceil().clamp(2.0, 1024.0) as u32;
     let h_px = (height * scale).ceil().clamp(2.0, 512.0) as u32;
     let rgb = rgb8(color);
     let reveal_clamped = reveal.clamp(0.0, 1.0);
     let zoom_clamped = zoom.clamp(0.0, 1.0);
     let filter_clamped = filter.clamp(0.0, 1.0);
-    let reveal_q = (reveal_clamped * 200.0).round() as u16;
-    let zoom_q = (zoom_clamped * 50.0).round() as u8;
-    let filter_q = (filter_clamped * 50.0).round() as u8;
     let scale_q = (s * 100.0).round().max(1.0) as u32;
+
+    let grid_key = GridCacheKey {
+        w_px,
+        h_px,
+        scale_q,
+    };
+    let grid_handle = if let Some(cached) = GRID_CACHE
+        .lock()
+        .ok()
+        .and_then(|c| c.get(&grid_key).cloned())
+    {
+        cached
+    } else {
+        let mut pm = Pixmap::new(w_px, h_px).expect("non-zero grid pixmap");
+        draw_grid(&mut pm, s * scale);
+        let handle = pixmap_to_handle(&pm);
+        if let Ok(mut cache) = GRID_CACHE.lock() {
+            if cache.len() >= GRID_CACHE_CAP {
+                cache.clear();
+            }
+            cache.insert(grid_key, handle.clone());
+        }
+        handle
+    };
 
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for &v in values {
@@ -249,76 +281,101 @@ pub fn metric_graph_revealed<'a, M: 'a>(
         rgb,
         slots,
         scale_q,
-        reveal_q,
-        zoom_q,
-        filter_q,
         values_hash: hasher.finish(),
     };
 
-    let handle = if let Some(cached) = GRAPH_CACHE.lock().ok().and_then(|c| c.get(&key).cloned()) {
-        cached
-    } else {
-        let mut pm = Pixmap::new(w_px, h_px).expect("non-zero graph pixmap");
-        draw_curve(
-            &mut pm,
-            values,
-            slots,
-            s * scale,
-            rgb,
-            reveal_clamped,
-            zoom_clamped,
-            filter_clamped,
-        );
-        let mut rgba = Vec::with_capacity(pm.data().len());
-        for pixel in pm.pixels() {
-            let c = pixel.demultiply();
-            rgba.extend_from_slice(&[c.red(), c.green(), c.blue(), pixel.alpha()]);
-        }
-        let handle = image::Handle::from_rgba(w_px, h_px, rgba);
-        if let Ok(mut cache) = GRAPH_CACHE.lock() {
-            if cache.len() >= GRAPH_CACHE_CAP {
-                cache.clear();
+    let curve_handle =
+        if let Some(cached) = GRAPH_CACHE.lock().ok().and_then(|c| c.get(&key).cloned()) {
+            cached
+        } else {
+            let mut pm = Pixmap::new(w_px, h_px).expect("non-zero graph pixmap");
+            draw_curve(&mut pm, values, slots, s * scale, rgb);
+            let handle = pixmap_to_handle(&pm);
+            if let Ok(mut cache) = GRAPH_CACHE.lock() {
+                if cache.len() >= GRAPH_CACHE_CAP {
+                    cache.clear();
+                }
+                cache.insert(key, handle.clone());
             }
-            cache.insert(key, handle.clone());
+            handle
+        };
+
+    let z = 1.0 + 0.028 * zoom_clamped;
+    let draw_w = width * z;
+    let draw_h = height * z;
+    let grid_opacity = (alpha * (0.86 + 0.14 * filter_clamped)).clamp(0.0, 1.0);
+    let curve_opacity = (alpha * (0.92 + 0.08 * filter_clamped)).clamp(0.0, 1.0);
+
+    let grid_layer: Element<'a, M> = image(grid_handle)
+        .width(Length::Fixed(draw_w))
+        .height(Length::Fixed(draw_h))
+        .opacity(grid_opacity)
+        .into();
+
+    let curve_layer: Element<'a, M> = if reveal_clamped <= 0.001 {
+        iced::widget::Space::new()
+            .width(Length::Fixed(0.0))
+            .height(Length::Fixed(draw_h))
+            .into()
+    } else {
+        let img = image(curve_handle)
+            .width(Length::Fixed(draw_w))
+            .height(Length::Fixed(draw_h))
+            .opacity(curve_opacity);
+        if reveal_clamped >= 0.999 {
+            img.into()
+        } else {
+            scrollable(img)
+                .direction(scrollable::Direction::Horizontal(
+                    scrollable::Scrollbar::hidden(),
+                ))
+                .width(Length::Fixed((draw_w * reveal_clamped).max(0.0)))
+                .height(Length::Fixed(draw_h))
+                .into()
         }
-        handle
     };
 
-    image(handle)
+    let content = stack![grid_layer, curve_layer]
+        .width(Length::Fixed(draw_w))
+        .height(Length::Fixed(draw_h));
+
+    if zoom_clamped <= 0.001 {
+        content.into()
+    } else {
+        container(
+            pin(content)
+                .x((width - draw_w) * 0.5)
+                .y((height - draw_h) * 0.5),
+        )
         .width(Length::Fixed(width))
         .height(Length::Fixed(height))
-        .opacity(alpha.clamp(0.0, 1.0))
+        .clip(true)
         .into()
+    }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn draw_curve(
-    pm: &mut Pixmap,
-    values: &VecDeque<f32>,
-    slots: usize,
-    px_scale: f32,
-    rgb: [u8; 3],
-    reveal: f32,
-    zoom: f32,
-    filter: f32,
-) {
+fn pixmap_to_handle(pm: &Pixmap) -> image::Handle {
+    let mut rgba = Vec::with_capacity(pm.data().len());
+    for pixel in pm.pixels() {
+        let c = pixel.demultiply();
+        rgba.extend_from_slice(&[c.red(), c.green(), c.blue(), pixel.alpha()]);
+    }
+    image::Handle::from_rgba(pm.width(), pm.height(), rgba)
+}
+
+fn draw_grid(pm: &mut Pixmap, px_scale: f32) {
     let w = pm.width() as f32;
     let h = pm.height() as f32;
     let pad_top = (14.0 * px_scale).min(h * 0.22);
     let pad_bot = (10.0 * px_scale).min(h * 0.18);
     let pad_right = (6.0 * px_scale).min(w * 0.08);
     let pad_left = 2.0 * px_scale;
-    let plot_w = (w - pad_left - pad_right).max(1.0);
     let span_y = (h - pad_top - pad_bot).max(1.0);
     let y_of = |value: f32| h - pad_bot - (value.clamp(0., 100.) / 100.) * span_y;
-    let z = 1.0 + 0.028 * zoom;
-    let cx = w * 0.5;
-    let cy = h * 0.5;
-    let transform = Transform::from_translate(cx * (1.0 - z), cy * (1.0 - z)).pre_scale(z, z);
+    let transform = Transform::identity();
 
-    // 1. Grille horizontale discrète 25 / 50 / 75 (pointillés 4 / 4, #7192AB à 28%)
     let mut grid_paint = Paint::default();
-    grid_paint.set_color_rgba8(0x71, 0x92, 0xab, (72.0 + 24.0 * filter).round() as u8);
+    grid_paint.set_color_rgba8(0x71, 0x92, 0xab, 78);
     grid_paint.anti_alias = true;
     let grid_stroke = Stroke {
         width: (1.0 * px_scale).max(1.0),
@@ -334,23 +391,25 @@ fn draw_curve(
             pm.stroke_path(&path, &grid_paint, &grid_stroke, transform, None);
         }
     }
+}
 
-    if reveal <= 0.001 {
-        return;
-    }
+fn draw_curve(pm: &mut Pixmap, values: &VecDeque<f32>, slots: usize, px_scale: f32, rgb: [u8; 3]) {
+    let w = pm.width() as f32;
+    let h = pm.height() as f32;
+    let pad_top = (14.0 * px_scale).min(h * 0.22);
+    let pad_bot = (10.0 * px_scale).min(h * 0.18);
+    let pad_right = (6.0 * px_scale).min(w * 0.08);
+    let pad_left = 2.0 * px_scale;
+    let plot_w = (w - pad_left - pad_right).max(1.0);
+    let span_y = (h - pad_top - pad_bot).max(1.0);
+    let y_of = |value: f32| h - pad_bot - (value.clamp(0., 100.) / 100.) * span_y;
+    let transform = Transform::identity();
 
     let step = plot_w / (slots.max(values.len()) - 1).max(1) as f32;
     let last_x = pad_left + plot_w;
     let start_x = last_x - step * (values.len() - 1) as f32;
-    let clip_right = pad_left + plot_w * reveal + 4.0 * px_scale;
 
-    let mut mask = tiny_skia::Mask::new(pm.width(), pm.height()).expect("curve reveal mask");
-    if let Some(clip_rect) = Rect::from_xywh(0.0, 0.0, clip_right.clamp(1.0, w), h) {
-        let clip_path = PathBuilder::from_rect(clip_rect);
-        mask.fill_path(&clip_path, FillRule::Winding, false, Transform::identity());
-    }
-
-    // 2. Tracé anguleux net (LineJoin::Miter, aucun glow ni flou) + aire dégradée
+    // 1. Tracé anguleux net (LineJoin::Miter, aucun glow ni flou) + aire dégradée
     let mut path = PathBuilder::new();
     let mut last_y = y_of(values[0]);
     path.move_to(start_x, last_y);
@@ -360,42 +419,23 @@ fn draw_curve(
         path.line_to(x, last_y);
     }
 
-    let mix_u8 = |a: u8, b: u8, t: f32| -> u8 {
-        (f32::from(a) + (f32::from(b) - f32::from(a)) * t)
-            .round()
-            .clamp(0.0, 255.0) as u8
-    };
-    let line_rgb = [
-        mix_u8(rgb[0], 255, 0.14 * filter),
-        mix_u8(rgb[1], 255, 0.14 * filter),
-        mix_u8(rgb[2], 255, 0.14 * filter),
-    ];
-
     if values.len() > 1 {
         let curve = path.clone().finish().expect("at least two readings");
         let base_y = (h - 4.0 * px_scale).max(pad_top);
         path.line_to(last_x, base_y);
         path.line_to(start_x, base_y);
         path.close();
-        let top_a = (84.0 + 28.0 * filter).round() as u8;
-        let mid_a = (20.0 + 8.0 * filter).round() as u8;
         if let Some(area) = path.finish()
             && let Some(shader) = LinearGradient::new(
                 Point::from_xy(0., pad_top),
                 Point::from_xy(0., base_y),
                 vec![
-                    GradientStop::new(
-                        0.,
-                        tiny_skia::Color::from_rgba8(line_rgb[0], line_rgb[1], line_rgb[2], top_a),
-                    ),
+                    GradientStop::new(0., tiny_skia::Color::from_rgba8(rgb[0], rgb[1], rgb[2], 88)),
                     GradientStop::new(
                         0.72,
-                        tiny_skia::Color::from_rgba8(line_rgb[0], line_rgb[1], line_rgb[2], mid_a),
+                        tiny_skia::Color::from_rgba8(rgb[0], rgb[1], rgb[2], 22),
                     ),
-                    GradientStop::new(
-                        1.,
-                        tiny_skia::Color::from_rgba8(line_rgb[0], line_rgb[1], line_rgb[2], 0),
-                    ),
+                    GradientStop::new(1., tiny_skia::Color::from_rgba8(rgb[0], rgb[1], rgb[2], 0)),
                 ],
                 SpreadMode::Pad,
                 transform,
@@ -406,46 +446,36 @@ fn draw_curve(
                 anti_alias: true,
                 ..Paint::default()
             };
-            pm.fill_path(&area, &fill, FillRule::Winding, transform, Some(&mask));
+            pm.fill_path(&area, &fill, FillRule::Winding, transform, None);
         }
         let mut line_paint = Paint::default();
-        line_paint.set_color_rgba8(line_rgb[0], line_rgb[1], line_rgb[2], 255);
+        line_paint.set_color_rgba8(rgb[0], rgb[1], rgb[2], 255);
         line_paint.anti_alias = true;
         let stroke = Stroke {
-            width: (2.6 + 0.6 * filter) * px_scale,
+            width: 2.7 * px_scale,
             line_cap: LineCap::Square,
             line_join: LineJoin::Miter,
             ..Stroke::default()
         };
-        pm.stroke_path(&curve, &line_paint, &stroke, transform, Some(&mask));
+        pm.stroke_path(&curve, &line_paint, &stroke, transform, None);
     }
 
-    // 3. Point terminal carré (7×7 #EEFAFF + bordure #030B17, accentué en continu au focus)
-    if reveal >= 0.85 {
-        let pop = ((reveal - 0.85) / 0.15).clamp(0.0, 1.0);
-        let side = 7.0 * px_scale * pop * (1.0 + 0.42 * filter);
-        if let Some(dot_rect) =
-            Rect::from_xywh(last_x - side * 0.5, last_y - side * 0.5, side, side)
-        {
-            let dot_path = PathBuilder::from_rect(dot_rect);
-            let mut dot_fill = Paint::default();
-            dot_fill.set_color_rgba8(
-                mix_u8(0xee, 0x45, filter),
-                mix_u8(0xfa, 0xfa, filter),
-                mix_u8(0xff, 0xff, filter),
-                255,
-            );
-            dot_fill.anti_alias = true;
-            pm.fill_path(&dot_path, &dot_fill, FillRule::Winding, transform, None);
+    // 2. Point terminal carré (7×7 #EEFAFF + bordure #030B17)
+    let side = 7.0 * px_scale;
+    if let Some(dot_rect) = Rect::from_xywh(last_x - side * 0.5, last_y - side * 0.5, side, side) {
+        let dot_path = PathBuilder::from_rect(dot_rect);
+        let mut dot_fill = Paint::default();
+        dot_fill.set_color_rgba8(0xee, 0xfa, 0xff, 255);
+        dot_fill.anti_alias = true;
+        pm.fill_path(&dot_path, &dot_fill, FillRule::Winding, transform, None);
 
-            let mut dot_ink = Paint::default();
-            dot_ink.set_color_rgba8(0x03, 0x0b, 0x17, 255);
-            dot_ink.anti_alias = true;
-            let dot_stroke = Stroke {
-                width: (1.5 * px_scale).max(1.0),
-                ..Stroke::default()
-            };
-            pm.stroke_path(&dot_path, &dot_ink, &dot_stroke, transform, None);
-        }
+        let mut dot_ink = Paint::default();
+        dot_ink.set_color_rgba8(0x03, 0x0b, 0x17, 255);
+        dot_ink.anti_alias = true;
+        let dot_stroke = Stroke {
+            width: (1.5 * px_scale).max(1.0),
+            ..Stroke::default()
+        };
+        pm.stroke_path(&dot_path, &dot_ink, &dot_stroke, transform, None);
     }
 }

@@ -80,30 +80,33 @@ fn paint_metric(p: vec2f, alpha: f32) -> vec4f {
         out = over(out, dia_col, cov_stroke(d_dia * unit, 2.1 * scale) * (0.68 + 0.28 * border) * lower_cov * fill_cov * alpha);
 
         // 6. Zigzag seam polyline + entrance blade trace + focus dual-layer lightning
-        let d_zig = sd_fold_zigzag_norm(q, span_w, yL, yR) * unit;
-        let zig_w = mix(2.2, 3.2, border) * scale;
-        let seam_col = mix(steel_rim, cyan, border);
-        let trace_mask = select(1.0, smoothstep(u_x - 0.14, u_x + 0.02, t_in * 1.16), entering);
-        let enter_flash = select(0.0, 1.0 - smoothstep(0.65, 0.995, t_in), entering);
-        let zig_rgb = mix(seam_col, vec3f(1.0), enter_flash * 0.85);
-        out = over(
-            out,
-            zig_rgb,
-            cov_fill(d_zig - zig_w * 0.5) * (0.62 + 0.34 * border + 0.30 * enter_flash) * trace_mask * fill_cov * alpha,
-        );
-        if entering && t_in > 0.01 && t_in < 0.995 {
-            let tip = t_in * 1.14 - 0.07;
-            let tip_band = max(0.0, 1.0 - abs(u_x - tip) / 0.24);
-            out = over(out, cyan, cov_fill(d_zig - zig_w * 2.6) * tip_band * 0.55 * fill_cov * alpha);
-            out = over(out, vec3f(1.0), cov_fill(d_zig - zig_w * 1.15) * tip_band * 0.98 * fill_cov * alpha);
-        }
-        if edge_t > 0.001 && edge_t < 0.999 {
-            let g_t = pow(edge_t, 1.15);
-            let head = g_t * 1.24 - 0.12;
-            let band = max(0.0, 1.0 - abs(u_x - head) / 0.24);
-            let fade = 1.0 - g_t * 0.72;
-            out = over(out, cyan, cov_fill(d_zig - zig_w * 2.8) * band * fade * 0.65 * fill_cov * alpha);
-            out = over(out, vec3f(1.0), cov_fill(d_zig - zig_w * 1.15) * band * fade * 0.98 * fill_cov * alpha);
+        // Early-out outside the narrow zigzag band (skips 7x sd_seg on ~80% of card pixels)
+        if q.y >= yR - 30.0 && q.y <= yL + 30.0 {
+            let d_zig = sd_fold_zigzag_norm(q, span_w, yL, yR) * unit;
+            let zig_w = mix(2.2, 3.2, border) * scale;
+            let seam_col = mix(steel_rim, cyan, border);
+            let trace_mask = select(1.0, smoothstep(u_x - 0.14, u_x + 0.02, t_in * 1.16), entering);
+            let enter_flash = select(0.0, 1.0 - smoothstep(0.65, 0.995, t_in), entering);
+            let zig_rgb = mix(seam_col, vec3f(1.0), enter_flash * 0.85);
+            out = over(
+                out,
+                zig_rgb,
+                cov_fill(d_zig - zig_w * 0.5) * (0.62 + 0.34 * border + 0.30 * enter_flash) * trace_mask * fill_cov * alpha,
+            );
+            if entering && t_in > 0.01 && t_in < 0.995 {
+                let tip = t_in * 1.14 - 0.07;
+                let tip_band = max(0.0, 1.0 - abs(u_x - tip) / 0.24);
+                out = over(out, cyan, cov_fill(d_zig - zig_w * 2.6) * tip_band * 0.55 * fill_cov * alpha);
+                out = over(out, vec3f(1.0), cov_fill(d_zig - zig_w * 1.15) * tip_band * 0.98 * fill_cov * alpha);
+            }
+            if edge_t > 0.001 && edge_t < 0.999 {
+                let g_t = pow(edge_t, 1.15);
+                let head = g_t * 1.24 - 0.12;
+                let band = max(0.0, 1.0 - abs(u_x - head) / 0.24);
+                let fade = 1.0 - g_t * 0.72;
+                out = over(out, cyan, cov_fill(d_zig - zig_w * 2.8) * band * fade * 0.65 * fill_cov * alpha);
+                out = over(out, vec3f(1.0), cov_fill(d_zig - zig_w * 1.15) * band * fade * 0.98 * fill_cov * alpha);
+            }
         }
     }
 
@@ -142,68 +145,72 @@ fn paint_disk(p: vec2f, alpha: f32) -> vec4f {
             out = over(out, tint, cw * fill_cov * alpha);
         }
 
-        // Right-side compact All-Out Cutout corner shard (mirrors disk-svg in prototype-source.html)
+        // Right-side compact All-Out Cutout corner shard (early-out outside bottom-right corner)
         let iso_h = inner_h / unit;
         let qx = (p.x - right_at_y) / unit;
         let qy = (p.y - inset) / unit;
-        let entering = alpha < 0.999;
-        let t_in = select(1.0, pow(smoothstep(0.50, 0.999, alpha), 1.3), entering);
-        let wedge_pulse = select(0.0, -7.0 * clamp(edge_t * (1.0 - edge_t) * 4.0, 0.0, 1.0), edge_t > 0.001 && edge_t < 0.999);
+        if qx >= -96.0 && qy >= iso_h - 68.0 {
+            let entering = alpha < 0.999;
+            let t_in = select(1.0, pow(smoothstep(0.50, 0.999, alpha), 1.3), entering);
+            let wedge_pulse = select(0.0, -7.0 * clamp(edge_t * (1.0 - edge_t) * 4.0, 0.0, 1.0), edge_t > 0.001 && edge_t < 0.999);
 
-        // Paper-lift dark ink shift on focus (-5, -4) kept below the 22-segment gauge
-        let ink_dx = mix(0.0, -5.0, border);
-        let ink_dy = mix(0.0, -4.0, border);
-        let seam_x = mix(-80.0, -46.0, clamp((iso_h - qy) / 52.0, 0.0, 1.0));
-        let d_ink = max((iso_h - 56.0) - (qy - ink_dy), (seam_x - 6.0) - (qx - ink_dx));
-        out = over(out, ink, cov_fill(d_ink * unit) * 0.78 * fill_cov * alpha);
+            // Paper-lift dark ink shift on focus (-5, -4) kept below the 22-segment gauge
+            let ink_dx = mix(0.0, -5.0, border);
+            let ink_dy = mix(0.0, -4.0, border);
+            let seam_x = mix(-80.0, -46.0, clamp((iso_h - qy) / 52.0, 0.0, 1.0));
+            let d_ink = max((iso_h - 56.0) - (qy - ink_dy), (seam_x - 6.0) - (qx - ink_dx));
+            out = over(out, ink, cov_fill(d_ink * unit) * 0.78 * fill_cov * alpha);
 
-        let d_s2 = max((iso_h - 54.0) - qy, seam_x - qx);
-        out = over(out, shard_dark, cov_fill(d_s2 * unit) * 0.96 * fill_cov * alpha);
+            let d_s2 = max((iso_h - 54.0) - qy, seam_x - qx);
+            out = over(out, shard_dark, cov_fill(d_s2 * unit) * 0.96 * fill_cov * alpha);
 
-        let s1_x = mix(-54.0, -30.0, clamp((iso_h - qy) / 44.0, 0.0, 1.0));
-        let d_s1 = max((iso_h - 44.0) - qy, s1_x - qx);
-        out = over(out, shard_light, cov_fill(d_s1 * unit) * 0.96 * fill_cov * alpha);
+            let s1_x = mix(-54.0, -30.0, clamp((iso_h - qy) / 44.0, 0.0, 1.0));
+            let d_s1 = max((iso_h - 44.0) - qy, s1_x - qx);
+            out = over(out, shard_light, cov_fill(d_s1 * unit) * 0.96 * fill_cov * alpha);
 
-        // Disk-only accents (omitted when seed < 0, e.g. player card, so 1:36 / 4:04 stays clean)
-        if u.mode.y >= 0.0 {
-            let d_acc = max((iso_h - 32.0) - qy, (-36.0 + wedge_pulse - (iso_h - qy) * 1.05) - qx);
-            out = over(out, tint, cov_fill(d_acc * unit) * (0.06 + 0.08 * border) * fill_cov * alpha);
+            // Disk-only accents (omitted when seed < 0, e.g. player card, so 1:36 / 4:04 stays clean)
+            if u.mode.y >= 0.0 {
+                let d_acc = max((iso_h - 32.0) - qy, (-36.0 + wedge_pulse - (iso_h - qy) * 1.05) - qx);
+                out = over(out, tint, cov_fill(d_acc * unit) * (0.06 + 0.08 * border) * fill_cov * alpha);
 
-            // Hollow diamond (+26deg->0deg enter, +15deg & 1.123x focus)
-            let rel = vec2f(qx, qy) - vec2f(-38.0, iso_h - 26.0);
-            let ang = mix(0.0, 0.2618, border) + select(0.0, (1.0 - t_in) * 0.45, entering);
-            let ca = cos(ang);
-            let sa = sin(ang);
-            let rr = vec2f(rel.x * ca - rel.y * sa, rel.x * sa + rel.y * ca);
-            let dia_r = mix(9.0, 10.1, border);
-            let d_dia = (abs(rr.x) / 1.12 + abs(rr.y)) - dia_r;
-            out = over(out, ink, cov_fill(d_dia * unit) * 0.88 * fill_cov * alpha);
-            out = over(out, tint, cov_stroke(d_dia * unit, 1.9 * scale) * 0.90 * fill_cov * alpha);
+                // Hollow diamond (+26deg->0deg enter, +15deg & 1.123x focus)
+                let rel = vec2f(qx, qy) - vec2f(-38.0, iso_h - 26.0);
+                let ang = mix(0.0, 0.2618, border) + select(0.0, (1.0 - t_in) * 0.45, entering);
+                let ca = cos(ang);
+                let sa = sin(ang);
+                let rr = vec2f(rel.x * ca - rel.y * sa, rel.x * sa + rel.y * ca);
+                let dia_r = mix(9.0, 10.1, border);
+                let d_dia = (abs(rr.x) / 1.12 + abs(rr.y)) - dia_r;
+                out = over(out, ink, cov_fill(d_dia * unit) * 0.88 * fill_cov * alpha);
+                out = over(out, tint, cov_stroke(d_dia * unit, 1.9 * scale) * 0.90 * fill_cov * alpha);
 
-            // Seam polyline + focus lightning (stayed below the 22-segment bar)
-            let p0 = vec2f(-80.0, iso_h);
-            let p1 = vec2f(-60.0, iso_h - 24.0);
-            let p2 = vec2f(-66.0, iso_h - 32.0);
-            let p3 = vec2f(-46.0, iso_h - 46.0);
-            let p4 = vec2f(0.0, iso_h - 52.0);
-            var d_zig = sd_seg(vec2f(qx, qy), p0, p1);
-            d_zig = min(d_zig, sd_seg(vec2f(qx, qy), p1, p2));
-            d_zig = min(d_zig, sd_seg(vec2f(qx, qy), p2, p3));
-            d_zig = min(d_zig, sd_seg(vec2f(qx, qy), p3, p4));
-            d_zig = d_zig * unit;
-            let zig_w = mix(1.8, 2.6, border) * scale;
-            let u_zig = clamp((qx + 80.0) / 80.0, 0.0, 1.0);
-            out = over(out, tint, cov_fill(d_zig - zig_w * 0.5) * (0.48 + 0.36 * border) * fill_cov * alpha);
-            if edge_t > 0.001 && edge_t < 0.999 {
-                let g_t = pow(edge_t, 1.15);
-                let head = g_t * 1.24 - 0.12;
-                let band = max(0.0, 1.0 - abs(u_zig - head) / 0.28);
-                let fade = 1.0 - g_t * 0.72;
-                out = over(out, tint, cov_fill(d_zig - zig_w * 2.8) * band * fade * 0.65 * fill_cov * alpha);
-                out = over(out, vec3f(1.0), cov_fill(d_zig - zig_w * 1.15) * band * fade * 0.98 * fill_cov * alpha);
+                // Seam polyline + focus lightning (stayed below the 22-segment bar)
+                let p0 = vec2f(-80.0, iso_h);
+                let p1 = vec2f(-60.0, iso_h - 24.0);
+                let p2 = vec2f(-66.0, iso_h - 32.0);
+                let p3 = vec2f(-46.0, iso_h - 46.0);
+                let p4 = vec2f(0.0, iso_h - 52.0);
+                var d_zig = sd_seg(vec2f(qx, qy), p0, p1);
+                d_zig = min(d_zig, sd_seg(vec2f(qx, qy), p1, p2));
+                d_zig = min(d_zig, sd_seg(vec2f(qx, qy), p2, p3));
+                d_zig = min(d_zig, sd_seg(vec2f(qx, qy), p3, p4));
+                d_zig = d_zig * unit;
+                let zig_w = mix(1.8, 2.6, border) * scale;
+                let u_zig = clamp((qx + 80.0) / 80.0, 0.0, 1.0);
+                out = over(out, tint, cov_fill(d_zig - zig_w * 0.5) * (0.48 + 0.36 * border) * fill_cov * alpha);
+                if edge_t > 0.001 && edge_t < 0.999 {
+                    let g_t = pow(edge_t, 1.15);
+                    let head = g_t * 1.24 - 0.12;
+                    let band = max(0.0, 1.0 - abs(u_zig - head) / 0.28);
+                    let fade = 1.0 - g_t * 0.72;
+                    out = over(out, tint, cov_fill(d_zig - zig_w * 2.8) * band * fade * 0.65 * fill_cov * alpha);
+                    out = over(out, vec3f(1.0), cov_fill(d_zig - zig_w * 1.15) * band * fade * 0.98 * fill_cov * alpha);
+                }
             }
+        }
 
-            // 4px left skewed tone accent bar
+        // 4px left skewed tone accent bar (outside corner bounding box)
+        if u.mode.y >= 0.0 {
             let dx_left = p.x - left_at_y;
             let d_lbar = max(-dx_left * COS7, (dx_left - 4.0 * scale) * COS7);
             out = over(out, tint, cov_fill(d_lbar) * fill_cov * alpha);

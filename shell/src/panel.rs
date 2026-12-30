@@ -2409,35 +2409,42 @@ struct ObliqueSlash {
 }
 
 impl canvas::Program<Message> for ObliqueSlash {
-    type State = ();
+    type State = CachedCanvas<([u32; 4], [u32; 4], [u32; 4], u32)>;
     fn draw(
         &self,
-        _: &(),
+        cache: &Self::State,
         renderer: &iced::Renderer,
         _: &iced::Theme,
         bounds: iced::Rectangle,
         _: iced::mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let h = bounds.height;
-        let lean = h * 16_f32.to_radians().tan();
-        let w = (3. * self.s).max(1.5);
-        let x0 = (bounds.width - lean - w) * 0.5;
-        let make = |dx: f32, dy: f32| {
-            canvas::Path::new(|p| {
-                p.move_to(Point::new(x0 + lean + dx, dy));
-                p.line_to(Point::new(x0 + lean + w + dx, dy));
-                p.line_to(Point::new(x0 + w + dx, h + dy));
-                p.line_to(Point::new(x0 + dx, h + dy));
-                p.close();
-            })
-        };
-        frame.fill(&make(-3. * self.s, 3. * self.s), self.ink);
-        let grad = canvas::gradient::Linear::new(Point::ORIGIN, Point::new(0., h))
-            .add_stop(0., self.accent)
-            .add_stop(1., self.steel);
-        frame.fill(&make(0., 0.), grad);
-        vec![frame.into_geometry()]
+        let key = (
+            color_key(self.accent),
+            color_key(self.steel),
+            color_key(self.ink),
+            self.s.to_bits(),
+        );
+        let geom = cache.draw(key, renderer, bounds.size(), |frame| {
+            let h = bounds.height;
+            let lean = h * 16_f32.to_radians().tan();
+            let w = (3. * self.s).max(1.5);
+            let x0 = (bounds.width - lean - w) * 0.5;
+            let make = |dx: f32, dy: f32| {
+                canvas::Path::new(|p| {
+                    p.move_to(Point::new(x0 + lean + dx, dy));
+                    p.line_to(Point::new(x0 + lean + w + dx, dy));
+                    p.line_to(Point::new(x0 + w + dx, h + dy));
+                    p.line_to(Point::new(x0 + dx, h + dy));
+                    p.close();
+                })
+            };
+            frame.fill(&make(-3. * self.s, 3. * self.s), self.ink);
+            let grad = canvas::gradient::Linear::new(Point::ORIGIN, Point::new(0., h))
+                .add_stop(0., self.accent)
+                .add_stop(1., self.steel);
+            frame.fill(&make(0., 0.), grad);
+        });
+        vec![geom]
     }
 }
 
@@ -3159,41 +3166,50 @@ struct SkewCoverFrame {
 }
 
 impl canvas::Program<Message> for SkewCoverFrame {
-    type State = ();
+    type State = CachedCanvas<(bool, [u32; 4], [u32; 4], [u32; 4], u32, u32)>;
     fn draw(
         &self,
-        _: &(),
+        cache: &Self::State,
         renderer: &iced::Renderer,
         _: &iced::Theme,
         bounds: iced::Rectangle,
         _: iced::mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let h = (bounds.height - self.pad).max(1.);
-        let w = (bounds.width - self.pad).max(1.);
-        let lean = h * LEAN;
-        let x0 = self.pad;
-        let make = |dx: f32, dy: f32| {
-            canvas::Path::new(|p| {
-                p.move_to(Point::new(x0 + lean + dx, dy));
-                p.line_to(Point::new(x0 + w + dx, dy));
-                p.line_to(Point::new(x0 + w - lean + dx, h + dy));
-                p.line_to(Point::new(x0 + dx, h + dy));
-                p.close();
-            })
-        };
-        if self.fill_bg {
-            frame.fill(&make(-3. * self.s, 3. * self.s), self.ink);
-            frame.fill(&make(0., 0.), self.bg);
-        } else {
-            frame.stroke(
-                &make(0., 0.),
-                canvas::Stroke::default()
-                    .with_color(self.border)
-                    .with_width((2. * self.s).max(1.5)),
-            );
-        }
-        vec![frame.into_geometry()]
+        let key = (
+            self.fill_bg,
+            color_key(self.border),
+            color_key(self.bg),
+            color_key(self.ink),
+            self.pad.to_bits(),
+            self.s.to_bits(),
+        );
+        let geom = cache.draw(key, renderer, bounds.size(), |frame| {
+            let h = (bounds.height - self.pad).max(1.);
+            let w = (bounds.width - self.pad).max(1.);
+            let lean = h * LEAN;
+            let x0 = self.pad;
+            let make = |dx: f32, dy: f32| {
+                canvas::Path::new(|p| {
+                    p.move_to(Point::new(x0 + lean + dx, dy));
+                    p.line_to(Point::new(x0 + w + dx, dy));
+                    p.line_to(Point::new(x0 + w - lean + dx, h + dy));
+                    p.line_to(Point::new(x0 + dx, h + dy));
+                    p.close();
+                })
+            };
+            if self.fill_bg {
+                frame.fill(&make(-3. * self.s, 3. * self.s), self.ink);
+                frame.fill(&make(0., 0.), self.bg);
+            } else {
+                frame.stroke(
+                    &make(0., 0.),
+                    canvas::Stroke::default()
+                        .with_color(self.border)
+                        .with_width((2. * self.s).max(1.5)),
+                );
+            }
+        });
+        vec![geom]
     }
 }
 

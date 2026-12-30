@@ -976,11 +976,14 @@ impl SystemExecutor for LiveExecutor {
         let (program, args) = action.command_spec();
         if matches!(action, SessionAction::Lock) {
             let exe = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from(program));
-            Command::new(&exe)
+            let mut child = Command::new(&exe)
                 .args(args)
                 .spawn()
-                .map(|_| ())
-                .map_err(|e| format!("{} : {e}", exe.display()))
+                .map_err(|e| format!("{} : {e}", exe.display()))?;
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            Ok(())
         } else {
             run_status(program, args)
         }
