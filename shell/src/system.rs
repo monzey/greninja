@@ -220,15 +220,35 @@ pub struct SystemMetrics {
 
 impl SystemMetrics {
     pub fn push(&mut self, sample: MetricsSample) {
-        if let Some(cpu) = &sample.cpu {
-            push_history(&mut self.cpu_history, cpu.percent);
-        }
-        if let Some(ram) = &sample.ram {
-            push_history(&mut self.ram_history, ram.percent);
-        }
-        if let Some(gpu) = &sample.gpu {
-            push_history(&mut self.gpu_history, gpu.percent);
-        }
+        let _ = self.push_tracked(sample);
+    }
+
+    /// Met à jour les métriques et renvoie pour `[CPU, RAM, GPU]` la valeur précédente
+    /// ainsi que l'échantillon éventuellement évincé à gauche lorsque l'historique était plein.
+    pub fn push_tracked(&mut self, sample: MetricsSample) -> [Option<(f32, Option<f32>)>; 3] {
+        let track = |history: &mut VecDeque<f32>, next: Option<f32>| {
+            let next = next?;
+            let prev = history.back().copied();
+            let dropped = (history.len() >= HISTORY_LEN)
+                .then(|| history.front().copied())
+                .flatten();
+            push_history(history, next);
+            prev.map(|p| (p, dropped))
+        };
+        let updates = [
+            track(
+                &mut self.cpu_history,
+                sample.cpu.as_ref().map(|c| c.percent),
+            ),
+            track(
+                &mut self.ram_history,
+                sample.ram.as_ref().map(|r| r.percent),
+            ),
+            track(
+                &mut self.gpu_history,
+                sample.gpu.as_ref().map(|g| g.percent),
+            ),
+        ];
         self.cpu = sample.cpu;
         self.ram = sample.ram;
         self.gpu = sample.gpu;
@@ -240,6 +260,7 @@ impl SystemMetrics {
         }
         self.network = sample.network;
         self.audio = sample.audio;
+        updates
     }
 
     pub fn cpu_subtitle(&self) -> String {

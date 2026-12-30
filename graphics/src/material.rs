@@ -37,9 +37,7 @@ pub enum Material<C = [f32; 4]> {
         progress: Option<f32>,
     },
     StripedBanner,
-    Veil {
-        variant: u8,
-    },
+    Veil,
     ActionFill {
         level: f32,
     },
@@ -152,7 +150,7 @@ impl<C: Copy> Material<C> {
                 ],
             ),
             Self::StripedBanner => (13.0, 0.0, 0.0, [0.0; 4]),
-            Self::Veil { variant } => (14.0, f32::from(variant), 0.0, [0.0; 4]),
+            Self::Veil => (14.0, 0.0, 0.0, [0.0; 4]),
             Self::ActionFill { level } => (15.0, level, 0.0, [0.0; 4]),
             Self::Progress { elapsed, steel } => (16.0, f32::from(elapsed), 0.0, rgba(steel)),
             Self::Arrow {

@@ -1,12 +1,124 @@
 //! Surfaces sans état. Le parent fournit les phases animées et superpose le contenu.
 use crate::{
     chrome::{LEAN, TAN_MARKS as TAN31},
+    ligne,
     tokens::{CARD_BLEED, CARD_HEIGHT, Design},
 };
+use greninja_tokens::veil as veil_tokens;
 use iced::{
-    Color, Element, Point, Rectangle, Size, Vector,
-    widget::{Canvas, canvas},
+    Color, Element,
+    Length::Fill,
+    Point, Rectangle, Size, Vector,
+    widget::{Canvas, canvas, mouse_area, stack},
 };
+
+/// Voile sombre unifié avec trame halftone 6 px (GPU `Material::Veil` ou repli logiciel).
+pub fn panel_veil<'a, M: 'a>(d: &Design, alpha: f32) -> Element<'a, M> {
+    if d.gpu_aa {
+        iced::widget::shader::Shader::new(crate::plate_shader::PlateProgram {
+            color: Color::TRANSPARENT,
+            s: 1.0,
+            inset: 0.0,
+            line: 0.0,
+            alpha,
+            border: 0.0,
+            slice: 0.0,
+            edge: 0.0,
+            brightness: 1.0,
+            active: false,
+            mode: crate::plate_shader::Mode::Veil,
+        })
+        .width(Fill)
+        .height(Fill)
+        .into()
+    } else {
+        Canvas::new(PanelVeil(alpha))
+            .width(Fill)
+            .height(Fill)
+            .into()
+    }
+}
+
+/// Fond unifié de tous les panneaux : ville en mode Cover, pluie GPU optionnelle
+/// (désactivée en mouvement réduit) et voile sombre avec trame de pointillés.
+pub fn panel_backdrop<'a, M: Clone + 'a>(
+    d: &Design,
+    alpha: f32,
+    rain: Option<(f32, f32)>,
+) -> iced::widget::Stack<'a, M> {
+    let wall = iced::widget::image(ligne::city())
+        .content_fit(iced::ContentFit::Cover)
+        .opacity(alpha)
+        .width(Fill)
+        .height(Fill);
+    let mut scene = stack![wall].width(Fill).height(Fill);
+    if let Some((rain_time, pulse)) = rain
+        && ligne::shown(d.reduced)
+    {
+        let rain = ligne::Rain::from_design(d, rain_time, pulse);
+        scene = scene.push(
+            iced::widget::shader::Shader::new(rain)
+                .width(Fill)
+                .height(Fill),
+        );
+    }
+    scene.push(mouse_area(panel_veil(d, alpha)).interaction(iced::mouse::Interaction::None))
+}
+
+struct PanelVeil(f32);
+
+#[derive(Default)]
+struct PanelVeilCache {
+    cache: canvas::Cache,
+    vis: std::cell::Cell<u32>,
+}
+
+impl<M> canvas::Program<M> for PanelVeil {
+    type State = PanelVeilCache;
+
+    fn draw(
+        &self,
+        state: &PanelVeilCache,
+        renderer: &iced::Renderer,
+        _: &iced::Theme,
+        bounds: Rectangle,
+        _: iced::mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let vis = self.0.clamp(0.0, 1.0);
+        if vis <= 0.0 {
+            return Vec::new();
+        }
+        let bits = vis.to_bits();
+        if state.vis.get() != bits {
+            state.cache.clear();
+            state.vis.set(bits);
+        }
+        let geom = state.cache.draw(renderer, bounds.size(), |frame| {
+            let w = bounds.width;
+            let h = bounds.height;
+            let axis = Vector::new(veil_tokens::COS20, veil_tokens::SIN20);
+            let half = axis * ((w * axis.x + h * axis.y) / 2.0);
+            let center = Point::new(w / 2.0, h / 2.0);
+            let rgba = |rgb: [u8; 3], a: f32| {
+                Color::from_rgba8(rgb[0], rgb[1], rgb[2], (a * vis).clamp(0.0, 1.0))
+            };
+            let gradient = canvas::gradient::Linear::new(center - half, center + half)
+                .add_stop(0.0, rgba(veil_tokens::DARK_RGB, veil_tokens::A0))
+                .add_stop(
+                    veil_tokens::MID_STOP,
+                    rgba(veil_tokens::MID_RGB, veil_tokens::A1),
+                )
+                .add_stop(1.0, rgba(veil_tokens::MID_RGB, veil_tokens::A2));
+            frame.fill_rectangle(Point::ORIGIN, bounds.size(), gradient);
+            frame.draw_image(
+                Rectangle::with_size(bounds.size()),
+                iced::advanced::image::Image::new(crate::halftone::halftone_dots(bounds.size()))
+                    .opacity(vis),
+            );
+        });
+        vec![geom]
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct SelectableCard {

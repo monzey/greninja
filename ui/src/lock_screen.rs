@@ -4,7 +4,6 @@ use crate::lock_motion::*;
 use crate::{
     chrome::{LEAN, STANDARD as CURVE, TAN_MARKS as TAN31},
     icon_raster::{self, fill_path, push_arc, push_line, stroke_path},
-    ligne,
     motion::cubic,
     plate_shader::{Mode as PlateMode, PlateProgram},
     tokens::Design,
@@ -14,8 +13,8 @@ use iced::{
     Length::{self, Fill},
     Padding, Point, Rectangle, Shadow, Size, Vector,
     widget::{
-        Canvas, Space, canvas, column, container, image, mouse_area, responsive, row,
-        shader::Shader, stack, text, text_input,
+        Canvas, Space, canvas, column, container, mouse_area, responsive, row, shader::Shader,
+        stack, text, text_input,
     },
 };
 use tiny_skia::{LineCap, LineJoin, PathBuilder, Pixmap, Transform};
@@ -237,35 +236,7 @@ fn build_view(
     let (field_alpha, field_dy) = state.motion.field_pose(state.reduced);
     let (footer_alpha, footer_dy) = state.motion.footer_pose(state.reduced);
 
-    // 1. Fond illustré + voile de contraste + halftone 6 px (fondu entrée/sortie)
-    let bg = image(ligne::city())
-        .content_fit(iced::ContentFit::Cover)
-        .width(Fill)
-        .height(Fill)
-        .opacity(backdrop_alpha);
-
-    let veil: Element<'static, LockMessage> = if d.gpu_aa {
-        Shader::new(plate(
-            ACCENT,
-            s,
-            0.0,
-            0.0,
-            backdrop_alpha,
-            PlateMode::Veil { variant: 3 },
-        ))
-        .width(Fill)
-        .height(Fill)
-        .into()
-    } else {
-        Canvas::new(LockVeilCanvas {
-            s,
-            alpha: backdrop_alpha,
-        })
-        .width(Fill)
-        .height(Fill)
-        .into()
-    };
-
+    // 1. Fond unifié de panneau (ville + voile sombre + halftone 6 px)
     // Ancrage central absolu (zéro layout shift)
     let field_w = (size.width * 0.46).min(720.0 * s);
     let field_h = 96.0 * s;
@@ -280,7 +251,7 @@ fn build_view(
         .align_x(Alignment::Center)
         .align_y(Alignment::End);
 
-    let mut layers = stack![bg, veil, clock_layer];
+    let mut layers = crate::surfaces::panel_backdrop(d, backdrop_alpha, None).push(clock_layer);
 
     if primary {
         // 3. Dalle de saisie centrée, secousse horizontale `lockShake` + entrée/sortie verticale
@@ -1311,58 +1282,6 @@ impl canvas::Program<LockMessage> for FieldSlashCanvas {
             .add_stop(0.48, self.tone.scale_alpha(self.opacity))
             .add_stop(0.76, Color::TRANSPARENT);
         frame.fill_rectangle(Point::ORIGIN, bounds.size(), grad);
-        vec![frame.into_geometry()]
-    }
-}
-
-struct LockVeilCanvas {
-    s: f32,
-    alpha: f32,
-}
-
-impl canvas::Program<LockMessage> for LockVeilCanvas {
-    type State = ();
-
-    fn draw(
-        &self,
-        _: &(),
-        renderer: &iced::Renderer,
-        _: &iced::Theme,
-        bounds: Rectangle,
-        _: iced::mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        if self.alpha <= 0.0 {
-            return vec![];
-        }
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let w = bounds.width;
-        let h = bounds.height;
-        let a = self.alpha;
-        let base = canvas::gradient::Linear::new(Point::new(0.0, 0.0), Point::new(0.0, h))
-            .add_stop(0.0, INK.scale_alpha(0.86 * a))
-            .add_stop(
-                0.35,
-                Color::from_rgba(4.0 / 255.0, 15.0 / 255.0, 28.0 / 255.0, 0.78 * a),
-            )
-            .add_stop(
-                0.68,
-                Color::from_rgba(4.0 / 255.0, 15.0 / 255.0, 28.0 / 255.0, 0.78 * a),
-            )
-            .add_stop(1.0, INK.scale_alpha(0.90 * a));
-        frame.fill_rectangle(Point::ORIGIN, bounds.size(), base);
-
-        let step = (6.0 * self.s).max(4.0);
-        let dot = (1.5 * self.s).max(1.0);
-        let dot_color = Color::from_rgba(122.0 / 255.0, 206.0 / 255.0, 232.0 / 255.0, 0.12 * a);
-        let mut y = 3.0;
-        while y < h {
-            let mut x = 3.0;
-            while x < w {
-                frame.fill_rectangle(Point::new(x, y), Size::new(dot, dot), dot_color);
-                x += step;
-            }
-            y += step;
-        }
         vec![frame.into_geometry()]
     }
 }

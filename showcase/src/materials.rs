@@ -70,9 +70,7 @@ impl Catalog {
                 progress: selected.then_some(t),
             },
             12 => StripedBanner,
-            13 => Veil {
-                variant: index as u8,
-            },
+            13 => Veil,
             14 => ActionFill { level: lit },
             15 => Progress {
                 elapsed: (lit * 100.) as u8,

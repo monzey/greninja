@@ -377,6 +377,54 @@ fn metric_curves_keep_the_latest_sample_on_the_right() {
 }
 
 #[test]
+fn metric_curve_update_and_focus_animate_between_states() {
+    if support::isolated("metric_curve_update_and_focus_animate_between_states") {
+        return;
+    }
+    use greninja::icon_raster::{CurveState, metric_graph_animated};
+    let series: std::collections::VecDeque<f32> = [22., 34., 28., 46., 30., 78.].into();
+    let render = |state: CurveState| {
+        support::render(
+            metric_graph_animated::<()>(
+                &series,
+                iced::color!(0x45faff),
+                1.,
+                360.,
+                98.,
+                1.,
+                6,
+                state,
+            ),
+            360.,
+            98.,
+            1.,
+            None,
+        )
+        .rgba
+    };
+    let start = render(CurveState {
+        update: 0.0,
+        dropped: Some(15.),
+        ..CurveState::default()
+    });
+    let mid = render(CurveState {
+        update: 0.45,
+        dropped: Some(15.),
+        ..CurveState::default()
+    });
+    let end = render(CurveState::default());
+    let focused = render(CurveState {
+        focus: 1.0,
+        filter: 1.0,
+        zoom: 1.0,
+        ..CurveState::default()
+    });
+    assert_ne!(start, mid, "curve did not animate from start to mid-update");
+    assert_ne!(mid, end, "curve did not settle from mid-update to final");
+    assert_ne!(end, focused, "focus state did not update curve marker");
+}
+
+#[test]
 fn system_input_sheet() {
     if support::isolated("system_input_sheet") {
         return;

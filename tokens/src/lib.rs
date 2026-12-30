@@ -348,3 +348,22 @@ pub mod loader {
 
 pub const CARD_HEIGHT: f32 = 78.;
 pub const CARD_BLEED: f32 = 12.;
+
+/// Paramètres du voile et de la trame halftone partagés par tous les panneaux
+/// (GPU `tokens/plate.wgsl` et repli logiciel).
+pub mod veil {
+    pub const COS20: f32 = 0.939_692_6;
+    pub const SIN20: f32 = 0.34202014;
+    pub const MID_STOP: f32 = 0.58;
+    pub const DARK_RGB: [u8; 3] = [3, 10, 20];
+    pub const MID_RGB: [u8; 3] = [6, 17, 29];
+    pub const A0: f32 = 253.0 / 255.0;
+    pub const A1: f32 = 244.0 / 255.0;
+    pub const A2: f32 = 214.0 / 255.0;
+
+    pub const DOTS_SIN25: f32 = 0.42261826;
+    pub const DOTS_COS25: f32 = 0.906_307_8;
+    pub const DOTS_SPLIT: f32 = 0.55;
+    pub const DOTS_RGB: [u8; 3] = [122, 206, 232];
+    pub const DOTS_ALPHA: f32 = 43.0 * 0.785 / 255.0;
+}

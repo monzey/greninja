@@ -59,124 +59,23 @@ fn paint_pips(p: vec2f, alpha: f32) -> vec4f {
 fn paint_veil(p: vec2f, alpha: f32) -> vec4f {
     let size = u.bounds.zw;
     let scale = u.color.w;
-    let lit = u.mode.y;
     var out = vec4f(0.0);
-    // Fullscreen backdrop veil + procedural 6px halftone dots (replaces CPU Canvas + dots_texture).
-
-    let variant = i32(lit + 0.5);
-    let vis = alpha;
-    if variant == 0 {
-        let axis = vec2f(0.93969262, 0.34202014); // cos/sin 20 deg
-        let span = max(size.x * axis.x + size.y * axis.y, 1.0);
-        let t = clamp(dot(p, axis) / span, 0.0, 1.0);
-        let c0 = vec3f(4.0, 12.0, 23.0) / 255.0;
-        let c1 = vec3f(8.0, 22.0, 36.0) / 255.0;
-        var rgb: vec3f;
-        var a: f32;
-        if t < 0.58 {
-            let f = t / 0.58;
-            rgb = mix(c0, c1, f);
-            a = mix(252.0 / 255.0, 237.0 / 255.0, f);
-        } else {
-            let f = (t - 0.58) / 0.42;
-            rgb = c1;
-            a = mix(237.0 / 255.0, 189.0 / 255.0, f);
-        }
-        out = over(out, rgb, a * vis);
-    } else if variant == 1 {
-        // System vertical + horizontal gradients
-        let tv = clamp((size.y - p.y) / max(0.58 * size.y, 1.0), 0.0, 1.0);
-        let cv = vec3f(2.0, 11.0, 25.0) / 255.0;
-        out = over(out, cv, (232.0 / 255.0) * (1.0 - tv) * vis);
-
-        let th = clamp(p.x / max(size.x, 1.0), 0.0, 1.0);
-        let h0 = vec3f(3.0, 13.0, 27.0) / 255.0;
-        let h1 = vec3f(4.0, 17.0, 33.0) / 255.0;
-        let h2 = vec3f(7.0, 23.0, 41.0) / 255.0;
-        let h3 = vec3f(1.0, 10.0, 22.0) / 255.0;
-        var rgb: vec3f;
-        var a: f32;
-        if th < 0.33 {
-            let f = th / 0.33;
-            rgb = mix(h0, h1, f);
-            a = mix(247.0 / 255.0, 235.0 / 255.0, f);
-        } else if th < 0.56 {
-            let f = (th - 0.33) / 0.23;
-            rgb = mix(h1, h2, f);
-            a = mix(235.0 / 255.0, 138.0 / 255.0, f);
-        } else if th < 0.80 {
-            let f = (th - 0.56) / 0.24;
-            rgb = mix(h2, h3, f);
-            a = mix(138.0 / 255.0, 37.0 / 255.0, f);
-        } else {
-            rgb = h3;
-            a = 37.0 / 255.0;
-        }
-        out = over(out, rgb, a * vis);
-    } else if variant == 3 {
-
-        let uv = p / max(size, vec2f(1.0, 1.0));
-        // 1) linear-gradient(180deg, rgba(3,11,23,0.62) 0%, transparent 32%, transparent 72%, rgba(3,11,23,0.78) 100%)
-        let lin_a = select(
-            select(0.0, 0.78 * clamp((uv.y - 0.72) / 0.28, 0.0, 1.0), uv.y > 0.72),
-            0.62 * clamp(1.0 - uv.y / 0.32, 0.0, 1.0),
-            uv.y < 0.32,
-        );
-        out = over(out, ink, lin_a * vis);
-
-        // 2) radial-gradient(circle at 50% 48%, rgba(3,11,23,0.80) 0%, rgba(4,15,28,0.72) 48%, rgba(3,11,23,0.88) 100%)
-        let d_circ = length(p - vec2f(size.x * 0.50, size.y * 0.48))
-            / max(length(vec2f(size.x * 0.50, size.y * 0.52)), 1.0);
-        let mid_rgb = vec3f(4.0, 15.0, 28.0) / 255.0;
-        var r2_rgb: vec3f;
-        var r2_a: f32;
-        if d_circ < 0.48 {
-            let f = d_circ / 0.48;
-            r2_rgb = mix(ink, mid_rgb, f);
-            r2_a = mix(0.80, 0.72, f);
-        } else {
-            let f = clamp((d_circ - 0.48) / 0.52, 0.0, 1.0);
-            r2_rgb = mix(mid_rgb, ink, f);
-            r2_a = mix(0.72, 0.88, f);
-        }
-        out = over(out, r2_rgb, r2_a * vis);
-
-        // 3) radial-gradient(ellipse 60% 45% at 50% 34%, rgba(3,11,23,0.72) 0%, transparent 72%)
-        let e_pos = (uv - vec2f(0.50, 0.34)) / vec2f(0.60, 0.45);
-        let d_ell = length(e_pos);
-        let e_a = 0.72 * clamp(1.0 - d_ell / 0.72, 0.0, 1.0);
-        out = over(out, ink, e_a * vis);
+    // Unified panel backdrop veil + procedural 6px halftone dots (workspaces pattern).
+    let axis = vec2f(VEIL_COS20, VEIL_SIN20);
+    let span = max(size.x * axis.x + size.y * axis.y, 1.0);
+    let t = clamp(dot(p, axis) / span, 0.0, 1.0);
+    var rgb: vec3f;
+    var a: f32;
+    if t < VEIL_MID_STOP {
+        let f = t / VEIL_MID_STOP;
+        rgb = mix(veil_dark, veil_mid, f);
+        a = mix(VEIL_A0, VEIL_A1, f);
     } else {
-
-        let th = clamp(p.x / max(size.x, 1.0), 0.0, 1.0);
-        let h0 = vec3f(3.0, 13.0, 27.0) / 255.0;
-        let h1 = vec3f(4.0, 17.0, 33.0) / 255.0;
-        let h2 = vec3f(7.0, 23.0, 41.0) / 255.0;
-        let h3 = vec3f(1.0, 10.0, 22.0) / 255.0;
-        var rgb: vec3f;
-        var a: f32;
-        if th < 0.46 {
-            let f = th / 0.46;
-            rgb = mix(h0, h1, f);
-            a = mix(250.0 / 255.0, 242.0 / 255.0, f);
-        } else if th < 0.68 {
-            let f = (th - 0.46) / 0.22;
-            rgb = mix(h1, h2, f);
-            a = mix(242.0 / 255.0, 181.0 / 255.0, f);
-        } else if th < 0.89 {
-            let f = (th - 0.68) / 0.21;
-            rgb = mix(h2, h3, f);
-            a = mix(181.0 / 255.0, 38.0 / 255.0, f);
-        } else {
-            rgb = h3;
-            a = 38.0 / 255.0;
-        }
-        out = over(out, rgb, a * vis);
-
-        let tv = clamp((size.y - p.y) / max(0.40 * size.y, 1.0), 0.0, 1.0);
-        let cv = vec3f(2.0, 11.0, 25.0) / 255.0;
-        out = over(out, cv, (214.0 / 255.0) * (1.0 - tv) * vis);
+        let f = (t - VEIL_MID_STOP) / (1.0 - VEIL_MID_STOP);
+        rgb = veil_mid;
+        a = mix(VEIL_A1, VEIL_A2, f);
     }
+    out = over(out, rgb, a * alpha);
 
     // Procedural 6px halftone dots in logical pixels
     let lp = p / max(scale, 1.0);
@@ -184,23 +83,14 @@ fn paint_veil(p: vec2f, alpha: f32) -> vec4f {
     let cell = floor(lp) - floor(floor(lp) / 6.0) * 6.0;
     if cell.x >= 2.0 && cell.x < 4.0 && cell.y >= 2.0 && cell.y < 4.0 {
         let dot_pos = floor(lp / 6.0) * 6.0 + vec2f(3.0, 3.0);
-        if variant == 1 {
-            let dx = 0.90630779; // sin 65 deg
-            let dy = 0.42261826; // cos 65 deg
-            let len = max(lsize.x * dx + lsize.y * dy, 1.0);
-            let td = (dot_pos.x * dx + (lsize.y - dot_pos.y) * dy) / len;
-            let mask = max(1.0 - td / 0.56, 0.0);
-            let dot_rgb = vec3f(145.0, 218.0, 255.0) / 255.0;
-            out = over(out, dot_rgb, mask * (47.0 * 0.785 / 255.0) * vis);
-        } else {
-            let dx = 0.42261826; // sin 25 deg
-            let dy = 0.90630779; // cos 25 deg
-            let len = max(lsize.x * dx + lsize.y * dy, 1.0);
-            let td = (dot_pos.x * dx + (lsize.y - dot_pos.y) * dy) / len;
-            let mask = select((td - 0.55) / 0.45, 1.0 - td / 0.55, td < 0.55);
-            let dot_rgb = vec3f(122.0, 206.0, 232.0) / 255.0;
-            out = over(out, dot_rgb, clamp(mask, 0.0, 1.0) * (43.0 * 0.785 / 255.0) * vis);
-        }
+        let len = max(lsize.x * DOTS_SIN25 + lsize.y * DOTS_COS25, 1.0);
+        let td = (dot_pos.x * DOTS_SIN25 + (lsize.y - dot_pos.y) * DOTS_COS25) / len;
+        let mask = select(
+            (td - DOTS_SPLIT) / (1.0 - DOTS_SPLIT),
+            1.0 - td / DOTS_SPLIT,
+            td < DOTS_SPLIT,
+        );
+        out = over(out, veil_dot, clamp(mask, 0.0, 1.0) * DOTS_ALPHA * alpha);
     }
     return out;
 }

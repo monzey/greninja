@@ -105,12 +105,12 @@ impl Story {
         match self {
             Tokens => &[],
             Gallery => &["Palette", "Saisie"],
-            Dots => &["Espaces", "Système"],
+            Dots => &["Panneaux"],
             Opening => &["Ouverture"],
             Type => &["Affichage", "Contrôle", "Mono"],
             Icons => &["Palette", "Teinte"],
             Geometry => &["Segment", "Contour"],
-            Surface => &["Repos", "Sélection", "Activation", "SkewBox"],
+            Surface => &["Repos", "Sélection", "Activation", "SkewBox", "Fond"],
             Plate => materials::NAMES,
             Rain => &["Pluie", "Impulsion", "Ville"],
             Source => preview::SOURCES,
@@ -176,6 +176,7 @@ impl Story {
                 "Retour",
                 "Courbes",
                 "Disques",
+                "Mise à jour",
             ],
             Lock => &[
                 "Entrée",
@@ -345,6 +346,7 @@ impl Catalog {
                 cards::GLINT_DURATION,
                 cards::ACTIVATE_SLASH_DURATION,
                 0.,
+                0.,
             ][v],
             Plate => match v {
                 20 => greninja_ui::edge_hint::DEFAULT_TRIGGER_DELAY_MS as f64 / 1000.,
@@ -427,6 +429,7 @@ impl Catalog {
                         + 2. * panel_motion::CURVE_REVEAL_STAGGER
                         + panel_motion::CURVE_REVEAL
                 }
+                17 => panel_motion::CURVE_UPDATE,
                 _ => panel_motion::SYSTEM_SETTLE,
             },
             Lock => [

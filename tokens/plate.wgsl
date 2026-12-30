@@ -7,7 +7,21 @@ const COS31: f32 = 0.85716730;
 const TAN20: f32 = 0.36397023;
 const ART: f32 = 0.67;
 
+const VEIL_COS20: f32 = 0.93969262;
+const VEIL_SIN20: f32 = 0.34202014;
+const VEIL_MID_STOP: f32 = 0.58;
+const VEIL_A0: f32 = 253.0 / 255.0;
+const VEIL_A1: f32 = 244.0 / 255.0;
+const VEIL_A2: f32 = 214.0 / 255.0;
+const DOTS_SIN25: f32 = 0.42261826;
+const DOTS_COS25: f32 = 0.90630779;
+const DOTS_SPLIT: f32 = 0.55;
+const DOTS_ALPHA: f32 = 43.0 * 0.785 / 255.0;
+
 const ink = vec3f(3.0 / 255.0, 11.0 / 255.0, 23.0 / 255.0);
+const veil_dark = vec3f(3.0 / 255.0, 10.0 / 255.0, 20.0 / 255.0);
+const veil_mid = vec3f(6.0 / 255.0, 17.0 / 255.0, 29.0 / 255.0);
+const veil_dot = vec3f(122.0 / 255.0, 206.0 / 255.0, 232.0 / 255.0);
 const surface_bg = vec3f(8.0 / 255.0, 22.0 / 255.0, 35.0 / 255.0);
 const steel_rim = vec3f(113.0 / 255.0, 146.0 / 255.0, 171.0 / 255.0);
 const shard_dark = vec3f(14.0 / 255.0, 35.0 / 255.0, 56.0 / 255.0);

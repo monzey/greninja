@@ -12,6 +12,7 @@ pub const SYSTEM_LAST: usize = 9;
 pub const CURVE_REVEAL_DELAY: f64 = 0.045;
 pub const CURVE_REVEAL_STAGGER: f64 = 0.014;
 pub const CURVE_REVEAL: f64 = 0.240;
+pub const CURVE_UPDATE: f64 = 0.280;
 pub const SYSTEM_SETTLE: f64 = 0.540;
 pub const LIFT: f64 = 0.190;
 pub const EASE: [f32; 4] = [0.25, 0.1, 0.25, 1.];
@@ -58,6 +59,11 @@ pub fn curve_reveal(elapsed: f64, index: usize) -> f32 {
         CURVE,
         ((elapsed - delay) / CURVE_REVEAL).clamp(0., 1.) as f32,
     )
+}
+
+/// Progression lissée d'une mise à jour en direct d'une courbe métrique (0 → 1).
+pub fn curve_update(elapsed: f64) -> f32 {
+    cubic(CURVE, (elapsed / CURVE_UPDATE).clamp(0., 1.) as f32)
 }
 
 /// Remplissage progressif d'un segment de jauge disque à l'ouverture.

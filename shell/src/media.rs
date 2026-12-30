@@ -193,19 +193,52 @@ pub fn load_cover(path: &str) -> Option<iced::advanced::image::Handle> {
     Some(cover_texture(side, rgba))
 }
 
-/// Apply the player's -7° skew once per decoded cover, on both renderers.
+/// Garde la pochette droite (ratio 1:1, zéro cisaillement) et découpe uniquement
+/// ses bords en parallélogramme -7° avec anticrénelage SDF analytique.
 pub fn cover_texture(side: u32, rgba: Vec<u8>) -> iced::advanced::image::Handle {
     assert!(side > 0 && rgba.len() == side as usize * side as usize * 4);
-    let lean = side as f32 * crate::panel::LEAN;
-    let width = side + lean.ceil() as u32;
-    let mut pixels = vec![0; width as usize * side as usize * 4];
-    let row = side as usize * 4;
-    for (y, line) in rgba.chunks_exact(row).enumerate() {
-        let shift = (side as f32 - y as f32 - 0.5) * crate::panel::LEAN;
-        let start = (y * width as usize + shift.round() as usize) * 4;
-        pixels[start..start + row].copy_from_slice(line);
+    const COS7: f32 = 0.992_546_14;
+    let height = side;
+    let width = side + (side as f32 * crate::panel::LEAN).ceil() as u32;
+    let scale = side as f32 / width as f32;
+    let y_off = (side as f32 - height as f32 * scale) * 0.5;
+    let mut pixels = vec![0u8; width as usize * height as usize * 4];
+    let side_i = side as isize;
+    let side_u = side as usize;
+    let sample = |fx: f32, fy: f32, ch: usize| -> f32 {
+        let x0 = (fx.floor() as isize).clamp(0, side_i - 1) as usize;
+        let y0 = (fy.floor() as isize).clamp(0, side_i - 1) as usize;
+        let x1 = (x0 + 1).min(side_u - 1);
+        let y1 = (y0 + 1).min(side_u - 1);
+        let tx = (fx - x0 as f32).clamp(0.0, 1.0);
+        let ty = (fy - y0 as f32).clamp(0.0, 1.0);
+        let at = |xx: usize, yy: usize| rgba[(yy * side_u + xx) * 4 + ch] as f32;
+        let top = at(x0, y0) * (1.0 - tx) + at(x1, y0) * tx;
+        let bot = at(x0, y1) * (1.0 - tx) + at(x1, y1) * tx;
+        top * (1.0 - ty) + bot * ty
+    };
+
+    for y in 0..height {
+        let py = y as f32 + 0.5;
+        let left = (height as f32 - py) * crate::panel::LEAN;
+        let right = width as f32 - py * crate::panel::LEAN;
+        let src_y = y_off + py * scale - 0.5;
+        for x in 0..width {
+            let px = x as f32 + 0.5;
+            let d = (left - px).max(px - right) * COS7;
+            let cov = (0.5 - d).clamp(0.0, 1.0);
+            if cov <= 0.0 {
+                continue;
+            }
+            let src_x = px * scale - 0.5;
+            let dst = (y as usize * width as usize + x as usize) * 4;
+            pixels[dst] = sample(src_x, src_y, 0).round() as u8;
+            pixels[dst + 1] = sample(src_x, src_y, 1).round() as u8;
+            pixels[dst + 2] = sample(src_x, src_y, 2).round() as u8;
+            pixels[dst + 3] = (sample(src_x, src_y, 3) * cov).round() as u8;
+        }
     }
-    iced::advanced::image::Handle::from_rgba(width, side, pixels)
+    iced::advanced::image::Handle::from_rgba(width, height, pixels)
 }
 
 fn decode_local_path(uri: &str) -> Option<String> {
@@ -228,25 +261,60 @@ fn decode_local_path(uri: &str) -> Option<String> {
 mod tests {
     use super::*;
     #[test]
-    fn cover_edges_follow_the_card_without_losing_columns() {
+    fn cover_keeps_artwork_upright_inside_skewed_mask() {
+        // Une bande verticale rouge au centre de la source doit rester strictement verticale
+        // (non diagonalisée) tandis que le masque extérieur suit la pente -7°.
+        let side = 100usize;
+        let mut src = vec![0u8; side * side * 4];
+        for y in 0..side {
+            for x in 0..side {
+                let i = (y * side + x) * 4;
+                src[i] = if (48..52).contains(&x) { 255 } else { 20 };
+                src[i + 1] = 40;
+                src[i + 2] = 60;
+                src[i + 3] = 255;
+            }
+        }
         let iced::advanced::image::Handle::Rgba {
             width,
             height,
             pixels,
             ..
-        } = cover_texture(100, vec![255; 100 * 100 * 4])
+        } = cover_texture(side as u32, src)
         else {
             panic!()
         };
         assert_eq!((width, height), (113, 100));
+        // Bords gauche/droite découpés à -7°
         for (y, line) in pixels.chunks_exact(width as usize * 4).enumerate() {
-            let start = line.iter().position(|v| *v != 0).unwrap() / 4;
-            assert_eq!(
-                start,
-                ((99.5 - y as f32) * crate::panel::LEAN).round() as usize
+            let py = y as f32 + 0.5;
+            let expected_left = ((height as f32 - py) * crate::panel::LEAN).round() as usize;
+            let start = line
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .position(|px| px[3] >= 128)
+                .unwrap();
+            assert!(
+                start.abs_diff(expected_left) <= 1,
+                "row {y}: start={start}, expected={expected_left}"
             );
-            assert_eq!(line.iter().filter(|v| **v > 0).count(), 400);
         }
+        // La bande verticale rouge reste au même x en haut et en bas (aucun cisaillement).
+        let red_center = |row: usize| {
+            let line = &pixels[row * width as usize * 4..(row + 1) * width as usize * 4];
+            let xs: Vec<usize> = line
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .enumerate()
+                .filter(|(_, px)| px[0] > 200)
+                .map(|(x, _)| x)
+                .collect();
+            assert!(!xs.is_empty(), "bande rouge absente ligne {row}");
+            (xs.first().unwrap() + xs.last().unwrap()) / 2
+        };
+        assert_eq!(red_center(10), red_center(90));
     }
 
     #[test]

@@ -78,6 +78,42 @@ mod tests {
                 .unwrap()
                 .to_bits()
         );
+        // Aligner les paramètres du voile unifié entre Rust et WGSL.
+        use greninja_tokens::veil;
+        assert!((veil::COS20 - 20.0f32.to_radians().cos()).abs() < 1e-6);
+        assert!((veil::SIN20 - 20.0f32.to_radians().sin()).abs() < 1e-6);
+        assert!((veil::DOTS_SIN25 - 25.0f32.to_radians().sin()).abs() < 1e-6);
+        assert!((veil::DOTS_COS25 - 25.0f32.to_radians().cos()).abs() < 1e-6);
+        let wgsl_f32 = |name: &str| {
+            wgsl.lines()
+                .find_map(|line| line.strip_prefix(&format!("const {name}: f32 = ")))
+                .unwrap_or_else(|| panic!("const {name} absente du shader"))
+                .trim_end_matches(';')
+                .parse::<f32>()
+                .unwrap()
+        };
+        assert_eq!(veil::COS20.to_bits(), wgsl_f32("VEIL_COS20").to_bits());
+        assert_eq!(veil::SIN20.to_bits(), wgsl_f32("VEIL_SIN20").to_bits());
+        assert_eq!(veil::DOTS_SIN25.to_bits(), wgsl_f32("DOTS_SIN25").to_bits());
+        assert_eq!(veil::DOTS_COS25.to_bits(), wgsl_f32("DOTS_COS25").to_bits());
+        assert!(wgsl.contains(&format!(
+            "const veil_dark = vec3f({:.1} / 255.0, {:.1} / 255.0, {:.1} / 255.0);",
+            f32::from(veil::DARK_RGB[0]),
+            f32::from(veil::DARK_RGB[1]),
+            f32::from(veil::DARK_RGB[2]),
+        )));
+        assert!(wgsl.contains(&format!(
+            "const veil_mid = vec3f({:.1} / 255.0, {:.1} / 255.0, {:.1} / 255.0);",
+            f32::from(veil::MID_RGB[0]),
+            f32::from(veil::MID_RGB[1]),
+            f32::from(veil::MID_RGB[2]),
+        )));
+        assert!(wgsl.contains(&format!(
+            "const veil_dot = vec3f({:.1} / 255.0, {:.1} / 255.0, {:.1} / 255.0);",
+            f32::from(veil::DOTS_RGB[0]),
+            f32::from(veil::DOTS_RGB[1]),
+            f32::from(veil::DOTS_RGB[2]),
+        )));
     }
 
     #[test]

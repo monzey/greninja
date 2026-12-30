@@ -170,10 +170,9 @@ impl Catalog {
                 .spacing(24)
                 .into()
             }
-            Dots => image(greninja_ui::halftone::dots_texture(
-                v == 1,
-                iced::Size::new(520., 240.),
-            ))
+            Dots => image(greninja_ui::halftone::halftone_dots(iced::Size::new(
+                520., 240.,
+            )))
             .into(),
             Opening => {
                 let transition = motion::opening(0., end);
@@ -270,6 +269,11 @@ impl Catalog {
             .width(420)
             .height(108)
             .into(),
+            Surface if v == 4 => container(greninja_ui::surfaces::panel_backdrop(d, s.alpha, None))
+                .width(520)
+                .height(240)
+                .clip(true)
+                .into(),
             Surface => self.surface(start, now),
             Card => greninja_ui::card_panel::view(&self.panel, d).map(Message::PanelEvent),
             Plate => self.plate(t),
@@ -672,23 +676,37 @@ impl Catalog {
                         )),
                     )
                 }
-                15 => {
-                    let sample: std::collections::VecDeque<f32> = [
+                15 | 17 => {
+                    let mut sample: std::collections::VecDeque<f32> = [
                         32., 25., 26., 56., 27., 36., 38., 39., 29., 38., 33., 38., 19., 35., 17.,
                         27., 35., 24., 9., 12., 7., 21., 17., 12., 14., 15., 20., 29., 29., 53.,
                         26., 43., 46., 42., 41., 42., 26., 31., 21., 32., 25., 23., 28., 26.,
                     ]
                     .into_iter()
                     .collect();
+                    let is_update = v == 17;
+                    let dropped = if is_update {
+                        let old = sample.pop_front();
+                        sample.push_back(72.);
+                        old
+                    } else {
+                        None
+                    };
+                    let focus = f32::from(self.settings.active);
                     for (idx, (label_name, color)) in
                         [("CPU", d.accent), ("RAM", d.text), ("GPU", d.cool)]
                             .into_iter()
                             .enumerate()
                     {
-                        let rev = if d.reduced {
+                        let rev = if is_update || d.reduced {
                             1.
                         } else {
                             curve_reveal(time, idx)
+                        };
+                        let upd = if !is_update || d.reduced {
+                            1.
+                        } else {
+                            curve_update(time)
                         };
                         scene = scene.push(
                             row![
@@ -697,7 +715,7 @@ impl Catalog {
                                     .size(24)
                                     .color(color)
                                     .width(54),
-                                greninja_ui::icon_raster::metric_graph_revealed(
+                                greninja_ui::icon_raster::metric_graph_animated(
                                     &sample,
                                     color,
                                     1.,
@@ -705,11 +723,20 @@ impl Catalog {
                                     76.,
                                     1.,
                                     44,
-                                    rev,
-                                    f32::from(self.settings.active),
-                                    f32::from(self.settings.active),
+                                    greninja_ui::icon_raster::CurveState {
+                                        reveal: rev,
+                                        zoom: focus,
+                                        filter: focus,
+                                        update: upd,
+                                        dropped: is_update.then_some(dropped).flatten(),
+                                        focus,
+                                    },
                                 ),
-                                text(format!("{:.0}%", rev * 100.)).font(d.mono_font),
+                                text(format!(
+                                    "{:.0}%",
+                                    (if is_update { upd } else { rev }) * 100.
+                                ))
+                                .font(d.mono_font),
                             ]
                             .spacing(12)
                             .align_y(iced::Center),

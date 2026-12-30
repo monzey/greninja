@@ -2585,7 +2585,11 @@ impl App {
             }
             Message::MetricsSample(sample) => {
                 if matches!(self.state.panel, Some((_, Edge::Top))) {
-                    self.metrics.push(sample);
+                    let updates = self.metrics.push_tracked(sample);
+                    self.motion
+                        .sync(&self.state, self.design.reduced, std::time::Instant::now());
+                    self.motion
+                        .mark_metrics_update(updates, self.design.reduced);
                 }
                 Task::none()
             }

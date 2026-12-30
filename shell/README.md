@@ -22,8 +22,10 @@ réexport pour déplacer les consommateurs progressivement.
    motifs, icônes et indicateur de chargement. Les adaptateurs Iced gardent le
    pipeline partagé, les offsets dynamiques, les textures et les caches de
    glyphes. Le moteur de transitions reçoit le temps de son appelant.
-   Le composant `SelectableCard` dans `ui/src/surfaces.rs` reçoit le numéro
-   de texture, la sélection et les phases de transition. Il choisit le rendu
+   Le composant `SelectableCard` et le fond unifié `panel_backdrop` / `panel_veil`
+   dans `ui/src/surfaces.rs` partagent la ville, la pluie optionnelle, le voile
+   sombre et la trame halftone de pointillés entre tous les panneaux (Espaces,
+   Système, Saisie, Lanceur, Picker et Verrouillage), en choisissant le rendu
    Canvas ou GPU. Le catalogue et le panneau superposent leur propre contenu.
 4. `greninja` possède les données et les interactions du bureau. Par exemple,
    le panneau choisit une texture et un zoom pour chaque portrait. La sélection
@@ -67,7 +69,9 @@ Les métriques système (CPU et RAM via `sysinfo` avec historique court de 44
 avec détection unique de l’absence de `nvidia-smi` et repli `indisponible`, disques montés via `/proc/mounts` et `statvfs` (mis en cache 5 s, incluant `/run/media/`, plus points `x-systemd.automount` présents en carte « EN VEILLE » montables au clic sans réveiller ni bloquer l’interface), réseau Ethernet/Wi-Fi via `/sys/class/net` et
 `nmcli` mis en cache 5 s, volume et sourdine PipeWire via `wpctl`) ne sont collectées que
 lorsque le panneau Système (`Edge::Top`) est ouvert, assurant zéro polling en
-arrière-plan au repos. La pochette reprend l’inclinaison de 7° des cartes. Les trois boutons de session demandent deux activations du même bouton en moins de quatre secondes, y compris pour le verrouillage (`greninja lock`). Redémarrer appelle `systemctl reboot` et Éteindre appelle `systemctl poweroff`. Échap annule la confirmation avant de fermer le panneau. Le changement de bouton, la perte de focus et la fermeture annulent aussi la demande. L’exécuteur de
+arrière-plan au repos. La pochette garde son image droite à l’intérieur d’un cadre incliné à −7°
+rendu en SDF analytique, et les jauges de stockage des disques utilisent un rail
+incliné à −7° avec 22 segments obliques −16° en SDF analytique continu. Les trois boutons de session demandent deux activations du même bouton en moins de quatre secondes, y compris pour le verrouillage (`greninja lock`). Redémarrer appelle `systemctl reboot` et Éteindre appelle `systemctl poweroff`. Échap annule la confirmation avant de fermer le panneau. Le changement de bouton, la perte de focus et la fermeture annulent aussi la demande. L’exécuteur de
 commandes système est isolé derrière le trait `SystemExecutor` pour qu’aucun
 test ne puisse verrouiller, redémarrer, éteindre ou modifier le volume de
 l’hôte. La barre et les panneaux sont testés hors écran. Les panneaux
@@ -97,9 +101,12 @@ plein écran entre shaders). Les icônes vectorielles (Espaces, Système, Lanceu
 Picker, OSD et Notifications) ainsi que les courbes CPU, RAM et GPU
 sont rastérisés en cache à 2× via `tiny-skia` (`icon_raster.rs`, anticrénelage
 256 niveaux, opacité appliquée au dessin). Le panneau Système utilise les mêmes
-tracés d’icônes et de courbes avec WGPU et tiny-skia hors écran. Les courbes
-relient les 44 derniers relevés sur une échelle de 0 à 100 %. Le point à droite
-indique le dernier relevé. Le fond opaque des cartes Système et les décors
+tracés d’icônes et de courbes avec WGPU et tiny-skia hors écran. Les courbes relient les 44 derniers relevés sur une échelle de 0 à 100 %,
+placées au-dessus de la découpe All-Out Cutout. Un viseur diamanté à droite
+indique le dernier relevé (rotation de +15° au focus, filet vertical d’ancrage)
+et chaque nouvel échantillon anime fluidement le glissement de la courbe, le
+pourcentage affiché et une onde diamantée en 280 ms (immédiat en mouvement
+réduit). Le fond opaque des cartes Système et les décors
 atténués derrière les chiffres renforcent le contraste sur les fonds clairs.
 Les icônes Ethernet, Wi-Fi et volume apparaissent sans cadre. Le bouton de
 sourdine conserve une zone interactive de 44 px à 1×.
@@ -257,7 +264,7 @@ Entrée restitue sur la sortie standard une ligne JSON comme `{"value":"Été à
 
 `greninja lock [--reduced-motion]` lance un processus autonome d'écran de verrouillage conforme à `docs/design/lock-screen/handoff.md` :
 
-- **Ancrage central fixe & rendu SDF** : la dalle de saisie reste fixe au centre vertical sur les 6 états (`idle`, `typing`, `caps-lock`, `error`, `verifying`, `unlocked`), sans saut de mise en page. En rendu GPU (`wgpu`), les glyphes masqués `-7°` (`Pips`), le filet inférieur `3 px` + traits `31°` (`SweepRule`), les pastilles/boutons `-7°` (`SkewPill`), les bandeaux `-7°` (`SolidBanner`) et le voile/halftone (`Veil` variante 3) sont rendus par le shader SDF analytique `greninja_graphics::PLATE` (`fwidth` + `smoothstep`, zéro crénelage) et les icônes Lucide sont rastérisées en cache 2× via `tiny-skia`.
+- **Ancrage central fixe & rendu SDF** : la dalle de saisie reste fixe au centre vertical sur les 6 états (`idle`, `typing`, `caps-lock`, `error`, `verifying`, `unlocked`), sans saut de mise en page. En rendu GPU (`wgpu`), les glyphes masqués `-7°` (`Pips`), le filet inférieur `3 px` + traits `31°` (`SweepRule`), les pastilles/boutons `-7°` (`SkewPill`), les bandeaux `-7°` (`SolidBanner`) et le voile/halftone unifié (`Veil` via `surfaces::panel_backdrop`) sont rendus par le shader SDF analytique `greninja_graphics::PLATE` (`fwidth` + `smoothstep`, zéro crénelage) et les icônes Lucide sont rastérisées en cache 2× via `tiny-skia`.
 - **Animations du prototype et cycle ouverture/sortie** : entrée échelonnée au verrouillage (320 ms : fondu du fond, glissement sec de l'horloge, de la dalle et du pied de page, puis 0 % CPU/GPU au repos), frappe (`pipSlashIn` / `charSlashIn`, `searchTypeGlint`, `iconTick`, `caretBlink`), erreur et succès (`lockShake`, `fieldSlash`, `bannerIn`, transitions de teinte 180 ms et survols 120 ms), vérification PAM (`verifySweep`, `dotPulse`) et repli fluide au déverrouillage (340 ms), toutes désactivées en mouvement réduit.
 - **Authentification PAM asynchrone** : exécutée dans un worker bloquant dédié via `libpam.so.0` (service configurable par `GRENINJA_PAM_SERVICE`, sinon détection automatique dans `/etc/pam.d/` entre `greninja-lock`, `hyprlock` et `login`) et isolée derrière le trait `Authenticator` pour les tests hors écran. Après 3 échecs consécutifs, la saisie passe en verrouillage temporaire de 30 secondes.
 - **Protocole Wayland `ext-session-lock-v1` & multi-écrans** : basé sur `iced_sessionlock` (`ext-session-lock-v1`), il verrouille toutes les sorties Wayland côté compositeur (remplaçant `hyprlock`) ; le moniteur focalisé affiche la saisie et les autres écrans la vue verrouillée secondaire. `Entrée` soumet, `Échap` efface sans déverrouiller, le bouton œil bascule l'affichage en clair et le presse-papiers est désactivé pendant le verrouillage.
@@ -402,13 +409,13 @@ préréglage. Les paramètres du shader exposent sa pose et ses valeurs effectiv
 | Domaine | Points d’entrée et couverture |
 | --- | --- |
 | Fondations | `Tokens::entries` parcourt toutes les feuilles, y compris les alias. Résolution, contraste, dimensions, familles, typographie et inspection des durées avec les deux courbes de marque. |
-| Dessin | `geometry::{segment_squared,distance}`, `chrome`, `surfaces`, `icons`, `motif`, `icon_raster`. Palette, teinte, graphe, boîte, carte au repos, sélection et activation. |
+| Dessin | `geometry::{segment_squared,distance}`, `chrome`, `surfaces` (`SelectableCard`, `SkewBox`, `panel_backdrop`, `panel_veil`), `halftone`, `icons`, `motif`, `icon_raster`. Palette, teinte, graphe, boîte, fond unifié, carte au repos, sélection et activation. |
 | Matériaux | Une entrée par variante de `graphics::Material` (incluant `Disk` et `DiskBar`) dans `showcase/src/materials.rs`. `PlateProgram` et `SkewPill::program` utilisent le pipeline, les uniformes et les textures de production. |
 | Sources | `graphics::PLATE` assemble les bindings, les tokens et les modules WGSL. `graphics::RAIN` et `ligne::Rain` animent la ville et son masque. Le temps de pluie est continu, la fenêtre de lecture limite seulement la durée observée. `graphics::SDF` et `loader::view_at` couvrent les couches, glyphes, défilement, changement de texte et sortie. |
 | Bord et OSD | `edge_hint::Hint` contrôle la glissade (zone d’approche `32 px`) et le délai de contact (`280 ms` par défaut) pour le panneau Système (bord haut avec heure locale / fermeture bas) et le sélecteur d’espaces (bord bas avec nom du workspace actif, largeur adaptative `200–340 px` et troncature / fermeture bord haut), rendu via le shader SDF analytique `Material::EdgeHint` (`PlateProgram`) en GPU et `Canvas` en repli logiciel. `OsdState` gère les changements de volume, de luminosité et de mode muet, la barre, la tranche, le reflet, l’expiration et le retrait. |
 | Notifications | `NotificationStore` et `stack_view` appliquent entrée, tranche, survol, déplacement de pile, confirmation, balayage et retour, fermeture, échéance, urgence et silence. Le Shell conserve le service et les signaux D-Bus. |
 | Lanceur | `card_panel::view` et `CardMotion` couvrent montée, filtrage décalé, sélection, lueur, tranche, bord, texte, tuile, CTA, saisie, icône, compteur, frappe, surlignage, confirmation, barre oblique et défilement. Les applications et les résultats du picker restent dans le Shell. |
-| Panneaux | `panel_motion` fournit cascade unifiée (`TILE_ENTER` / `TILE_DELAY`), fermeture, surélévation, bordure, zoom, filtre, tranche, éclat, tracé synchronisé des courbes (`Courbes`), jauges et défilement anticipé partagé `look_ahead_scroll` pour les disques (`Disques`). Les pistes de contrôle, lecture multimédia, saisie et filtrage sont inspectées sur des éléments isolés. Le Shell choisit les sorties, actions, métriques/disques et espaces. |
+| Panneaux | `panel_motion` fournit cascade unifiée (`TILE_ENTER` / `TILE_DELAY`), fermeture, surélévation, bordure, zoom, filtre, tranche, éclat, tracé synchronisé et mises à jour animées des courbes (`Courbes`, `Mise à jour`), jauges et défilement anticipé partagé `look_ahead_scroll` pour les disques (`Disques`). Les pistes de contrôle, lecture multimédia, saisie et filtrage sont inspectées sur des éléments isolés. Le Shell choisit les sorties, actions, métriques/disques et espaces. |
 | Verrou | `lock_motion::LockMotion` et `lock_screen::view` couvrent entrée, sortie, saisie claire et masquée, curseur, survol, erreurs, secousse, barre oblique, vérification, pulsation, bandeau, teinte et écran secondaire. Le Shell conserve la session, les horloges, la disposition et PAM. |
 
 La chronologie est locale à chaque événement. Les plans de lecture reconstruisent

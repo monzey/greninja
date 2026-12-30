@@ -235,44 +235,53 @@ fn paint_disk_bar(p: vec2f, alpha: f32) -> vec4f {
     let reveal = clamp(u.pose.x, 0.0, 1.0);
     var out = vec4f(0.0);
 
-    // Track box (#030B17 98% + 1px #7192AB 45% border)
-    let d_box = max(max(-p.x, p.x - size.x), max(-p.y, p.y - size.y));
-    out = over(out, ink, cov_fill(d_box) * 0.98 * alpha);
-    out = over(out, steel_rim, cov_stroke(d_box, 1.0 * scale) * 0.45 * alpha);
+    // Analytic SDF -7deg skewed track box (#030B17 94% + crisp 1px #7192AB 45% border)
+    let inset = max(1.0 * scale, 1.0);
+    let d_box = sd_para(p, size, inset);
+    let box_cov = 1.0 - smoothstep(-0.5, 0.5, d_box);
+    out = over(out, ink, box_cov * 0.94 * alpha);
 
-    // Inner skewed (-16deg) segments
-    let pad = 2.5 * s;
-    let ih = max(size.y - 2.0 * pad, 1.0);
-    let iw = max(size.x - 2.0 * pad, 1.0);
+    // Inner analytic SDF -16deg segments (continuous cell-centered distance, zero fwidth jump)
+    let pad_y = 2.5 * s;
+    let pad_x = 3.0 * s;
+    let y0 = inset + pad_y;
+    let y1 = size.y - inset - pad_y;
+    let ih = max(y1 - y0, 1.0);
+    let y_mid = size.y * 0.5;
+    let extra_lean = max((TAN16 - LEAN) * ih * 0.5, 0.0);
+    let x_start = inset + (size.y - inset - y_mid) * LEAN + pad_x + extra_lean;
+    let x_end = size.x - inset - (y_mid - inset) * LEAN - pad_x - extra_lean;
+    let iw = max(x_end - x_start, 1.0);
     let gap = 3.0 * s;
     let step = (iw + gap) / total;
     let seg_w = max(step - gap, 1.0);
-    let lean = ih * TAN16;
-    let y0 = pad;
-    let y1 = size.y - pad;
-    let x_skew = (p.x - pad) - (y1 - p.y) * TAN16 + lean * 0.5;
-    let idx = floor(x_skew / max(step, 1e-4));
-    if idx >= 0.0 && idx < total {
-        let local_x = x_skew - idx * step;
-        let d_seg = max(
-            max((-local_x) * COS16, (local_x - seg_w) * COS16),
-            max(y0 - p.y, p.y - y1),
-        );
-        let seg_cov = cov_fill(d_seg) * cov_fill(d_box);
-        if seg_cov > 0.001 {
-            out = over(out, steel_rim, seg_cov * 0.16 * alpha);
-            if idx < filled - 0.5 {
-                let seg_t = clamp((reveal * total - idx) * 1.4, 0.0, 1.0);
-                if seg_t > 0.001 {
-                    let d_fill = max(
-                        max((-local_x) * COS16, (local_x - seg_w * seg_t) * COS16),
-                        max(y0 - p.y, p.y - y1),
-                    );
-                    out = over(out, tint, cov_fill(d_fill) * cov_fill(d_box) * alpha);
-                }
+
+    let x_skew = (p.x - x_start) - (y_mid - p.y) * TAN16;
+    let idx = clamp(floor((x_skew + gap * 0.5) / max(step, 1e-4)), 0.0, total - 1.0);
+    let cx = idx * step + seg_w * 0.5;
+    let dx = (abs(x_skew - cx) - seg_w * 0.5) * COS16;
+    let dy = max(y0 - p.y, p.y - y1);
+    let d_seg = max(dx, dy);
+    let seg_cov = (1.0 - smoothstep(-0.5, 0.5, d_seg)) * box_cov;
+
+    if seg_cov > 0.001 {
+        out = over(out, steel_rim, seg_cov * 0.16 * alpha);
+        if idx < filled - 0.5 {
+            let seg_t = clamp((reveal * total - idx) * 1.4, 0.0, 1.0);
+            if seg_t > 0.001 {
+                let fill_w = seg_w * seg_t;
+                let cx_fill = idx * step + fill_w * 0.5;
+                let dx_fill = (abs(x_skew - cx_fill) - fill_w * 0.5) * COS16;
+                let d_fill = max(dx_fill, dy);
+                let fill_cov = (1.0 - smoothstep(-0.5, 0.5, d_fill)) * box_cov;
+                out = over(out, tint, fill_cov * alpha);
             }
         }
     }
+
+    let stroke_d = abs(d_box) - 0.5 * scale;
+    let stroke_cov = 1.0 - smoothstep(-0.5, 0.5, stroke_d);
+    out = over(out, steel_rim, stroke_cov * 0.45 * alpha);
     return out;
 }
 

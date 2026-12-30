@@ -1,7 +1,7 @@
 //! Panneau générique de palette/picker vertical incliné à -7° (« Ligne de nuit »).
 //! Réutilisable indifféremment par le lanceur d'applications, la CLI `picker` et tout
 //! panneau externe configuré via `panels.json`. Aucune logique métier spécifique ici.
-use crate::{chrome::LEAN, ligne, tokens::Design};
+use crate::{chrome::LEAN, tokens::Design};
 use iced::{
     Alignment, Background, Border, Color, Element,
     Length::Fill,
@@ -834,48 +834,10 @@ pub fn render_panel<'a>(
     let rise = content_vis;
     let rise_y = (1.0 - rise) * size.height * 0.04;
 
-    let wall = iced::widget::image(ligne::city())
-        .content_fit(iced::ContentFit::Cover)
-        .opacity(backdrop_vis)
-        .width(Fill)
-        .height(Fill);
-
-    let mut scene = stack![wall].width(Fill).height(Fill);
-    if ligne::shown(d.reduced) && fade >= 1.0 {
-        let rain = ligne::Rain::from_design(d, state.motion.rain_time, state.motion.pulse);
-        scene = scene.push(
-            iced::widget::shader::Shader::new(rain)
-                .width(Fill)
-                .height(Fill),
-        );
-    }
-
-    let veil_widget: Element<'a, Message> = if d.gpu_aa {
-        iced::widget::shader::Shader::new(crate::plate_shader::PlateProgram {
-            color: Color::TRANSPARENT,
-            s: 1.0,
-            inset: 0.0,
-            line: 0.0,
-            alpha: backdrop_vis,
-            border: 0.0,
-            slice: 0.0,
-            edge: 0.0,
-            brightness: 1.0,
-            active: false,
-            mode: crate::plate_shader::Mode::Veil { variant: 2 },
-        })
-        .width(Fill)
-        .height(Fill)
-        .into()
-    } else {
-        Canvas::new(LauncherVeil(backdrop_vis))
-            .width(Fill)
-            .height(Fill)
-            .into()
-    };
-    let veil = mouse_area(veil_widget).interaction(iced::mouse::Interaction::None);
+    let rain = (fade >= 1.0).then_some((state.motion.rain_time, state.motion.pulse));
+    let scene = crate::surfaces::panel_backdrop(d, backdrop_vis, rain);
     if fade < 1.0 && content_vis <= 0.02 {
-        return scene.push(veil).into();
+        return scene.into();
     }
 
     let shell_left = size.width * 0.054;
@@ -1031,9 +993,7 @@ pub fn render_panel<'a>(
             left: 0.0,
         });
 
-    let overlay = stack![veil, help_pin, shell_area].width(Fill).height(Fill);
-
-    scene.push(overlay).into()
+    scene.push(help_pin).push(shell_area).into()
 }
 
 fn render_search_bar<'a>(
@@ -2203,63 +2163,8 @@ fn highlighted_text<'a>(
 }
 
 // ============================================================================
-// CANVAS PRIMITIVES : VOILE + HALFTONE, FILET DE RECHERCHE, CARTES -7°, ICÔNES
+// CANVAS PRIMITIVES : FILET DE RECHERCHE, CARTES -7°, ICÔNES
 // ============================================================================
-
-struct LauncherVeil(f32);
-
-#[derive(Default)]
-struct LauncherVeilCache {
-    cache: canvas::Cache,
-    vis: std::cell::Cell<u32>,
-}
-
-impl canvas::Program<Message> for LauncherVeil {
-    type State = LauncherVeilCache;
-
-    fn draw(
-        &self,
-        state: &LauncherVeilCache,
-        renderer: &iced::Renderer,
-        _: &iced::Theme,
-        bounds: Rectangle,
-        _: iced::mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let vis = self.0.clamp(0.0, 1.0);
-        if vis <= 0.01 {
-            return vec![];
-        }
-        let bits = vis.to_bits();
-        if state.vis.get() != bits {
-            state.cache.clear();
-            state.vis.set(bits);
-        }
-        let geom = state.cache.draw(renderer, bounds.size(), |frame| {
-            let w = bounds.width;
-            let h = bounds.height;
-            let linear = canvas::gradient::Linear::new;
-            // linear-gradient(90deg, #030d1bfa 0%, #041121f2 46%, #071729b5 68%, #010a1626 89%)
-            let horizontal = linear(Point::ORIGIN, Point::new(w, 0.0))
-                .add_stop(0.0, iced::color!(0x030d1b, 250.0 / 255.0 * vis))
-                .add_stop(0.46, iced::color!(0x041121, 242.0 / 255.0 * vis))
-                .add_stop(0.68, iced::color!(0x071729, 181.0 / 255.0 * vis))
-                .add_stop(0.89, iced::color!(0x010a16, 38.0 / 255.0 * vis))
-                .add_stop(1.0, iced::color!(0x010a16, 38.0 / 255.0 * vis));
-            // linear-gradient(0deg, #020b19d6 0%, transparent 40%)
-            let vertical = linear(Point::new(0.0, h), Point::new(0.0, h * 0.60))
-                .add_stop(0.0, iced::color!(0x020b19, 214.0 / 255.0 * vis))
-                .add_stop(1.0, iced::color!(0x020b19, 0.0));
-            frame.fill_rectangle(Point::ORIGIN, bounds.size(), horizontal);
-            frame.fill_rectangle(Point::ORIGIN, bounds.size(), vertical);
-            frame.draw_image(
-                Rectangle::with_size(bounds.size()),
-                iced::advanced::image::Image::new(crate::halftone::halftone_dots(bounds.size()))
-                    .opacity(vis),
-            );
-        });
-        vec![geom]
-    }
-}
 
 pub fn search_rule_widget<'a, M: 'static>(
     accent: Color,

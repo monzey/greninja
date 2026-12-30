@@ -133,6 +133,13 @@ impl<K: Ord + Clone> FocusTracks<K> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct MetricUpdate {
+    start: f64,
+    prev_percent: f32,
+    dropped: Option<f32>,
+}
+
 #[derive(Clone)]
 pub struct Motion {
     open: Option<(u32, Edge)>,
@@ -142,6 +149,7 @@ pub struct Motion {
     entering_until: f64,
     workspace_focus: FocusTracks<WorkspaceId>,
     metric_focus: FocusTracks<usize>,
+    metric_updates: [Option<MetricUpdate>; 3],
     disk_focus: FocusTracks<usize>,
     player_focus: FocusTracks<u8>,
     volume_focus: FocusTracks<u8>,
@@ -174,6 +182,7 @@ impl Default for Motion {
             entering_until: 0.,
             workspace_focus: FocusTracks::default(),
             metric_focus: FocusTracks::default(),
+            metric_updates: [None; 3],
             disk_focus: FocusTracks::default(),
             player_focus: FocusTracks::default(),
             volume_focus: FocusTracks::default(),
@@ -327,6 +336,11 @@ impl Motion {
         }
         self.workspace_focus.retain(self.elapsed);
         self.metric_focus.retain(self.elapsed);
+        for slot in &mut self.metric_updates {
+            if slot.is_some_and(|u| self.elapsed >= u.start + CURVE_UPDATE) {
+                *slot = None;
+            }
+        }
         self.disk_focus.retain(self.elapsed);
         self.player_focus.retain(self.elapsed);
         self.volume_focus.retain(self.elapsed);
@@ -565,6 +579,54 @@ impl Motion {
 
         self.typing_start = Some(self.elapsed);
     }
+
+    pub fn mark_metrics_update(&mut self, updates: [Option<(f32, Option<f32>)>; 3], reduced: bool) {
+        if reduced {
+            self.metric_updates = [None; 3];
+            return;
+        }
+        for (slot, update) in self.metric_updates.iter_mut().zip(updates) {
+            if let Some((prev_percent, dropped)) = update {
+                *slot = Some(MetricUpdate {
+                    start: self.elapsed,
+                    prev_percent,
+                    dropped,
+                });
+            }
+        }
+    }
+
+    fn metric_curve_update(&self, index: usize, reduced: bool) -> (f32, Option<f32>) {
+        if reduced {
+            return (1.0, None);
+        }
+        let Some(update) = self.metric_updates.get(index).copied().flatten() else {
+            return (1.0, None);
+        };
+        let t = curve_update(self.elapsed - update.start);
+        if t >= 1.0 {
+            (1.0, None)
+        } else {
+            (t, update.dropped)
+        }
+    }
+
+    fn metric_display_percent(
+        &self,
+        index: usize,
+        current: Option<f32>,
+        reduced: bool,
+    ) -> Option<f32> {
+        let curr = current?;
+        if reduced {
+            return Some(curr);
+        }
+        let Some(update) = self.metric_updates.get(index).copied().flatten() else {
+            return Some(curr);
+        };
+        let t = curve_update(self.elapsed - update.start);
+        Some(update.prev_percent + (curr - update.prev_percent) * t)
+    }
     fn typing(&self) -> Option<f32> {
         self.typing_start
             .map(|at| ((self.elapsed - at) / TYPING) as f32)
@@ -581,6 +643,11 @@ impl Motion {
             || self.elapsed < self.entering_until
             || self.workspace_focus.active(self.elapsed)
             || self.metric_focus.active(self.elapsed)
+            || self
+                .metric_updates
+                .iter()
+                .flatten()
+                .any(|u| self.elapsed < u.start + CURVE_UPDATE)
             || self.disk_focus.active(self.elapsed)
             || self.player_focus.active(self.elapsed)
             || self.volume_focus.active(self.elapsed)
@@ -783,142 +850,25 @@ fn top_rule<'a>(body: impl Into<View<'a>>, background: Color, top: Color) -> Vie
     .into()
 }
 
-fn page<'a>(
-    body: View<'a>,
-    size: Size,
-    d: &Design,
-    _s: f32,
-    edge: Edge,
-    motion: &Motion,
-) -> View<'a> {
+fn page<'a>(body: View<'a>, size: Size, d: &Design, motion: &Motion) -> View<'a> {
     let backdrop_vis = motion.backdrop_close_visibility() * motion.panel_fade();
     let content_vis = motion.content_close_visibility();
     if backdrop_vis <= 0.01 {
         return idle_layer();
     }
-    let wall = iced::widget::image(ligne::city())
-        .content_fit(iced::ContentFit::Cover)
-        .opacity(backdrop_vis)
-        .width(Fill)
-        .height(Fill);
-    let mut scene = stack![wall].width(Fill).height(Fill);
-    if ligne::shown(d.reduced) && !motion.is_closing() {
-        let rain = ligne::Rain::from_design(d, motion.rain_time, motion.pulse());
-        scene = scene.push(
-            iced::widget::shader::Shader::new(rain)
-                .width(Fill)
-                .height(Fill),
-        );
-    }
-    let veil_widget: View<'a> = if d.gpu_aa {
-        let variant = match edge {
-            Edge::Top => 1,
-            Edge::Left | Edge::Bottom | Edge::Right => 0,
-        };
-        iced::widget::shader::Shader::new(crate::plate_shader::PlateProgram {
-            color: Color::TRANSPARENT,
-            s: 1.0,
-            inset: 0.0,
-            line: 0.0,
-            alpha: backdrop_vis,
-            border: 0.0,
-            slice: 0.0,
-            edge: 0.0,
-            brightness: 1.0,
-            active: false,
-            mode: crate::plate_shader::Mode::Veil { variant },
-        })
-        .width(Fill)
-        .height(Fill)
-        .into()
-    } else {
-        Canvas::new(Veil(edge, backdrop_vis))
-            .width(Fill)
-            .height(Fill)
-            .into()
-    };
-    let veil = mouse_area(veil_widget).interaction(iced::mouse::Interaction::None);
+    let rain = (!motion.is_closing()).then(|| (motion.rain_time, motion.pulse()));
+    let scene = greninja_ui::surfaces::panel_backdrop(d, backdrop_vis, rain);
     if content_vis <= 0.02 {
-        return scene.push(veil).into();
+        return scene.into();
     }
-    let panel = stack![
-        veil,
-        container(body)
-            .center_x(size.width)
-            .height(size.height)
-            .center_y(Fill),
-    ];
-    scene.push(panel).into()
-}
-
-struct Veil(Edge, f32);
-
-#[derive(Default)]
-struct VeilCache {
-    cache: canvas::Cache,
-    key: std::cell::Cell<Option<(Edge, u32)>>,
-}
-
-impl canvas::Program<Message> for Veil {
-    type State = VeilCache;
-    fn draw(
-        &self,
-        state: &VeilCache,
-        renderer: &iced::Renderer,
-        _: &iced::Theme,
-        bounds: iced::Rectangle,
-        _: iced::mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let vis = self.1;
-        if vis <= 0. {
-            return Vec::new();
-        }
-        let key = (self.0, vis.to_bits());
-        if state.key.get() != Some(key) {
-            state.cache.clear();
-            state.key.set(Some(key));
-        }
-        let geom = state.cache.draw(renderer, bounds.size(), |frame| {
-            let w = bounds.width;
-            let h = bounds.height;
-            let linear = canvas::gradient::Linear::new;
-            match self.0 {
-                Edge::Left | Edge::Bottom | Edge::Right => {
-                    // CSS gradients span the projection of all four corners.
-                    let angle = 20_f32.to_radians();
-                    let axis = Vector::new(angle.cos(), angle.sin());
-                    let half = axis * ((w * axis.x + h * axis.y) / 2.);
-                    let center = Point::new(w / 2., h / 2.);
-                    let spaces = linear(center - half, center + half)
-                        .add_stop(0., iced::color!(0x040c17, 252. / 255. * vis))
-                        .add_stop(0.58, iced::color!(0x081624, 237. / 255. * vis))
-                        .add_stop(1., iced::color!(0x081624, 189. / 255. * vis));
-                    frame.fill_rectangle(Point::ORIGIN, bounds.size(), spaces);
-                }
-                Edge::Top => {
-                    let vertical = linear(Point::new(0., h), Point::new(0., 0.42 * h))
-                        .add_stop(0., iced::color!(0x020b19, 232. / 255. * vis))
-                        .add_stop(1., iced::color!(0x020b19, 0.));
-                    let horizontal = linear(Point::ORIGIN, Point::new(w, 0.))
-                        .add_stop(0., iced::color!(0x030d1b, 247. / 255. * vis))
-                        .add_stop(0.33, iced::color!(0x041121, 235. / 255. * vis))
-                        .add_stop(0.56, iced::color!(0x071729, 138. / 255. * vis))
-                        .add_stop(0.80, iced::color!(0x010a16, 37. / 255. * vis));
-                    frame.fill_rectangle(Point::ORIGIN, bounds.size(), vertical);
-                    frame.fill_rectangle(Point::ORIGIN, bounds.size(), horizontal);
-                }
-            }
-            frame.draw_image(
-                iced::Rectangle::with_size(bounds.size()),
-                iced::advanced::image::Image::new(greninja_ui::halftone::dots_texture(
-                    self.0 == Edge::Top,
-                    bounds.size(),
-                ))
-                .opacity(vis),
-            );
-        });
-        vec![geom]
-    }
+    scene
+        .push(
+            container(body)
+                .center_x(size.width)
+                .height(size.height)
+                .center_y(Fill),
+        )
+        .into()
 }
 
 /// The daemon clears its layer to zero alpha. Draw no quad in an armed strip
@@ -959,8 +909,6 @@ pub fn animated_spaces<'a>(
                 .into(),
                 size,
                 &d,
-                s,
-                Edge::Left,
                 &motion,
             );
         }
@@ -1304,8 +1252,6 @@ pub fn animated_spaces<'a>(
                 .into(),
             size,
             &d,
-            s,
-            Edge::Left,
             &motion,
         )
     })
@@ -1567,7 +1513,8 @@ pub fn system_view<'a>(
             let alpha = enter * vis;
             let pose = motion.metric_pose(i);
             let title_col = mix(series_color, d.accent, pose.border).scale_alpha(alpha);
-            let readout: View = match percent {
+            let shown_percent = motion.metric_display_percent(i, percent, d.reduced);
+            let readout: View = match shown_percent {
                 Some(pct) => row![
                     label(
                         format!("{}", pct.round().clamp(0., 100.) as u8),
@@ -1590,26 +1537,28 @@ pub fn system_view<'a>(
                 None => label("—", d.display_font, 50. * s, d.text.scale_alpha(alpha)).into(),
             };
             let left_at = |y: f32| pad + 24. * s + (m_h - y) * LEAN;
-            let graph_h = 108. * s;
-            let graph_y = 96. * s;
+            let graph_h = 98. * s;
+            let graph_y = 74. * s;
             let axis_w = 24. * s;
             let graph_w = (m_card_w - 2. * pad - m_lean - 56. * s - axis_w).max(60. * s);
             let reveal = motion.curve_reveal(i, d.reduced);
+            let (update, dropped) = motion.metric_curve_update(i, d.reduced);
             let axis_color = d.muted.scale_alpha(0.90 * alpha);
-            let axis_labels = column![
-                Space::new().height(12. * s),
-                label("75", d.mono_font, 10. * s, axis_color),
-                Space::new().height(Fill),
-                label("50", d.mono_font, 10. * s, axis_color),
-                Space::new().height(Fill),
-                label("25", d.mono_font, 10. * s, axis_color),
-                Space::new().height(14. * s),
+            let axis_label = |lvl: f32, txt: &'static str| {
+                let y = (crate::icon_raster::metric_graph_y(graph_h, s, lvl) - 6. * s).max(0.);
+                pin(label(txt, d.mono_font, 10. * s, axis_color)).x(0.).y(y)
+            };
+            let axis_labels = stack![
+                Space::new().width(axis_w).height(graph_h),
+                axis_label(75., "75"),
+                axis_label(50., "50"),
+                axis_label(25., "25"),
             ]
             .width(axis_w)
             .height(graph_h);
             let graph_row = row![
                 axis_labels,
-                crate::icon_raster::metric_graph_revealed(
+                crate::icon_raster::metric_graph_animated(
                     history,
                     series_color,
                     s,
@@ -1617,9 +1566,14 @@ pub fn system_view<'a>(
                     graph_h,
                     alpha,
                     HISTORY_LEN,
-                    reveal,
-                    pose.zoom,
-                    pose.filter,
+                    crate::icon_raster::CurveState {
+                        reveal,
+                        zoom: pose.zoom,
+                        filter: pose.filter,
+                        update,
+                        dropped,
+                        focus: pose.border,
+                    },
                 ),
             ]
             .spacing(2. * s)
@@ -1808,7 +1762,7 @@ pub fn system_view<'a>(
                     },
                 })
                 .width(Fill)
-                .height(16. * s)
+                .height(18. * s)
                 .into()
             } else {
                 Canvas::new(DiskBarCanvas {
@@ -1821,7 +1775,7 @@ pub fn system_view<'a>(
                     s,
                 })
                 .width(Fill)
-                .height(16. * s)
+                .height(18. * s)
                 .into()
             };
             let meta_row = row![
@@ -2352,7 +2306,7 @@ pub fn system_view<'a>(
         .height(size.height)
         .padding(iced::Padding::new(0.).top(32. * s).bottom(24. * s));
 
-        page(content.into(), size, &d, s, Edge::Top, &motion)
+        page(content.into(), size, &d, &motion)
     })
     .into()
 }
@@ -2678,26 +2632,35 @@ impl canvas::Program<Message> for DiskBarCanvas {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         let w = bounds.width;
         let h = bounds.height;
-        frame.fill_rectangle(Point::ORIGIN, bounds.size(), self.ink.scale_alpha(0.90));
-        let box_path = canvas::Path::rectangle(Point::ORIGIN, bounds.size());
-        frame.stroke(
-            &box_path,
-            canvas::Stroke::default()
-                .with_color(self.steel.scale_alpha(0.45))
-                .with_width(1.),
-        );
-        let pad = 2.5 * self.s;
-        let ih = (h - 2. * pad).max(1.);
-        let iw = (w - 2. * pad).max(1.);
+        let inset = 1.0_f32;
+        let ih_box = (h - 2. * inset).max(1.);
+        let box_lean = ih_box * LEAN;
+        let box_path = canvas::Path::new(|p| {
+            p.move_to(Point::new(inset + box_lean, inset));
+            p.line_to(Point::new(w - inset, inset));
+            p.line_to(Point::new(w - inset - box_lean, h - inset));
+            p.line_to(Point::new(inset, h - inset));
+            p.close();
+        });
+        frame.fill(&box_path, self.ink.scale_alpha(0.94));
+        let pad_y = 2.5 * self.s;
+        let pad_x = 3.0 * self.s;
+        let y0 = inset + pad_y;
+        let y1 = h - inset - pad_y;
+        let ih = (y1 - y0).max(1.);
+        let y_mid = h * 0.5;
+        let tan16 = 16_f32.to_radians().tan();
+        let extra_lean = ((tan16 - LEAN) * ih * 0.5).max(0.);
+        let x_start = inset + (h - inset - y_mid) * LEAN + pad_x + extra_lean;
+        let x_end = w - inset - (y_mid - inset) * LEAN - pad_x - extra_lean;
+        let iw = (x_end - x_start).max(1.);
         let total = usize::from(self.total.max(1));
         let gap = 3. * self.s;
         let step = (iw + gap) / total as f32;
         let seg_w = (step - gap).max(1.);
-        let lean = ih * 16_f32.to_radians().tan();
-        let y0 = pad;
-        let y1 = h - pad;
+        let lean = ih * tan16;
         for idx in 0..total {
-            let x0 = pad + idx as f32 * step;
+            let x0 = x_start + idx as f32 * step;
             let seg_path = |frac: f32| {
                 let sw = seg_w * frac;
                 canvas::Path::new(|p| {
@@ -2716,6 +2679,12 @@ impl canvas::Program<Message> for DiskBarCanvas {
                 }
             }
         }
+        frame.stroke(
+            &box_path,
+            canvas::Stroke::default()
+                .with_color(self.steel.scale_alpha(0.45))
+                .with_width(1.),
+        );
         vec![frame.into_geometry()]
     }
 }
@@ -3184,16 +3153,17 @@ impl canvas::Program<Message> for SkewCoverFrame {
             self.s.to_bits(),
         );
         let geom = cache.draw(key, renderer, bounds.size(), |frame| {
-            let h = (bounds.height - self.pad).max(1.);
-            let w = (bounds.width - self.pad).max(1.);
+            let h = (bounds.height - 2. * self.pad).max(1.);
+            let w = (bounds.width - 2. * self.pad).max(1.);
             let lean = h * LEAN;
             let x0 = self.pad;
+            let y0 = self.pad;
             let make = |dx: f32, dy: f32| {
                 canvas::Path::new(|p| {
-                    p.move_to(Point::new(x0 + lean + dx, dy));
-                    p.line_to(Point::new(x0 + w + dx, dy));
-                    p.line_to(Point::new(x0 + w - lean + dx, h + dy));
-                    p.line_to(Point::new(x0 + dx, h + dy));
+                    p.move_to(Point::new(x0 + lean + dx, y0 + dy));
+                    p.line_to(Point::new(x0 + w + dx, y0 + dy));
+                    p.line_to(Point::new(x0 + w - lean + dx, y0 + h + dy));
+                    p.line_to(Point::new(x0 + dx, y0 + h + dy));
                     p.close();
                 })
             };
@@ -4415,26 +4385,34 @@ fn player_card(
     let cover_lean = cover_side * LEAN;
     let cover_w = cover_side + cover_lean;
     let cover_pad = 4. * s;
-    let cover_zoom = 1.0 + 0.055 * p_pose.zoom;
     let cover_border = mix(accent, fg, 0.25 * p_pose.filter);
     let cover_handle = p.art.clone().unwrap_or_else(default_media_cover);
     let cover_bg = d.canvas.scale_alpha(alpha);
     let cover_ink = d.frame_ink.scale_alpha(alpha);
-    let zoomed_w = cover_w * cover_zoom;
-    let zoomed_h = cover_side * cover_zoom;
-    let cover_img = container(
-        pin(iced::widget::image(cover_handle)
-            .width(zoomed_w)
-            .height(zoomed_h)
-            .content_fit(iced::ContentFit::Fill)
-            .opacity((track_alpha * (0.94 + 0.06 * p_pose.filter)).clamp(0., 1.)))
-        .x((cover_w - zoomed_w) * 0.5)
-        .y((cover_side - zoomed_h) * 0.5),
-    )
-    .width(cover_w)
-    .height(cover_side)
-    .clip(true);
-    let cover_frame = stack![
+    let frame_w = cover_w + 2. * cover_pad;
+    let frame_h = cover_side + 2. * cover_pad;
+    let cover_img = iced::widget::image(cover_handle)
+        .width(cover_w)
+        .height(cover_side)
+        .content_fit(iced::ContentFit::Fill)
+        .opacity((track_alpha * (0.94 + 0.06 * p_pose.filter)).clamp(0., 1.));
+    let cover_back: View<'static> = if d.gpu_aa {
+        iced::widget::shader(
+            crate::chrome::SkewPill {
+                fill: cover_bg,
+                border: Color::TRANSPARENT,
+                s,
+                inset: cover_pad,
+                line: 0.0,
+                alpha,
+                shadow_px: 3.0,
+            }
+            .program(),
+        )
+        .width(frame_w)
+        .height(frame_h)
+        .into()
+    } else {
         Canvas::new(SkewCoverFrame {
             fill_bg: true,
             border: cover_border,
@@ -4443,9 +4421,27 @@ fn player_card(
             pad: cover_pad,
             s,
         })
-        .width(cover_w + cover_pad)
-        .height(cover_side + cover_pad),
-        pin(cover_img).x(cover_pad).y(0.),
+        .width(frame_w)
+        .height(frame_h)
+        .into()
+    };
+    let cover_rim: View<'static> = if d.gpu_aa {
+        iced::widget::shader(
+            crate::chrome::SkewPill {
+                fill: Color::TRANSPARENT,
+                border: cover_border,
+                s,
+                inset: cover_pad,
+                line: (2. * s).max(1.5),
+                alpha: cover_border.a,
+                shadow_px: 0.0,
+            }
+            .program(),
+        )
+        .width(frame_w)
+        .height(frame_h)
+        .into()
+    } else {
         Canvas::new(SkewCoverFrame {
             fill_bg: false,
             border: cover_border,
@@ -4454,11 +4450,17 @@ fn player_card(
             pad: cover_pad,
             s,
         })
-        .width(cover_w + cover_pad)
-        .height(cover_side + cover_pad),
+        .width(frame_w)
+        .height(frame_h)
+        .into()
+    };
+    let cover_frame = stack![
+        cover_back,
+        pin(cover_img).x(cover_pad).y(cover_pad),
+        cover_rim
     ]
-    .width(cover_w + cover_pad)
-    .height(cover_side + cover_pad);
+    .width(frame_w)
+    .height(frame_h);
 
     let card = hover(
         shifted(
@@ -4683,39 +4685,30 @@ pub fn input(
         if alpha <= 0.01 {
             return idle_layer();
         }
-        let background = iced::widget::image(ligne::city())
-            .content_fit(iced::ContentFit::Cover)
-            .width(Fill)
-            .height(Fill)
-            .opacity(alpha);
-        let shade = container(Space::new())
-            .width(Fill)
-            .height(Fill)
-            .style(move |_| {
-                container::background(iced::color!(0x030b17).scale_alpha(0.74 * alpha))
-            });
+        let rain = (!motion.is_closing()).then(|| (motion.rain_time, motion.pulse()));
+        let scene = greninja_ui::surfaces::panel_backdrop(&d, alpha, rain);
         if field_alpha <= 0.02 {
-            return stack![background, shade].into();
+            return scene.into();
         }
         let offset = if d.reduced {
             0.
         } else {
             1. - motion.entrance(0)
         };
-        stack![
-            background,
-            shade,
-            container(body)
-                .padding(
-                    iced::Padding::default()
-                        .left(size.width * 0.04 * offset)
-                        .bottom(
-                            size.height * (if title.is_empty() { 0. } else { 0.1 } + 0.10 * offset)
-                        )
-                )
-                .center(Fill)
-        ]
-        .into()
+        scene
+            .push(
+                container(body)
+                    .padding(
+                        iced::Padding::default()
+                            .left(size.width * 0.04 * offset)
+                            .bottom(
+                                size.height
+                                    * (if title.is_empty() { 0. } else { 0.1 } + 0.10 * offset),
+                            ),
+                    )
+                    .center(Fill),
+            )
+            .into()
     })
     .into()
 }
@@ -4931,5 +4924,47 @@ mod tests {
         motion.sync(&state, true, at(1400));
         assert!(!motion.running());
         assert_eq!(motion.visible(), None);
+    }
+
+    #[test]
+    fn metric_curve_updates_animate_then_settle_and_respect_reduced_motion() {
+        let state = with_output(Some((1, Edge::Top)));
+        let mut motion = Motion::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+
+        motion.sync(&state, false, start);
+        motion.sync(&state, false, at(600));
+        assert!(!motion.running());
+
+        motion.mark_metrics_update([Some((20., Some(12.))), None, Some((40., None))], false);
+        assert!(motion.running());
+        let (t0, drop0) = motion.metric_curve_update(0, false);
+        assert_eq!(t0, 0.);
+        assert_eq!(drop0, Some(12.));
+        assert_eq!(
+            motion.metric_display_percent(0, Some(80.), false),
+            Some(20.)
+        );
+
+        motion.sync(&state, false, at(700));
+        assert!(motion.running());
+        let (t_mid, _) = motion.metric_curve_update(0, false);
+        assert!((0.05..0.99).contains(&t_mid));
+        let pct_mid = motion.metric_display_percent(0, Some(80.), false).unwrap();
+        assert!(pct_mid > 20. && pct_mid < 80.);
+
+        motion.sync(&state, false, at(900));
+        assert!(!motion.running());
+        assert_eq!(motion.metric_curve_update(0, false), (1., None));
+        assert_eq!(
+            motion.metric_display_percent(0, Some(80.), false),
+            Some(80.)
+        );
+
+        motion.mark_metrics_update([Some((20., None)), None, None], true);
+        assert!(!motion.running());
+        assert_eq!(motion.metric_curve_update(0, true), (1., None));
+        assert_eq!(motion.metric_display_percent(0, Some(80.), true), Some(80.));
     }
 }
